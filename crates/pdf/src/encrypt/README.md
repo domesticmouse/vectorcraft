@@ -1,9 +1,9 @@
 # crates/pdf/src/encrypt
 
 ## Overview
-This directory chunk contains [lexer.rs](file:///Users/brett/Documents/GitHub/vectorcraft/crates/pdf/src/encrypt/lexer.rs), a lightweight, span-preserving PDF syntax lexer and object parser tailored for PDF encryption handling. It tokenizes raw PDF byte slices from a given byte offset while skipping PDF whitespace and `%` line comments, decoding hex and literal strings, and resolving indirect object headers (`n g obj`) and object references (`n g R`).
+This directory contains [lexer.rs](./lexer.rs), a lightweight, span-preserving PDF syntax lexer and object parser tailored for PDF encryption handling. It tokenizes raw PDF byte slices from a given byte offset while skipping PDF whitespace and `%` line comments, decoding hex and literal strings, and resolving indirect object headers (`n g obj`) and object references (`n g R`).
 
-Rather than building a full PDF DOM, [lexer.rs:Obj](file:///Users/brett/Documents/GitHub/vectorcraft/crates/pdf/src/encrypt/lexer.rs) retains byte spans (`start`, `end`) specifically on dictionaries, strings, and integers, and collapses reals, booleans, and `null` into `Obj::Other`. Helper methods on `Obj` expose dictionary lookups for names, integers, and strings (including extracting the first string of an array such as a file ID and collecting all string objects in file order) for consumption by the parent encryption module and crate.
+Rather than building a full PDF DOM, [lexer.rs:Obj] retains byte spans (`start`, `end`) specifically on dictionaries, strings, and integers, and collapses reals, booleans, and `null` into `Obj::Other`. Helper methods on `Obj` expose dictionary lookups for names, integers, and strings (including extracting the first string of an array such as a file ID and collecting all string objects in file order) for consumption by the parent encryption module and crate.
 
 ## Interface
 - [lexer.rs:is_white] Crate-visible predicate matching PDF whitespace bytes (`0`, `9`, `10`, `12`, `13`, `32`).

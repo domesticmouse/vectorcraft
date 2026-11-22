@@ -48,7 +48,7 @@
 - [graphics.rs:GraphicFrame::with_side] pub(super) fn with_side(self, side: SideFrame) -> Self
 - [graphics.rs:GraphicFrame::inflated] pub(super) fn inflated(bounds: Rect, membrane: MembraneFrame) -> Self
 - [graphics.rs:GraphicFrame::map] pub fn map(&self, face: PlanarFace) -> Option<&FaceMap>
-- [graphics.rs:GraphicFrame::handle]` pub fn handle(&self, g: &MappedGraphic) -> Option<(Point, bool)>
+- [graphics.rs:GraphicFrame::handle] pub fn handle(&self, g: &MappedGraphic) -> Option<(Point, bool)>
 - [graphics.rs:GraphicFrame::offset_at] pub fn offset_at(&self, face: PlanarFace, page: Point) -> Option<(f64, f64)>
 - [graphics.rs:GraphicFrame::fitting_scale] pub fn fitting_scale(&self, art: Rect) -> f64
 - [graphics.rs:fitting] pub fn fitting(width: f64, height: f64, art: Rect) -> f64

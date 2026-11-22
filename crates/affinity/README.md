@@ -186,7 +186,7 @@ XMP metadata. This reader never imports those fields.
 
 ## Interface
 - [src/lib.rs:craft_affinity::*] Re-exports all public items from the external `craft_affinity` crate (`vectorcraft-affinity` crate boundary in `crates/affinity/Cargo.toml`).
-- [fuzz] ./fuzz_targets/README.md — `vectorcraft-affinity-fuzz` Cargo fuzzing package (`crates/affinity/fuzz`) grouping `libfuzzer-sys` targets `container` (`container.rs`) and `stream` (`stream.rs`) under `fuzz_targets/`, invoked via `cargo +nightly fuzz run` under `crates/affinity`.
+- [fuzz](./fuzz/README.md) ([fuzz_targets](./fuzz/fuzz_targets/README.md)) — `vectorcraft-affinity-fuzz` Cargo fuzzing package (`crates/affinity/fuzz`) grouping `libfuzzer-sys` targets `container` (`container.rs`) and `stream` (`stream.rs`) under `fuzz_targets/`, invoked via `cargo +nightly fuzz run` under `crates/affinity`.
 - `craft-affinity` — Upstream Affinity document reader crate in `storytold/craft-libs`.
 - `Limits` — Default import size and resource limit configuration (256 MiB per archive entry, 1 GiB per import).
 - `Error` — Error type returned on malformed input, checksum mismatch, or limit violations.

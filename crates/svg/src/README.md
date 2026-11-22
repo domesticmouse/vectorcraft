@@ -38,7 +38,7 @@
 - [lib.rs:base64_encode] pub fn base64_encode(data: &[u8]) -> String encoding unwrapped single-line standard RFC 4648 base64 via craft_mime::transfer::base64.
 - [lib.rs:xml_escape] pub fn xml_escape(s: &str) -> String escaping &, <, >, ", and ' for XML.
 - [lib.rs:fmt_num] pub fn fmt_num(v: f64, decimals: u8) -> String and [lib.rs:push_num] pub fn push_num(out: &mut String, v: f64, decimals: u8) formatting finite numbers up to decimals places with trimmed trailing zeros.
-- [lib.rs:reexports] Re-exports Document and TextObject (vectorcraft_doc), CssOptions/CssRule/CssSheet/CssUnits/css_rules (css), glyph_art (glyph), and MAX_DATA_URL_BYTES/MAX_ELEMENT_DEPTH/MAX_FOREIGN/MAX_FOREIGN_VALUE/MAX_NESTED_SVG_IMAGES/MAX_NESTED_SVG_READS/MAX_NESTED_SVG_TEXT/MAX_NODES (import).
+- [lib.rs:Document] Re-exports Document and TextObject (vectorcraft_doc), CssOptions/CssRule/CssSheet/CssUnits/css_rules (css), glyph_art (glyph), and MAX_DATA_URL_BYTES/MAX_ELEMENT_DEPTH/MAX_FOREIGN/MAX_FOREIGN_VALUE/MAX_NESTED_SVG_IMAGES/MAX_NESTED_SVG_READS/MAX_NESTED_SVG_TEXT/MAX_NODES (import).
 - [css.rs:CssUnits] pub enum CssUnits { Px, Pt, Mm, Cm, In } with ALL and name(self) -> &'static str.
 - [css.rs:CssOptions] pub struct CssOptions { pub units: CssUnits, pub position: bool, pub dimensions: bool, pub unnamed: bool, pub rasterize: bool }.
 - [css.rs:CssRule] pub struct CssRule { pub id: NodeId, pub selector: String, pub props: Vec<(&'static str, String)>, pub unsupported: Option<&'static str>, pub image: Option<String> } with text(&self) -> String.

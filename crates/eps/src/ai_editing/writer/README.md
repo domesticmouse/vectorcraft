@@ -1,7 +1,7 @@
 # crates/eps/src/ai_editing/writer
 
 ## Overview
-`crates/eps/src/ai_editing/writer` implements Adobe Illustrator-compatible `.ai` editing-data serialization on `Writer` and supporting builders across seven specialized modules:
+`crates/eps/src/ai_editing/writer` implements Adobe Illustrator-compatible `.ai` editing-data serialization on `Writer` and supporting builders across ten specialized modules (grouped into seven areas):
 
 - **Blends & Brushes (`blends.rs`, `brushes.rs`)**: Serializes live blends and art brushes gated by structural constraints, object budgets, and reader round-trip checks (`crate::import::blend_reads`, `crate::import::read_brush_object`, `crate::import::brushes_kept`), rolling back state and charges on failure.
 - **Envelopes, Images & Meshes (`envelopes.rs`, `images.rs`, `meshes.rs`)**: Emits live envelope warps/meshes, embedded or linked raster images (with bounded `SampleCache` caching), and gradient meshes while enforcing grid/pixel/mesh-side limits, orientation and tolerance checks, and fallback to drawn artwork.

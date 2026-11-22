@@ -164,24 +164,24 @@ The `crates/eps/src/import/ai` package implements the Adobe Illustrator (AI) Pos
 - [style.rs:ART_STYLE_PARSES] #[cfg(test)] pub(crate) static ART_STYLE_PARSES: std::cell::Cell<u64> (thread-local) — counts art_styles calls on the current thread
 - [style.rs:art_styles] pub(super) fn art_styles(data: &[u8]) -> HashMap<String, ArtStyle> — parses %AI9_BeginArtStyles section using default Names decoding
 - [style.rs:art_styles_in] pub(super) fn art_styles_in(data: &[u8], names: &mut Names) -> HashMap<String, ArtStyle> — parses %AI9_BeginArtStyles section into named ArtStyle entries using names
-- [art.rs:Reader::text_slot] (child ./read) pub(super) fn text_slot(&mut self, o: &Obj) -> Result<(), String>
-- [art.rs:Reader::foreign_art] (child ./read) pub(super) fn foreign_art(&mut self, o: &Obj) -> Result<(), String>
-- [art.rs:Reader::path_op] (child ./read) pub(super) fn path_op(&mut self, w: &str, vals: &[V]) -> Result<(), String>
-- [art.rs:Reader::end_path_quietly] (child ./read) pub(crate) fn end_path_quietly(&mut self)
-- [art.rs:Reader::paint] (child ./read) pub(super) fn paint(&mut self, op: &str, hidden: bool, guide: bool) -> Result<(), String>
-- [art.rs:Reader::mesh_entry] (child ./read) pub(super) fn mesh_entry(&mut self, vals: &[V])
-- [art.rs:Reader::end_mesh] (child ./read) pub(super) fn end_mesh(&mut self) -> Result<(), String>
-- [art.rs:Reader::stroke_last] (child ./read) pub(super) fn stroke_last(&mut self)
-- [art.rs:Reader::set_instance] (child ./read) pub(super) fn set_instance(&mut self, i: &Instance)
-- [art.rs:Reader::image] (child ./read) pub(super) fn image(&mut self, data: &[u8], hidden: bool) -> Result<(), String>
-- [art.rs:Reader::image_link_op] (child ./read) pub(super) fn image_link_op(&mut self, w: &str, vals: Vec<V>, hidden: bool) -> Result<(), String>
-- [art.rs:Reader::sample_bytes] (child ./read) pub(super) fn sample_bytes(&self, vals: &[V]) -> usize
-- [adapter.rs:MAX_ENCODED] (child ./style) pub(super) const MAX_ENCODED: usize = 6 * 1024 — maximum encoded block byte count
-- [adapter.rs:MAX_DECODED] (child ./style) pub(super) const MAX_DECODED: usize = 4 * 1024 — maximum decoded byte count
-- [adapter.rs:Key] (child ./style) pub(super) type Key = [u8; 4] — four-byte descriptor field key
-- [adapter.rs:Value] (child ./style) pub(super) enum Value { Long(i32), Doub(f64), Bool(bool), Enum([u8; 4], [u8; 4]), Object([u8; 4], Vec<(Key, Value)>) } — decoded descriptor field value
-- [adapter.rs:decode] (child ./style) pub(super) fn decode(data: &[u8]) -> Option<Vec<(Key, Value)>> — decodes big-endian binary descriptor bytes into key-value fields
-- [adapter.rs:bas_relief] (child ./style) pub(super) fn bas_relief(fields: &[(Key, Value)]) -> Option<serde_json::Value> — validates and converts Bas Relief descriptor fields into JSON parameters
+- [read/art.rs:Reader::text_slot] (child ./read) pub(super) fn text_slot(&mut self, o: &Obj) -> Result<(), String>
+- [read/art.rs:Reader::foreign_art] (child ./read) pub(super) fn foreign_art(&mut self, o: &Obj) -> Result<(), String>
+- [read/art.rs:Reader::path_op] (child ./read) pub(super) fn path_op(&mut self, w: &str, vals: &[V]) -> Result<(), String>
+- [read/art.rs:Reader::end_path_quietly] (child ./read) pub(crate) fn end_path_quietly(&mut self)
+- [read/art.rs:Reader::paint] (child ./read) pub(super) fn paint(&mut self, op: &str, hidden: bool, guide: bool) -> Result<(), String>
+- [read/art.rs:Reader::mesh_entry] (child ./read) pub(super) fn mesh_entry(&mut self, vals: &[V])
+- [read/art.rs:Reader::end_mesh] (child ./read) pub(super) fn end_mesh(&mut self) -> Result<(), String>
+- [read/art.rs:Reader::stroke_last] (child ./read) pub(super) fn stroke_last(&mut self)
+- [read/art.rs:Reader::set_instance] (child ./read) pub(super) fn set_instance(&mut self, i: &Instance)
+- [read/art.rs:Reader::image] (child ./read) pub(super) fn image(&mut self, data: &[u8], hidden: bool) -> Result<(), String>
+- [read/art.rs:Reader::image_link_op] (child ./read) pub(super) fn image_link_op(&mut self, w: &str, vals: Vec<V>, hidden: bool) -> Result<(), String>
+- [read/art.rs:Reader::sample_bytes] (child ./read) pub(super) fn sample_bytes(&self, vals: &[V]) -> usize
+- [style/adapter.rs:MAX_ENCODED] (child ./style) pub(super) const MAX_ENCODED: usize = 6 * 1024 — maximum encoded block byte count
+- [style/adapter.rs:MAX_DECODED] (child ./style) pub(super) const MAX_DECODED: usize = 4 * 1024 — maximum decoded byte count
+- [style/adapter.rs:Key] (child ./style) pub(super) type Key = [u8; 4] — four-byte descriptor field key
+- [style/adapter.rs:Value] (child ./style) pub(super) enum Value { Long(i32), Doub(f64), Bool(bool), Enum([u8; 4], [u8; 4]), Object([u8; 4], Vec<(Key, Value)>) } — decoded descriptor field value
+- [style/adapter.rs:decode] (child ./style) pub(super) fn decode(data: &[u8]) -> Option<Vec<(Key, Value)>> — decodes big-endian binary descriptor bytes into key-value fields
+- [style/adapter.rs:bas_relief] (child ./style) pub(super) fn bas_relief(fields: &[(Key, Value)]) -> Option<serde_json::Value> — validates and converts Bas Relief descriptor fields into JSON parameters
 
 ### Subdirectories
 - [read](./read/README.md) — Implements the in-memory Adobe Illustrator (AI) PostScript/comment reader (`Reader`) and standalone resource extractors in `crates/eps/src/import/ai/read`, converting AI art, containers, styles, graphs, masks, constraints, and raster data into document structures under strict resource and nesting limits.
@@ -269,18 +269,18 @@ The `crates/eps/src/import/ai` package implements the Adobe Illustrator (AI) Pos
 - [style.rs:calligraphic_stroke] and [style.rs:art_stroke] Reject filters with gradients, patterns, repeated keys, arrays, or keys outside [style.rs:CALLIGRAPHIC_ENTRIES] / [style.rs:ART_ENTRIES]; calligraphic_stroke also rejects AngleRelativeTo != 0.0.
 - [style.rs:Builder::item] Requires a Chain Style Filter to contain exactly one paint filter (paints == 1) and marks self.plain = false if convertToShape.* or Pathfinder effects appear on an individual fill or stroke.
 - [style.rs:style], [style.rs:any_object_takes], [style.rs:object_takes], [style.rs:affine], [style.rs:bas_relief_read], and [style.rs:centered_widths] Classify styles into plain/simple/uneven/stacked/image_warp/pathfinder flags: marking plain = false on unread filters, chains without exactly 1 paint, nested compounds, item-level convertToShape/pathfinder effects, or Pathfinder effects outside a chain root or after non-Pathfinder effects; restricting simple/uneven (excluding centered_widths from simple into uneven, <= 1 fill, <= 1 stroke, no item looks/opacity/effects, <= 1 effect if moves_outline(), Transform copies == 0, Pucker & Bloat amount == 0.0, Free Distort parallelogram corners, Bas Relief only with settings block, Pathfinder only with empty items); stacked (no centered_widths, brushes, Pathfinder, outline-moving effects, item effects, or effects over pattern fills); and image_warp (plain, single warp.* effect, unpainted items, no item effects).
-- [art.rs:Reader::path_op] (child ./read) Enforces a per-path point budget: increments self.points and returns Err("a path has too many points") if self.points > MAX_POINTS; [art.rs:Reader::end_path_quietly] and [art.rs:Reader::paint] reset self.points to 0.
-- [art.rs:path_data] (child ./read) Preserves default PathData::from_bezpath anchor kinds unless subpath counts and per-subpath anchor counts match (transferring a closed subpath's closing anchor kind to its first anchor).
-- [art.rs:Reader::text_slot] (child ./read) Ignores StoryIndex when FreeUndo == 1.0 (naming the group LOOK_SLOT) and constrains StoryIndex/FrameIndex values to [0.0, u32::MAX as f64).
-- [art.rs:Reader::foreign_art] (child ./read) Skips non-native art inside symbol definitions (self.symbol.is_some()), requires ASCII85-decodable data, valid RTransform/Origin/Bounds, sane(art_box) with positive dimensions, and non-empty PDF art with positive bounding box dimensions.
-- [art.rs:Reader::paint] (child ./read) Records a ruler guide only when guide && op == "N" && !hidden && !clip && self.pattern.is_none(), the current frame is Kind::Layer(_), and the path is a single MoveTo + LineTo with finite coordinates.
-- [art.rs:Reader::image_from] (child ./read) Requires >= 11 numeric operands and a matrix array, non-zero dimensions, and bit depth in [1.0, 8.0]; checks Shape::step(&Limits::for_channels(channels)) and Shape::lens() before decoding/allocating, routing oversized images to [art.rs:Reader::too_large_image].
-- [adapter.rs:MAX_ENCODED] and [adapter.rs:MAX_DECODED] (child ./style) Define byte-size budgets of 6 * 1024 (encoded) and 4 * 1024 (decoded) for filter-gallery blocks.
-- [adapter.rs:MAX_FIELDS] and [adapter.rs:MAX_DEPTH] (child ./style) Cap total parsed fields per descriptor (including nested objects) at 32 and object nesting depth at 2.
-- [adapter.rs:fields] (child ./style) Requires big-endian descriptor version == 1, restricts field markers to 0 (long/doub/bool with byte 0 or 1), 0x2000 (enum), and 0x8000_0000 (object when depth < MAX_DEPTH), and rejects trailing or truncated data.
-- [adapter.rs:Value::finite] (child ./style) Rejects non-finite f64 values (!v.is_finite() returns None).
-- [adapter.rs:Reader::take] and [adapter.rs:fields] (child ./style) Enforce bounds-safe, non-panicking slicing via checked_add, slice::get, and usize::try_from, returning Option on overflow or out-of-bounds reads.
-- [adapter.rs:gallery] (child ./style) Requires a leading GEfk enum field, if present, to have enum type b"GEft" matching the target effect code (b"BsRl" in [adapter.rs:bas_relief]).
+- [read/art.rs:Reader::path_op] (child ./read) Enforces a per-path point budget: increments self.points and returns Err("a path has too many points") if self.points > MAX_POINTS; [read/art.rs:Reader::end_path_quietly] and [read/art.rs:Reader::paint] reset self.points to 0.
+- [read/art.rs:path_data] (child ./read) Preserves default PathData::from_bezpath anchor kinds unless subpath counts and per-subpath anchor counts match (transferring a closed subpath's closing anchor kind to its first anchor).
+- [read/art.rs:Reader::text_slot] (child ./read) Ignores StoryIndex when FreeUndo == 1.0 (naming the group LOOK_SLOT) and constrains StoryIndex/FrameIndex values to [0.0, u32::MAX as f64).
+- [read/art.rs:Reader::foreign_art] (child ./read) Skips non-native art inside symbol definitions (self.symbol.is_some()), requires ASCII85-decodable data, valid RTransform/Origin/Bounds, sane(art_box) with positive dimensions, and non-empty PDF art with positive bounding box dimensions.
+- [read/art.rs:Reader::paint] (child ./read) Records a ruler guide only when guide && op == "N" && !hidden && !clip && self.pattern.is_none(), the current frame is Kind::Layer(_), and the path is a single MoveTo + LineTo with finite coordinates.
+- [read/art.rs:Reader::image_from] (child ./read) Requires >= 11 numeric operands and a matrix array, non-zero dimensions, and bit depth in [1.0, 8.0]; checks Shape::step(&Limits::for_channels(channels)) and Shape::lens() before decoding/allocating, routing oversized images to [read/art.rs:Reader::too_large_image].
+- [style/adapter.rs:MAX_ENCODED] and [style/adapter.rs:MAX_DECODED] (child ./style) Define byte-size budgets of 6 * 1024 (encoded) and 4 * 1024 (decoded) for filter-gallery blocks.
+- [style/adapter.rs:MAX_FIELDS] and [style/adapter.rs:MAX_DEPTH] (child ./style) Cap total parsed fields per descriptor (including nested objects) at 32 and object nesting depth at 2.
+- [style/adapter.rs:fields] (child ./style) Requires big-endian descriptor version == 1, restricts field markers to 0 (long/doub/bool with byte 0 or 1), 0x2000 (enum), and 0x8000_0000 (object when depth < MAX_DEPTH), and rejects trailing or truncated data.
+- [style/adapter.rs:Value::finite] (child ./style) Rejects non-finite f64 values (!v.is_finite() returns None).
+- [style/adapter.rs:Reader::take] and [style/adapter.rs:fields] (child ./style) Enforce bounds-safe, non-panicking slicing via checked_add, slice::get, and usize::try_from, returning Option on overflow or out-of-bounds reads.
+- [style/adapter.rs:gallery] (child ./style) Requires a leading GEfk enum field, if present, to have enum type b"GEft" matching the target effect code (b"BsRl" in [style/adapter.rs:bas_relief]).
 
 ## Side Effects
 - [envelope.rs:DASH_CHECKS_MADE] Declares #[cfg(test)] thread_local! DASH_CHECKS_MADE: std::cell::Cell<u64>.
@@ -290,9 +290,9 @@ The `crates/eps/src/import/ai` package implements the Adobe Illustrator (AI) Pos
 - [frames.rs:TEXT_FRAME_SCANS] Under #[cfg(test)], increments thread_local! TEXT_FRAME_SCANS on every call to text_frames.
 - [read.rs:Reader::new] Calls vectorcraft_text::register_envelope_ink() to register envelope glyph/ink measurement in the text subsystem.
 - [style.rs:art_styles] and [style.rs:ART_STYLE_PARSES] Under #[cfg(test)], increments thread_local! Cell<u64> ART_STYLE_PARSES each time art_styles is called.
-- [ops.rs:style_marker] (child ./read) Under #[cfg(test)], increments crate::import::ai::DASH_CHECKS_MADE (thread-local/cell counter) when evaluating corner-aligned dash appearances against drawn looks.
-- [raster.rs:Limits::get] (child ./read) Initializes a process-wide static OnceLock<u64> (TARGET) from vectorcraft_render::installed_memory().
-- [raster.rs:with_image_limits] (child ./read) Under #[cfg(test)], writes and clears thread_local! TEST_LIMITS (Cell<Option<Limits>>).
+- [read/ops.rs:style_marker] (child ./read) Under #[cfg(test)], increments crate::import::ai::DASH_CHECKS_MADE (thread-local/cell counter) when evaluating corner-aligned dash appearances against drawn looks.
+- [read/raster.rs:Limits::get] (child ./read) Initializes a process-wide static OnceLock<u64> (TARGET) from vectorcraft_render::installed_memory().
+- [read/raster.rs:with_image_limits] (child ./read) Under #[cfg(test)], writes and clears thread_local! TEST_LIMITS (Cell<Option<Limits>>).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-eps`

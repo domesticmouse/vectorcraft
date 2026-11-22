@@ -36,16 +36,16 @@ The `crates/ui-egui/src/dialogs` module tree implements the egui frontend's moda
 - [color_picker.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
 - [command.rs:SPEC] pub(super) const SPEC: DialogSpec
 - [composite_fonts.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
-- [sample.rs:TEXT] pub(super) const TEXT: &str = "永国あア、。※Agh12"
-- [sample.rs:ZOOMS] pub(super) const ZOOMS: [u64; 7] = [25, 50, 75, 100, 200, 400, 800]
-- [sample.rs:Mark] pub(super) enum Mark { IcfBox, EmBox, Baseline, CapHeight, AscentDescent, Ascender, XHeight } with ALL, field(), shown_at_first()
-- [sample.rs:Heights] pub(super) struct Heights { em_box, icf_box, cap_height, x_height, ascent_descent, ascender }
-- [sample.rs:defaults] pub(super) fn defaults(fields: &mut serde_json::Map<String, Value>)
-- [sample.rs:check_field] pub(super) fn check_field(d: &Dialog, field: &str) -> Result<(), String>
-- [sample.rs:text] pub(super) fn text(f: &CompositeFont) -> String
-- [sample.rs:measure] pub(super) fn measure(f: &CompositeFont, size: f64) -> (BezPath, Heights)
-- [sample.rs:show] pub(super) fn show(ui: &mut Ui, d: &mut Dialog, f: &CompositeFont)
-- [sample.rs:draw] pub(super) fn draw(f: &CompositeFont, size: f64, baseline: f64, px: (u16, u16), ppp: f32, ink: Color32) -> vectorcraft_render::Rendered
+- [composite_fonts/sample.rs:TEXT] pub(super) const TEXT: &str = "永国あア、。※Agh12"
+- [composite_fonts/sample.rs:ZOOMS] pub(super) const ZOOMS: [u64; 7] = [25, 50, 75, 100, 200, 400, 800]
+- [composite_fonts/sample.rs:Mark] pub(super) enum Mark { IcfBox, EmBox, Baseline, CapHeight, AscentDescent, Ascender, XHeight } with ALL, field(), shown_at_first()
+- [composite_fonts/sample.rs:Heights] pub(super) struct Heights { em_box, icf_box, cap_height, x_height, ascent_descent, ascender }
+- [composite_fonts/sample.rs:defaults] pub(super) fn defaults(fields: &mut serde_json::Map<String, Value>)
+- [composite_fonts/sample.rs:check_field] pub(super) fn check_field(d: &Dialog, field: &str) -> Result<(), String>
+- [composite_fonts/sample.rs:text] pub(super) fn text(f: &CompositeFont) -> String
+- [composite_fonts/sample.rs:measure] pub(super) fn measure(f: &CompositeFont, size: f64) -> (BezPath, Heights)
+- [composite_fonts/sample.rs:show] pub(super) fn show(ui: &mut Ui, d: &mut Dialog, f: &CompositeFont)
+- [composite_fonts/sample.rs:draw] pub(super) fn draw(f: &CompositeFont, size: f64, baseline: f64, px: (u16, u16), ppp: f32, ink: Color32) -> vectorcraft_render::Rendered
 - [confirm.rs:ask] pub fn ask(app: &mut VectorcraftApp, message: &str, detail: &str, command: &str, params: Value)
 - [confirm.rs:ask_missing_font_edit] pub(crate) fn ask_missing_font_edit(app: &mut VectorcraftApp, p: &Value)
 - [corners.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
@@ -161,12 +161,12 @@ The `crates/ui-egui/src/dialogs` module tree implements the egui frontend's moda
 - [char_style_options.rs:edited_attrs] Preserves original attribute values verbatim when their section was not reset and their field matches `original_fields`; removes `"font_version"` and `"fontAxes"` when `font_family` or `font_style` changes or basic is reset.
 - [check_spelling.rs:check_doc_uid] Rejects spell-check actions with `Err("the document was switched")` when `doc_uid` differs from the active document's `uid`; `[check_spelling.rs:body]` returns `DialogAction::Cancel` on document switch.
 - [color_picker.rs:preview] Suppresses live preview when opened over a parent dialog (`RECOLOR_ROW` or `COLOUR_FIELD`), when no artboard or object selection is active, or when parameters/color match the original or last previewed state.
-- [sample.rs:check_field] Enforces that `"sample"` and all `Mark::field()` entries in `Dialog::fields` are booleans, and `"zoom"` is a `u64` contained in `ZOOMS`, returning `Err` otherwise.
-- [sample.rs:zoom] Defaults zoom to `100` if the `"zoom"` field is missing, non-`u64`, or not in `ZOOMS`.
-- [sample.rs:sample_font] Renames the cloned `CompositeFont` to `NAME` (`"VectorCraft Composite Sample"`) and clears its `custom` sets if `CompositeFont::check()` fails.
-- [sample.rs:text] Appends the first character of each custom set in `f.custom` to `TEXT` only if not already present (`!t.contains(c)`).
-- [sample.rs:show] Clamps preview width to `WIDTH` (`240.0..=720.0`) with fixed `HEIGHT` (`150.0`).
-- [sample.rs:render] Skips texture allocation and returns `None` when rounded pixel width or height is `< 1.0`, exceeds `max_texture_side`, or exceeds `u16::MAX`.
+- [composite_fonts/sample.rs:check_field] Enforces that `"sample"` and all `Mark::field()` entries in `Dialog::fields` are booleans, and `"zoom"` is a `u64` contained in `ZOOMS`, returning `Err` otherwise.
+- [composite_fonts/sample.rs:zoom] Defaults zoom to `100` if the `"zoom"` field is missing, non-`u64`, or not in `ZOOMS`.
+- [composite_fonts/sample.rs:sample_font] Renames the cloned `CompositeFont` to `NAME` (`"VectorCraft Composite Sample"`) and clears its `custom` sets if `CompositeFont::check()` fails.
+- [composite_fonts/sample.rs:text] Appends the first character of each custom set in `f.custom` to `TEXT` only if not already present (`!t.contains(c)`).
+- [composite_fonts/sample.rs:show] Clamps preview width to `WIDTH` (`240.0..=720.0`) with fixed `HEIGHT` (`150.0`).
+- [composite_fonts/sample.rs:render] Skips texture allocation and returns `None` when rounded pixel width or height is `< 1.0`, exceeds `max_texture_side`, or exceeds `u16::MAX`.
 - [document_setup.rs:color_commands] Rejects non-string/non-null profiles, non-rgb/cmyk `colorMode` values, or non-boolean `convertColors` with `Err` without running commands, and orders `edit.assignProfile` before `file.documentColorMode`.
 - [effect.rs:open] Redirects `vectorcraft_effects::SVG_FILTER` to `super::svg_filter::open`; returns `Err` for unknown effect IDs, out-of-range `index`, or mismatched effect ID at `index`; opens `EXISTS` and returns `Ok(json!({ "pending": EXISTS }))` when adding an effect ID already present on the target.
 - [export_as.rs:confirm] Rejects `unavailable` formats, validates non-`all` artboard ranges via `ArtboardPick::resolve(n)` before closing the dialog, and returns `Err` before opening the save panel when `!use_artboards && plugin.is_none()` and `fileio::export_art_bounds(&s.doc, f.id).is_none()`.
@@ -235,11 +235,11 @@ The `crates/ui-egui/src/dialogs` module tree implements the egui frontend's moda
 - [char_style_options.rs:body] Stores temporary layout height in egui Context temp data under `content_id(ui)`, triggers `ui.ctx().request_repaint()` when content height changes by `> 0.5`, mutates `Dialog::fields` during UI rendering/interaction, and dispatches live preview via `form::preview(..., "charStyle.edit", params)`.
 - [check_spelling.rs:advance], [check_spelling.rs:show], [check_spelling.rs:ignore_all], [check_spelling.rs:change], [check_spelling.rs:change_all] & [check_spelling.rs:add_to_dictionary] Execute `"text.spelling.check"`, `"text.spelling.suggest"`, `"text.spelling.ignoreAll"`, `"text.editRange"`, `"text.spelling.change"`, and `"text.spelling.addWord"` via `app.run`.
 - [color_picker.rs:preview] Starts an interaction (`app.begin_interaction`), applies live previews (`"artboard.setProps"`, `"paint.setStroke"`, or `"paint.setFill"`) via `app.session.preview`, logs errors via `app.status`, and stores `PREVIEWED` in `Dialog::fields`.
-- [sample.rs:DRAWN] Reads and updates the thread-local `TexCache<Option<Drawn>>` in `paint`.
-- [sample.rs:RENDERER] Borrows and mutates the thread-local `RefCell<vectorcraft_render::Renderer>` via `render_node` in `draw`.
-- [sample.rs:measure] Temporarily registers the sample `CompositeFont` on the global `FontDb` via `FontDb::global().lend_composite_fonts(...)`.
-- [sample.rs:render] Uploads a GPU texture named `"composite-font-sample"` to the egui context via `ctx.load_texture`.
-- [sample.rs:defaults] Mutates `Dialog::fields` to initialize `"sample"`, `"zoom"`, and mark visibility flags; `show` mutates `Dialog::fields` on button or dropdown interaction.
+- [composite_fonts/sample.rs:DRAWN] Reads and updates the thread-local `TexCache<Option<Drawn>>` in `paint`.
+- [composite_fonts/sample.rs:RENDERER] Borrows and mutates the thread-local `RefCell<vectorcraft_render::Renderer>` via `render_node` in `draw`.
+- [composite_fonts/sample.rs:measure] Temporarily registers the sample `CompositeFont` on the global `FontDb` via `FontDb::global().lend_composite_fonts(...)`.
+- [composite_fonts/sample.rs:render] Uploads a GPU texture named `"composite-font-sample"` to the egui context via `ctx.load_texture`.
+- [composite_fonts/sample.rs:defaults] Mutates `Dialog::fields` to initialize `"sample"`, `"zoom"`, and mark visibility flags; `show` mutates `Dialog::fields` on button or dropdown interaction.
 - [confirm.rs:ask_missing_font_edit] & [confirm.rs:answer_missing_font_edit] Set tool option `"missingFontEdit"` via `app.session.set_tool_option`, may replace `app.ui.dialog`, and call `app.session.tool_poll` and `crate::canvas::apply_requests`.
 - [document_setup.rs:confirm] Executes `"document.setup"` or `"command.batch"` via `app.run`, clears `app.ui.dialog` on success, and sets `app.status` when objects fall short of raised bleed.
 - [dxf_import.rs:confirm] Persists remembered boolean flags to `app.ui.dxf_import` and invokes `crate::place::run_for_user` or `io::open_document`.

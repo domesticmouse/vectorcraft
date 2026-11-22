@@ -70,9 +70,9 @@
 - [tangent_circle.rs:Circle] Public `Copy` struct `{ pub center: Point, pub radius: f64 }`.
 - [tangent_circle.rs:TangentCircleError] Public enum `{ BadInput, TooComplex, TooMany }`.
 - [tangent_circle.rs:tangent_circles] Public function `(shapes: &[&PathData], radius: Option<f64>) -> Result<Vec<Circle>, TangentCircleError>` computing circles tangent to two shapes at a given radius or three shapes without a fixed radius.
-- [on_segments.rs:SegmentCircle] Public struct holding `pub circle: Circle`, `pub first: Point`, and `pub second: Point`, representing a tangent circle and its contact points on the first and second segment sets.
-- [on_segments.rs:circles_through] Public function `(first: CubicBez, t: f64, second: &[CubicBez]) -> Vec<SegmentCircle>` finding circles tangent to `first` at parameter `t` that also touch `second`.
-- [on_segments.rs:circles_of_radius] Public function `(first: CubicBez, second: &[CubicBez], radius: f64) -> Vec<SegmentCircle>` finding circles of fixed `radius` tangent to `first` that also touch `second`.
+- [tangent_circle/on_segments.rs:SegmentCircle] Public struct holding `pub circle: Circle`, `pub first: Point`, and `pub second: Point`, representing a tangent circle and its contact points on the first and second segment sets.
+- [tangent_circle/on_segments.rs:circles_through] Public function `(first: CubicBez, t: f64, second: &[CubicBez]) -> Vec<SegmentCircle>` finding circles tangent to `first` at parameter `t` that also touch `second`.
+- [tangent_circle/on_segments.rs:circles_of_radius] Public function `(first: CubicBez, second: &[CubicBez], radius: f64) -> Vec<SegmentCircle>` finding circles of fixed `radius` tangent to `first` that also touch `second`.
 - [tangents.rs:MAX_TANGENT_SEGMENTS] Public `usize` constant (`10_000`) capping segments in `Outline::convex`.
 - [tangents.rs:TangentKind] Public enum `{ External, Internal }`.
 - [tangents.rs:Tangent] Public `Copy` struct `{ pub kind: TangentKind, pub from: Point, pub to: Point }`.
@@ -134,12 +134,12 @@
 - [tangent_circle.rs:numeric] Enforces budgets `MAX_CELLS` (`400_000`), `MAX_WORK` (`1.5e8`), `MAX_TRIES` (`4_000`), and `MAX_NEWTON_WORK` (`1.5e8`) returning `Err(TangentCircleError::TooComplex)`, caps `SEEDS` (`4`) per cluster, and returns `Err(TangentCircleError::TooMany)` if a cluster yields `> 2` circles or a combo exceeds `MAX_TANGENT_CIRCLES` (`64`).
 - [tangent_circle.rs:newton] Runs at most 60 step-clamped Newton iterations (`limit = (step * 8.0).max(1e-3)`), accepting solutions with residual `<= 1e-12` (or `<= 1e-8` at exit) and `radius > EPS` (and `<= MAX_RADIUS_FACTOR` when `r` is `None`).
 - [tangent_circle.rs:Outline::new] Flattens each curve into `1..=MAX_CHORDS` (`64`) chords targeting `CHORD_SLACK` (`1e-3`) and encodes lone anchors as degenerate `CubicBez` segments.
-- [on_segments.rs:circles_through] Returns an empty `Vec` if `second.is_empty()`, `!t.is_finite()`, `scale` or `normal` returns `None`, or the nearest distance from `first.eval(t)` to `second` is `<= ROUNDING * own`; clamps `t` to `[0.0, 1.0]`.
-- [on_segments.rs:circles_of_radius] Returns an empty `Vec` if `second.is_empty()`, `!radius.is_finite()`, `radius <= 0.0`, or `scale` returns `None`.
-- [on_segments.rs:scale] Returns `None` if any control point of `first` or `second` has non-finite coordinates or if the control-point bounding-box diagonal is non-finite or `<= 0.0`.
-- [on_segments.rs:normal] Returns `None` unless the chosen tangent direction vector has finite length `> ROUNDING * scale` (`ROUNDING = 1e-12`).
-- [on_segments.rs:roots] Samples `SAMPLES + 1` (513) points, refines sign changes and local near-zero extrema with up to `BISECTIONS` (64) steps in `bisect` and `smallest`, and returns roots sorted via `f64::total_cmp`.
-- [on_segments.rs:touching] Requires the nearest point on `second` to satisfy `(d - r).abs() <= 1e-6 * r + ROUNDING * scale`.
+- [tangent_circle/on_segments.rs:circles_through] Returns an empty `Vec` if `second.is_empty()`, `!t.is_finite()`, `scale` or `normal` returns `None`, or the nearest distance from `first.eval(t)` to `second` is `<= ROUNDING * own`; clamps `t` to `[0.0, 1.0]`.
+- [tangent_circle/on_segments.rs:circles_of_radius] Returns an empty `Vec` if `second.is_empty()`, `!radius.is_finite()`, `radius <= 0.0`, or `scale` returns `None`.
+- [tangent_circle/on_segments.rs:scale] Returns `None` if any control point of `first` or `second` has non-finite coordinates or if the control-point bounding-box diagonal is non-finite or `<= 0.0`.
+- [tangent_circle/on_segments.rs:normal] Returns `None` unless the chosen tangent direction vector has finite length `> ROUNDING * scale` (`ROUNDING = 1e-12`).
+- [tangent_circle/on_segments.rs:roots] Samples `SAMPLES + 1` (513) points, refines sign changes and local near-zero extrema with up to `BISECTIONS` (64) steps in `bisect` and `smallest`, and returns roots sorted via `f64::total_cmp`.
+- [tangent_circle/on_segments.rs:touching] Requires the nearest point on `second` to satisfy `(d - r).abs() <= 1e-6 * r + ROUNDING * scale`.
 - [tangents.rs:Outline::point] Rejects non-finite `at` coordinates with `Err(OutlineError::Empty)`.
 - [tangents.rs:Outline::ellipse] Rejects non-finite affine coefficients, non-positive linear norm, or determinant `(a * d - b * c).abs() <= f64::EPSILON * norm * norm` with `Err(OutlineError::Empty)`.
 - [tangents.rs:Outline::convex] Requires a closed subpath (`OutlineError::Open`), at most `MAX_TANGENT_SEGMENTS` (`10_000`) segments (`OutlineError::TooComplex`), finite control points, positive finite size, `>= 3` deduplicated flattened points, `area2.abs() > 1e-12`, finite centroid (`OutlineError::Empty`), consistent turn sign, total turning within `1e-6` of `TAU`, no opposing segment bend (`bends_against`), and no inward join (`OutlineError::NotConvex`).

@@ -80,7 +80,7 @@
 
 ## Side Effects
 - [scene.rs:Scene::text] Reads the global font database singleton via vectorcraft_text::FontDb::global() for font height resolution and text layout; no file I/O, network, env var, or process side effects exist in lib.rs, aci.rs, hpgl.rs, import.rs, or scene.rs.
-- [build.rs:fill_span] Reads the global font database singleton via vectorcraft_text::FontDb::global() to measure laid-out text lines for Span::Fit and Span::Aligned scaling; no file I/O, network, env var, or process side effects exist in build.rs or curve.rs.
+- [import/build.rs:fill_span] Reads the global font database singleton via vectorcraft_text::FontDb::global() to measure laid-out text lines for Span::Fit and Span::Aligned scaling; no file I/O, network, env var, or process side effects exist in build.rs or curve.rs.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-cad`

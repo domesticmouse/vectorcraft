@@ -32,11 +32,11 @@ Across the package, tools inspect `ToolContext` purely in memory and emit `Actio
 - [enclosing_lasso.rs:ID] pub const ID: &str = "enclosingLasso"
 - [enclosing_lasso.rs:MAX_POINTS] pub(crate) const MAX_POINTS: usize = 65_536
 - [enclosing_lasso.rs:EnclosingLassoTool] pub struct EnclosingLassoTool (implements Default, Tool)
-- [region.rs:Region] pub(super) struct with pub(super) fields path: BezPath and data: PathData
-- [region.rs:Region::new] pub(super) fn new(path: BezPath) -> Option<Self>
-- [region.rs:Region::contains] pub(super) fn contains(&self, p: Point) -> bool
-- [region.rs:Region::near] pub(super) fn near(&self, b: Rect) -> impl Iterator<Item = &Line>
-- [region.rs:Region::box_coverage] pub(super) fn box_coverage(&self, b: Rect) -> Option<bool>
+- [enclosing_lasso/region.rs:Region] pub(super) struct with pub(super) fields path: BezPath and data: PathData
+- [enclosing_lasso/region.rs:Region::new] pub(super) fn new(path: BezPath) -> Option<Self>
+- [enclosing_lasso/region.rs:Region::contains] pub(super) fn contains(&self, p: Point) -> bool
+- [enclosing_lasso/region.rs:Region::near] pub(super) fn near(&self, b: Rect) -> impl Iterator<Item = &Line>
+- [enclosing_lasso/region.rs:Region::box_coverage] pub(super) fn box_coverage(&self, b: Rect) -> Option<bool>
 - [extend_path.rs:ID] pub const ID: &str = "extendPath"
 - [extend_path.rs:ExtendPathTool] pub struct ExtendPathTool (implements Default, Tool)
 - [measure_inspect.rs:ID] pub const ID: &str = "measureInspect"
@@ -81,15 +81,15 @@ Across the package, tools inspect `ToolContext` purely in memory and emit `Actio
 - [trim.rs:HOVER] pub const HOVER: Limits = Limits { crossings: PREVIEW_CROSSINGS, ..Limits::COMMAND } (where PREVIEW_CROSSINGS = pt::Work::share(20))
 - [trim.rs:PREVIEW] pub const PREVIEW: Limits = Limits { paths: 32, box_tests: 10_000_000, line_tests: 1_000_000, crossings: PREVIEW_CROSSINGS }
 - [trim.rs:TrimTool] pub struct TrimTool (derives Default, implements Tool)
-- [plan.rs:Pick] enum Pick { At(Point, f64), Rect(Rect), Line(Vec<Point>, Rect) }
-- [plan.rs:TooMuch] enum TooMuch { Crossings, Line, Paths }
-- [plan.rs:TooMuch::message] fn message(self) -> &'static str
-- [plan.rs:Limits] struct Limits { pub paths: usize, pub box_tests: usize, pub line_tests: usize, pub crossings: pt::Work }
-- [plan.rs:Limits::COMMAND] const COMMAND: Limits
-- [plan.rs:Trimmed] struct Trimmed { pub id: NodeId, pub pieces: Vec<PathData>, pub removed: Vec<SubPath>, pub count: usize }
-- [plan.rs:Stretches] struct Stretches (with #[derive(Default)])
-- [plan.rs:Stretches::clear] fn clear(&mut self)
-- [plan.rs:plan] fn plan(d: &Document, isolation: Option<NodeId>, pick: &Pick, limits: Limits, stretches: &mut Stretches) -> Result<Vec<Trimmed>, TooMuch>
+- [trim/plan.rs:Pick] enum Pick { At(Point, f64), Rect(Rect), Line(Vec<Point>, Rect) }
+- [trim/plan.rs:TooMuch] enum TooMuch { Crossings, Line, Paths }
+- [trim/plan.rs:TooMuch::message] fn message(self) -> &'static str
+- [trim/plan.rs:Limits] struct Limits { pub paths: usize, pub box_tests: usize, pub line_tests: usize, pub crossings: pt::Work }
+- [trim/plan.rs:Limits::COMMAND] const COMMAND: Limits
+- [trim/plan.rs:Trimmed] struct Trimmed { pub id: NodeId, pub pieces: Vec<PathData>, pub removed: Vec<SubPath>, pub count: usize }
+- [trim/plan.rs:Stretches] struct Stretches (with #[derive(Default)])
+- [trim/plan.rs:Stretches::clear] fn clear(&mut self)
+- [trim/plan.rs:plan] fn plan(d: &Document, isolation: Option<NodeId>, pick: &Pick, limits: Limits, stretches: &mut Stretches) -> Result<Vec<Trimmed>, TooMuch>
 
 ### Subdirectories
 - [enclosing_lasso](./enclosing_lasso/README.md) — Implements `Region` in `region.rs`, a row-indexed polyline spatial structure used to validate and accelerate point-in-loop, near-edge, and rectangular coverage queries for an Enclosing Lasso selection gesture.
@@ -117,11 +117,11 @@ Across the package, tools inspect `ToolContext` purely in memory and emit `Actio
 - [enclosing_lasso.rs:EnclosingLassoTool::pointer] Ignores non-finite pointer coordinates (except clearing active/points on Up); records drag points spaced by >= cx.tol(1.0) and cancels/clears the loop if points.len() >= MAX_POINTS (65_536); requires points.len() >= 3 and Region::new to evaluate enclosure_candidates, emitting no action when ids is empty under Alt or Shift modifiers.
 - [enclosing_lasso.rs:enclosed] Requires all MoveTo points plus all segment endpoints, interior line-intersection t parameters in (0.0, 1.0), and interval midpoints to satisfy region.contains.
 - [enclosing_lasso.rs:path_inside] Requires enclosed(&path.to_bezpath(), region) and, if filled, requires try_boolean(..., BoolOp::Difference, DEFAULT_PRECISION) against region.data to return Ok with an empty path.
-- [region.rs:Region::new] Returns None unless try_normalize(&data, FillRule::EvenOdd) succeeds with a non-empty result, bounds width and height are finite and > 0.0, and every segment in path.segments() is a PathSeg::Line; spatial row bucket count is clamped via edges.len().clamp(1, 256), with every edge registered across rows spanning [min_y - 1e-7, max_y + 1e-7].
-- [region.rs:Region::row] Row index calculation clamps the scaled y value to [0.0, self.rows.len() as f64 - 1.0].
-- [region.rs:Region::contains] Returns false for non-finite points or points outside bounds expanded by 1e-7; returns true if edge.nearest(p, 1e-9).distance_sq <= 1e-14; otherwise applies even-odd ray-crossing within the single row for p.y.
-- [region.rs:Region::near] Yields each candidate edge at most once by checking first + offset == first.max(start), and filters to edges whose bounding box overlaps b expanded by 1e-7.
-- [region.rs:Region::box_coverage] Returns Some(false) if !b.is_finite(); otherwise returns Some(self.contains(b.origin())) when near(b) is empty and None when edges are near b.
+- [enclosing_lasso/region.rs:Region::new] Returns None unless try_normalize(&data, FillRule::EvenOdd) succeeds with a non-empty result, bounds width and height are finite and > 0.0, and every segment in path.segments() is a PathSeg::Line; spatial row bucket count is clamped via edges.len().clamp(1, 256), with every edge registered across rows spanning [min_y - 1e-7, max_y + 1e-7].
+- [enclosing_lasso/region.rs:Region::row] Row index calculation clamps the scaled y value to [0.0, self.rows.len() as f64 - 1.0].
+- [enclosing_lasso/region.rs:Region::contains] Returns false for non-finite points or points outside bounds expanded by 1e-7; returns true if edge.nearest(p, 1e-9).distance_sq <= 1e-14; otherwise applies even-odd ray-crossing within the single row for p.y.
+- [enclosing_lasso/region.rs:Region::near] Yields each candidate edge at most once by checking first + offset == first.max(start), and filters to edges whose bounding box overlaps b expanded by 1e-7.
+- [enclosing_lasso/region.rs:Region::box_coverage] Returns Some(false) if !b.is_finite(); otherwise returns Some(self.contains(b.origin())) when near(b) is empty and None when edges are near b.
 - [extend_path.rs:end_at] Matches only editable, non-guide NodeKind::Path open subpaths (!sp.closed && sp.anchors.len() >= 2) within cx.point_tol().
 - [extend_path.rs:ExtendPathTool::length_at] Snaps extension length to 0.0 within cx.point_tol() of the start/end anchor and rounds to multiples of cx.keyboard_increment when Shift is held and keyboard_increment is positive and finite.
 - [extend_path.rs:ExtendPathTool::pointer] Emits Action::Cancel on PointerKind::Up when length == 0.0; otherwise emits Action::Preview followed by Action::Commit.
@@ -163,9 +163,9 @@ Across the package, tools inspect `ToolContext` purely in memory and emit `Actio
 - [trim.rs:TrimTool::look_at_drag] Suppresses drag preview when gave_up is true or a freehand line exceeds PREVIEW_POINTS (4_096) or has < 2 points; look_or_give_up latches gave_up = true on TooMuch::Crossings or TooMuch::Line (not TooMuch::Paths).
 - [trim.rs:TrimTool::pointer] Ignores non-finite pointer positions (resetting on Up), drops and resets a freehand drag if line.len() >= MAX_POINTS (65_536) with 1.0px minimum step spacing, treats movements < cx.tol(3.0) without prior drag as a click, and skips emitting a freehand trim command with < 2 points.
 - [trim.rs:TrimTool::overlays] Displays preview paths only when preview_state == Some(state(cx)), preventing stale highlights across revision or isolation changes.
-- [plan.rs:parts] Filters document nodes bottom-to-top to include only editable NodeKind::Path nodes with control_bounds(), guide == false, clipping == false, and outside the first-child mask subtree of any node where n.clips() is true.
-- [plan.rs:plan] When isolation is Some(r), restricts trim targets to r or nodes with r in d.ancestry(id) while keeping overlapping crossing paths; for Pick::At(at, tolerance), picks at most one path within tolerance breaking ties toward topmost; returns Err(TooMuch::Paths) if targets.len() > limits.paths or targets.len().saturating_mul(parts.len()) > limits.box_tests; shares limits.crossings across targets, returning Err(TooMuch::Crossings) when exhausted and caching failed paths in stretches.too_much only when started with stretches.whole == Some(limits.crossings) (resetting stretches.too_much when whole differs).
-- [plan.rs:crossed_by_line] Inflates each subpath cubic segment's control-point box by (1e-9, 1e-9) and decrements the shared line-test budget (initialized to limits.line_tests) via checked_sub(1) per line-segment pair and segment test, returning Err(TooMuch::Line) via [plan.rs:touches] when exhausted.
+- [trim/plan.rs:parts] Filters document nodes bottom-to-top to include only editable NodeKind::Path nodes with control_bounds(), guide == false, clipping == false, and outside the first-child mask subtree of any node where n.clips() is true.
+- [trim/plan.rs:plan] When isolation is Some(r), restricts trim targets to r or nodes with r in d.ancestry(id) while keeping overlapping crossing paths; for Pick::At(at, tolerance), picks at most one path within tolerance breaking ties toward topmost; returns Err(TooMuch::Paths) if targets.len() > limits.paths or targets.len().saturating_mul(parts.len()) > limits.box_tests; shares limits.crossings across targets, returning Err(TooMuch::Crossings) when exhausted and caching failed paths in stretches.too_much only when started with stretches.whole == Some(limits.crossings) (resetting stretches.too_much when whole differs).
+- [trim/plan.rs:crossed_by_line] Inflates each subpath cubic segment's control-point box by (1e-9, 1e-9) and decrements the shared line-test budget (initialized to limits.line_tests) via checked_sub(1) per line-segment pair and segment test, returning Err(TooMuch::Line) via [trim/plan.rs:touches] when exhausted.
 
 ## Side Effects
 - None

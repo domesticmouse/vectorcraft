@@ -78,18 +78,18 @@ All public APIs are pure geometry transformations/queries guarded by explicit no
 - [stencil.rs:BridgeSpec] Public struct with `pub width: f64`, `pub count: usize`, and `pub direction: BridgeDirection`.
 - [stencil.rs:Bridged] Public struct with `pub path: PathData`, `pub islands: usize`, `pub bridges: usize`, and `pub unbridged: usize`.
 - [stencil.rs:stencil_bridges] Public function `(art: &[(&PathData, FillRule)], spec: BridgeSpec) -> Result<Bridged, PathOpsError>` uniting art and cutting stencil bridges per `spec`.
-- [bridge.rs:BridgeError] Public enum (`Inside`, `TooFar`, `Bad`) describing why circle bridging fails.
-- [bridge.rs:circle_of] Public function `(path: &PathData) -> Option<Circle>` recognizing a single closed subpath approximating a circle within `ROUND` (`1e-3`).
-- [bridge.rs:smooth_bridge] Public function `(a: Circle, b: Circle, radius: f64) -> Result<SubPath, BridgeError>` building a smooth closed outline joining two circles with two concave arcs.
-- [bridge.rs:MAX_BRIDGED_CIRCLES] Public constant `usize = 2000` capping circle count in `bridge_many`.
-- [bridge.rs:MAX_BRIDGES] Public constant `usize = 8000` capping bridge count in `bridge_many`.
-- [bridge.rs:ArcRadius] Public enum (`Share(f64)`, `Gap(f64)`) with `pub fn between(self, a: Circle, b: Circle) -> f64`.
-- [bridge.rs:Joined] Public struct with `pub members: Vec<usize>` and `pub outline: PathData`.
-- [bridge.rs:Bridged] Public struct with `pub joined: Vec<Joined>` and `pub alone: Vec<usize>`.
-- [bridge.rs:ManyError] Public enum (`TooManyCircles`, `TooManyBridges`, `NoneInReach`, `Pair(usize, usize, BridgeError)`, `Bad`, `TooComplex`).
-- [bridge.rs:bridge_many] Public function `(circles: &[Circle], arc: ArcRadius, reach: f64) -> Result<Bridged, ManyError>` uniting bridged circle clusters.
-- [bridge.rs:bridges_any] Public function `(circles: &[Circle], arc: ArcRadius, reach: f64) -> bool` checking whether any pair would be bridged.
-- [crossings.rs:MAX_CROSSING_SEGMENTS] Public constant `usize = 10_000`.
+- [pathtools/bridge.rs:BridgeError] Public enum (`Inside`, `TooFar`, `Bad`) describing why circle bridging fails.
+- [pathtools/bridge.rs:circle_of] Public function `(path: &PathData) -> Option<Circle>` recognizing a single closed subpath approximating a circle within `ROUND` (`1e-3`).
+- [pathtools/bridge.rs:smooth_bridge] Public function `(a: Circle, b: Circle, radius: f64) -> Result<SubPath, BridgeError>` building a smooth closed outline joining two circles with two concave arcs.
+- [pathtools/bridge.rs:MAX_BRIDGED_CIRCLES] Public constant `usize = 2000` capping circle count in `bridge_many`.
+- [pathtools/bridge.rs:MAX_BRIDGES] Public constant `usize = 8000` capping bridge count in `bridge_many`.
+- [pathtools/bridge.rs:ArcRadius] Public enum (`Share(f64)`, `Gap(f64)`) with `pub fn between(self, a: Circle, b: Circle) -> f64`.
+- [pathtools/bridge.rs:Joined] Public struct with `pub members: Vec<usize>` and `pub outline: PathData`.
+- [pathtools/bridge.rs:Bridged] Public struct with `pub joined: Vec<Joined>` and `pub alone: Vec<usize>`.
+- [pathtools/bridge.rs:ManyError] Public enum (`TooManyCircles`, `TooManyBridges`, `NoneInReach`, `Pair(usize, usize, BridgeError)`, `Bad`, `TooComplex`).
+- [pathtools/bridge.rs:bridge_many] Public function `(circles: &[Circle], arc: ArcRadius, reach: f64) -> Result<Bridged, ManyError>` uniting bridged circle clusters.
+- [pathtools/bridge.rs:bridges_any] Public function `(circles: &[Circle], arc: ArcRadius, reach: f64) -> bool` checking whether any pair would be bridged.
+- [pathtools/crossings.rs:MAX_CROSSING_SEGMENTS] Public constant `usize = 10_000`.
 
 ### Subdirectories
 - [pathtools](./pathtools/README.md) — Pure geometric path-tooling modules in `crates/pathops/src/addons/pathtools` (`vectorcraft-pathops`) providing circle bridging, bounded Bézier crossing detection and anchor insertion, dash subdivision, open-path extension/trimming, parametric shape generation/recognition, shared-edge merging, shape-preserving anchor sliding, tangent circle solvers (including `tangent_circle/on_segments.rs`), common tangent solvers, and subpath stretch slicing/removal.
@@ -123,18 +123,18 @@ All public APIs are pure geometry transformations/queries guarded by explicit no
 - [stencil.rs:Picker::spread] Adds up to `spec.count` bridges per joined island within length `<= shortest * 2.0 + width` and separated by at least `width * 2.0`, stopping early if any `View` exhausts its budget.
 - [stencil.rs:Picker::fit] Verifies clearance across `CHECKS` (`5`) scan lines spanning `width` (`room_before < start && room_after > end`) and caps strip end extensions (`width.min(1.0)`) to the midpoints of adjacent gaps.
 - [stencil.rs:bridge_region] Cuts chosen bridge strips via `try_boolean(..., BoolOp::Difference, DEFAULT_PRECISION)` and recounts remaining hole contours (falling back to `unjoined` if recounting errors).
-- [bridge.rs:circle_of] Requires a single closed `SubPath` with `>= 2` anchors, finite positive square-ish bounds (`(w - h).abs() <= ROUND * w.max(h)` where `ROUND = 1e-3`), `SAMPLES` (9) points per segment within `ROUND * radius` of `center`, and area within `4.0 * ROUND * area` of `PI * radius * radius`.
-- [bridge.rs:touches] Rejects non-finite centers or non-finite/`<= 0.0` radii (`BridgeError::Bad`), nested circles with `d + min_r <= max_r * (1.0 + 1e-9)` (`BridgeError::Inside`), and unreachable or crossing arcs (`d / 2.0 > half` or `along > 0.0 && along < d && across <= radius * (1.0 + 1e-9)`) (`BridgeError::TooFar`).
-- [bridge.rs:closed] Returns `Err(BridgeError::Bad)` if any resulting anchor point or handle is non-finite.
-- [bridge.rs:bridgeable] Enforces `circles.len() <= MAX_BRIDGED_CIRCLES` (2000), `reach.is_finite() && reach >= 0.0`, finite positive circle radii, iterative removal of necks with `waist < 2.0 * precision[roots[i]]` (`precision = DEFAULT_PRECISION.min(c.radius * 1e-3)`), and `pairs.len() <= MAX_BRIDGES` (8000); `pairs_within` also aborts if raw candidate pairs exceed `9 * MAX_BRIDGES`.
-- [bridge.rs:bridge_many] Drops output subpaths with area `< SPECK * PI * smallest * smallest` (`SPECK = 0.01`), sorts/deduplicates `Joined.members` ascending, and returns `alone` indices ascending.
-- [crossings.rs:crossings] Returns `None` on non-finite control points, `> MAX_CROSSING_SEGMENTS` (10,000) segments, or exhaustion of `MAX_STEPS` (4,000,000); filters out intersections within `SAME` (1e-3) of shared anchors and sorts/deduplicates per-path results by `(subpath, seg, t)` within `END` (1e-6).
+- [pathtools/bridge.rs:circle_of] Requires a single closed `SubPath` with `>= 2` anchors, finite positive square-ish bounds (`(w - h).abs() <= ROUND * w.max(h)` where `ROUND = 1e-3`), `SAMPLES` (9) points per segment within `ROUND * radius` of `center`, and area within `4.0 * ROUND * area` of `PI * radius * radius`.
+- [pathtools/bridge.rs:touches] Rejects non-finite centers or non-finite/`<= 0.0` radii (`BridgeError::Bad`), nested circles with `d + min_r <= max_r * (1.0 + 1e-9)` (`BridgeError::Inside`), and unreachable or crossing arcs (`d / 2.0 > half` or `along > 0.0 && along < d && across <= radius * (1.0 + 1e-9)`) (`BridgeError::TooFar`).
+- [pathtools/bridge.rs:closed] Returns `Err(BridgeError::Bad)` if any resulting anchor point or handle is non-finite.
+- [pathtools/bridge.rs:bridgeable] Enforces `circles.len() <= MAX_BRIDGED_CIRCLES` (2000), `reach.is_finite() && reach >= 0.0`, finite positive circle radii, iterative removal of necks with `waist < 2.0 * precision[roots[i]]` (`precision = DEFAULT_PRECISION.min(c.radius * 1e-3)`), and `pairs.len() <= MAX_BRIDGES` (8000); `pairs_within` also aborts if raw candidate pairs exceed `9 * MAX_BRIDGES`.
+- [pathtools/bridge.rs:bridge_many] Drops output subpaths with area `< SPECK * PI * smallest * smallest` (`SPECK = 0.01`), sorts/deduplicates `Joined.members` ascending, and returns `alone` indices ascending.
+- [pathtools/crossings.rs:crossings] Returns `None` on non-finite control points, `> MAX_CROSSING_SEGMENTS` (10,000) segments, or exhaustion of `MAX_STEPS` (4,000,000); filters out intersections within `SAME` (1e-3) of shared anchors and sorts/deduplicates per-path results by `(subpath, seg, t)` within `END` (1e-6).
 
 ## Side Effects
 - [cleanup.rs:COLLINEAR_WORK] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` updated by `remove_collinear_anchors`.
 - [cleanup.rs:NEAR_WORK] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` updated by `near_point_groups`.
 - [cleanup.rs:REJOIN_WORK] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` updated by `Weld::link` during `rejoin`.
-- [tangents.rs:EXTREMES] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` incremented in `each_extreme` to count segment evaluations during tests.
+- [pathtools/tangents.rs:EXTREMES] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` incremented in `each_extreme` to count segment evaluations during tests.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-pathops`

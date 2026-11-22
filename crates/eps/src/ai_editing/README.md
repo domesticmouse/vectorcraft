@@ -14,18 +14,18 @@
 - [writer.rs:MAX_NEST] pub(super) const MAX_NEST: u32 = 8
 - [writer.rs:TYPE] pub(super) const TYPE: &str (plus warning constants PATTERNS, PATTERN_TILES, CLIPPING, CLIP_PAINT, CLIP_PAINT_MASKS, LIVE, DEEP_DISTORTED, GRAPHS, STROKES, ITEM_TRANSPARENCY, LAYER_MASKS, DEEP_MASKS, EFFECTS, SWATCHES, SYMBOL_LIMIT, OBJECT_LIMIT, DYNAMIC_TEXT)
 - [writer.rs:re-exports] pub(super) re-exports from writer submodules (unbaked_blends, LARGE_CANVAS_STYLES, style_links, styled_definitions, styled_objects, wraps_held, PAYLOAD); pub(crate) re-exports (DYNAMIC_KEY, OVERRIDES_KEY, hex_decode); and #[cfg(test)] pub(super) test-hook/constant re-exports from blends, brushes, envelopes, meshes, styles, images, paints, symbols, texts, variables
-- [blends.rs:BLENDS] pub(in crate::ai_editing) const BLENDS: &str (child writer module)
-- [blends.rs:LiveBlend] pub(super) struct LiveBlend (child writer module)
-- [blends.rs:Writer::live_blend] pub(super) fn live_blend(&mut self, n: &Node) -> Option<LiveBlend> (child writer module)
-- [blends.rs:Writer::blend] pub(super) fn blend(&mut self, n: &Node, xy: Xy) -> bool (child writer module)
-- [blends.rs:unbaked_blends] pub(in crate::ai_editing) fn unbaked_blends(doc: &Document) -> HashSet<NodeId> (child writer module)
-- [brushes.rs:BRUSHES] pub(in crate::ai_editing) const BRUSHES: &str (child writer module)
-- [brushes.rs:BrushOut] pub(super) struct BrushOut { pub brush, pub plugin, pub params, pub art, pub live } (child writer module)
-- [brushes.rs:Brushes] pub(super) struct Brushes { pub written, pub live_written } (child writer module)
-- [brushes.rs:Writer::brush_set] pub(super) fn brush_set(&mut self) (child writer module)
-- [brushes.rs:Writer::live_brush] pub(super) fn live_brush(&self, name: &str) -> Option<&BrushOut> (child writer module)
-- [brushes.rs:Writer::brush_filter] pub(super) fn brush_filter(&mut self, s: &mut String, st: &StrokeLayer, visible: bool) -> Option<()> (child writer module)
-- [brushes.rs:Writer::brushed_style_reads] pub(super) fn brushed_style_reads(&mut self, text: &str) -> bool (child writer module)
+- [writer/blends.rs:BLENDS] pub(in crate::ai_editing) const BLENDS: &str (child writer module)
+- [writer/blends.rs:LiveBlend] pub(super) struct LiveBlend (child writer module)
+- [writer/blends.rs:Writer::live_blend] pub(super) fn live_blend(&mut self, n: &Node) -> Option<LiveBlend> (child writer module)
+- [writer/blends.rs:Writer::blend] pub(super) fn blend(&mut self, n: &Node, xy: Xy) -> bool (child writer module)
+- [writer/blends.rs:unbaked_blends] pub(in crate::ai_editing) fn unbaked_blends(doc: &Document) -> HashSet<NodeId> (child writer module)
+- [writer/brushes.rs:BRUSHES] pub(in crate::ai_editing) const BRUSHES: &str (child writer module)
+- [writer/brushes.rs:BrushOut] pub(super) struct BrushOut { pub brush, pub plugin, pub params, pub art, pub live } (child writer module)
+- [writer/brushes.rs:Brushes] pub(super) struct Brushes { pub written, pub live_written } (child writer module)
+- [writer/brushes.rs:Writer::brush_set] pub(super) fn brush_set(&mut self) (child writer module)
+- [writer/brushes.rs:Writer::live_brush] pub(super) fn live_brush(&self, name: &str) -> Option<&BrushOut> (child writer module)
+- [writer/brushes.rs:Writer::brush_filter] pub(super) fn brush_filter(&mut self, s: &mut String, st: &StrokeLayer, visible: bool) -> Option<()> (child writer module)
+- [writer/brushes.rs:Writer::brushed_style_reads] pub(super) fn brushed_style_reads(&mut self, text: &str) -> bool (child writer module)
 
 ### Subdirectories
 - [writer](./writer/README.md) — `crates/eps/src/ai_editing/writer` implements `.ai` editing-data serialization on `Writer` across blends, brushes, envelopes, raster images, gradient meshes, paints, art styles, symbols, text documents, and variables, enforcing structural/size budgets, `crate::import` round-trip verification, and transactional rollback or drawn-art fallback on failure.
@@ -65,18 +65,18 @@
 - [writer.rs:clip_path] Returns Some((path, rule)) only for non-guide NodeKind::Path or NodeKind::Compound nodes that have at least one subpath with non-empty anchors.
 - [writer.rs:hide] Prefixes lines with %_ unless already starting with %_, except images::SAMPLES_LINE lines which stay unprefixed at the start and get %_ inserted before a trailing %%EndData unless already ending with %_%%EndData.
 - [writer.rs:decode_bounded] Rejects images whose header pixel count u64::from(w) * u64::from(h) exceeds max and sets image::Limits::max_alloc = Some(max * 8) before decoding.
-- [blends.rs:live_blend] Rejects live blends unless self.blends_live is true, self.hidden == 0, !self.in_symbol, self.clip.is_none(), self.nest < MAX_NEST, and n.id is in self.unbaked_blends; requires 2..=IDS.len().min(MAX_BLEND_KEYS) (62) visible plain keys without left-out fill/stroke mismatches, default ease, zero color_shift, empty starts, no blend-level appearance/effects/mask, and <= 1 spine subpath; enforces object budget (objects <= MAX_BLEND_OBJECTS and objects.saturating_mul(2) <= self.blend_budget), f32 distance decimal round-trip equality, step stability within SETTLE_LENGTH (0.01 + segments * SETTLE_SEGMENT) and SETTLE_COLOR (0.001), and exact round-trip via crate::import::blend_reads.
-- [blends.rs:plain_key] Key subtrees may only contain non-guide single-subpath Path, non-empty Compound of single-subpath paths, or non-clip Group, each with <= 1 fill, <= 1 plain stroke (fill before stroke), visible solid non-Lab or None paints, dash pattern length <= MAX_DASH_LENGTHS (64) with finite non-negative lengths and finite offset, no effects, opacity >= 1.0, BlendMode::Normal, and no opacity mask.
-- [blends.rs:blend] Rolls back body, object charges, bound, warnings, state, gs, block_end, and blend_budget if opening key/steps groups fails or self.left_out_since(charges) triggers.
-- [blends.rs:unbaked_blends] Includes only Blend nodes with !vectorcraft_effects::needs_bake(n) that have no ancestor whose own stripped node needs baking.
+- [writer/blends.rs:live_blend] Rejects live blends unless self.blends_live is true, self.hidden == 0, !self.in_symbol, self.clip.is_none(), self.nest < MAX_NEST, and n.id is in self.unbaked_blends; requires 2..=IDS.len().min(MAX_BLEND_KEYS) (62) visible plain keys without left-out fill/stroke mismatches, default ease, zero color_shift, empty starts, no blend-level appearance/effects/mask, and <= 1 spine subpath; enforces object budget (objects <= MAX_BLEND_OBJECTS and objects.saturating_mul(2) <= self.blend_budget), f32 distance decimal round-trip equality, step stability within SETTLE_LENGTH (0.01 + segments * SETTLE_SEGMENT) and SETTLE_COLOR (0.001), and exact round-trip via crate::import::blend_reads.
+- [writer/blends.rs:plain_key] Key subtrees may only contain non-guide single-subpath Path, non-empty Compound of single-subpath paths, or non-clip Group, each with <= 1 fill, <= 1 plain stroke (fill before stroke), visible solid non-Lab or None paints, dash pattern length <= MAX_DASH_LENGTHS (64) with finite non-negative lengths and finite offset, no effects, opacity >= 1.0, BlendMode::Normal, and no opacity mask.
+- [writer/blends.rs:blend] Rolls back body, object charges, bound, warnings, state, gs, block_end, and blend_budget if opening key/steps groups fails or self.left_out_since(charges) triggers.
+- [writer/blends.rs:unbaked_blends] Includes only Blend nodes with !vectorcraft_effects::needs_bake(n) that have no ancestor whose own stripped node needs baking.
 
 ## Side Effects
-- [images.rs:SAMPLE_READS] Under #[cfg(test)], thread_local Cell<usize> is incremented in [images.rs:Samples::of] (child writer module).
-- [images.rs:LAST_SAMPLES_ONLY] Under #[cfg(test)], thread_local Cell<bool> controls caching behavior in [images.rs:Writer::samples] (child writer module).
-- [images.rs:SAMPLE_LIMITS] Under #[cfg(test)], thread_local Cell<(usize, usize)> supplies cache limits in [images.rs:sample_limits] (child writer module).
-- [images.rs:SAMPLES_KEPT] Under #[cfg(test)], thread_local Cell<(usize, usize, bool)> records peak cache usage in [images.rs:SampleCache::keep] (child writer module).
-- [paints.rs:SCANNED_DEFINITIONS] Test-only thread_local! Cell<bool> toggled in tests to switch GradientDefs/PatternDefs lookup to linear scans (child writer module).
-- [paints.rs:GRADIENT_COMPARISONS] Test-only thread_local! Cell<usize> incremented by same_gradient on each gradient equality check during tests (child writer module).
+- [writer/images.rs:SAMPLE_READS] Under #[cfg(test)], thread_local Cell<usize> is incremented in [writer/images.rs:Samples::of] (child writer module).
+- [writer/images.rs:LAST_SAMPLES_ONLY] Under #[cfg(test)], thread_local Cell<bool> controls caching behavior in [writer/images.rs:Writer::samples] (child writer module).
+- [writer/images.rs:SAMPLE_LIMITS] Under #[cfg(test)], thread_local Cell<(usize, usize)> supplies cache limits in [writer/images.rs:sample_limits] (child writer module).
+- [writer/images.rs:SAMPLES_KEPT] Under #[cfg(test)], thread_local Cell<(usize, usize, bool)> records peak cache usage in [writer/images.rs:SampleCache::keep] (child writer module).
+- [writer/paints.rs:SCANNED_DEFINITIONS] Test-only thread_local! Cell<bool> toggled in tests to switch GradientDefs/PatternDefs lookup to linear scans (child writer module).
+- [writer/paints.rs:GRADIENT_COMPARISONS] Test-only thread_local! Cell<usize> incremented by same_gradient on each gradient equality check during tests (child writer module).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-eps`

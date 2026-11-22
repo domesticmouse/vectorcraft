@@ -50,9 +50,9 @@
 - [import.rs:Player] pub(crate) struct Player { pub pixels_left: u64, ... } with warn, flush, image, image_xf, text
 - [import.rs:round_rect] pub(crate) fn round_rect(r: Rect, rx: f64, ry: f64) -> BezPath
 - [import.rs:import] pub(crate) fn import(bytes: &[u8]) -> Result<Imported, String>
-- [pict.rs:is_pict] pub(crate) fn is_pict(bytes: &[u8]) -> bool: checks if bytes contain a QuickDraw PICT v2 signature at offset 512 (after file header) or 0 with a positive-area frame.
-- [pict.rs:play] pub(crate) fn play(bytes: &[u8]) -> Result<Imported, String>: decodes a QuickDraw PICT v1/v2 byte stream into an Imported document with warnings.
-- [picture.rs:import] pub(crate) fn import(bytes: &[u8]) -> Result<Imported, String>: parses an EMF or WMF byte slice via craft_metafile and maps its items and diagnostics into an Imported document.
+- [import/pict.rs:is_pict] pub(crate) fn is_pict(bytes: &[u8]) -> bool: checks if bytes contain a QuickDraw PICT v2 signature at offset 512 (after file header) or 0 with a positive-area frame.
+- [import/pict.rs:play] pub(crate) fn play(bytes: &[u8]) -> Result<Imported, String>: decodes a QuickDraw PICT v1/v2 byte stream into an Imported document with warnings.
+- [import/picture.rs:import] pub(crate) fn import(bytes: &[u8]) -> Result<Imported, String>: parses an EMF or WMF byte slice via craft_metafile and maps its items and diagnostics into an Imported document.
 
 ### Subdirectories
 - [import](./import/README.md) — Bounded QuickDraw PICT v1/v2 playback (`pict.rs`) and `craft_metafile` EMF/WMF translation (`picture.rs`) producing `vectorcraft_doc::Document` nodes and import warnings.
@@ -86,18 +86,18 @@
 - [import.rs:Player::push] caps emitted nodes at MAX_NODES (1 << 20) and drops nodes whose visual_bounds fail sane() (non-finite or |coord| > LIMIT = 1e6), emitting FAR_AWAY warning.
 - [import.rs:Player::push_clip] drops non-sane clip bounds (FAR_AWAY), skips full-frame upright rectangle clips (around()), and caps clip stack depth at MAX_NEST.
 - [import.rs:Player::image] skips raster operations other than SRCCOPY (warning SKIPPED_ROPS), maps OVER_BUDGET to TOO_MANY_PIXELS and other image errors to BAD_IMAGE; [import.rs:Player::image_xf] skips zero-sized images and non-finite or near-singular transforms (|det| < 1e-12), clamping opacity to 0.0..=1.0.
-- [pict.rs:Be] Big-endian slice reader uses checked_add and slice .get(...), returning Option without panicking or reading past buffer bounds.
-- [pict.rs:header] Valid PICT headers require positive frame width and height (frame.width() > 0.0 && frame.height() > 0.0) plus either v1 opcode [0x11, 0x01] or v2 signature [0x00, 0x11, 0x02, 0xFF, 0x0C, 0x00].
-- [pict.rs:is_pict] probes offsets FILE_HEADER (512) and 0 and returns true only for version 2 PICT headers ([0x00, 0x11, 0x02, 0xFF, 0x0C, 0x00]).
-- [pict.rs:play] Opcode loop is bounded by MAX_OPS (1 << 22), aligns v2 opcodes to even byte offsets, stops cleanly on end opcode 0x00FF or truncated data (emitting NOT_PICT error if no header, CUT_SHORT or TOO_MANY_OPS warnings, and NOTHING if output is empty), and flushes pending lines on completion.
-- [pict.rs:region] Region scanline decompression charges steps via spend against MAX_REGION_WORK (1 << 28) and caps decomposed/emitted rectangles at MAX_RECTS (1 << 16), aborting oversized regions with a warning ([pict.rs:bands]).
-- [pict.rs:PixMap] Restricts decodable bit depths to 1, 2, 4, 8, 16, or 32 with unpacked row lengths within need..=need + ROW_SLACK (64).
-- [pict.rs:Pict::charge] and [pict.rs:Pict::bits] bound row and pixel allocations via MAX_FILE_ROW_BYTES (1 << 30), MAX_ROW_BYTES (1 << 28), dib::MAX_READ_PIXELS, and p.pixels_left, while [pict.rs:Pict::pix_pat] enforces MAX_PATTERN_PIXELS (1 << 16) and MAX_PATTERN_ROW_BYTES (1 << 20).
-- [pict.rs:Pict::jpeg] QuickTime JPEG decoding enforces craft_image_codecs::DecodeOptions limits (dib::MAX_READ_SIDE and dib::MAX_READ_PIXELS.min(self.p.pixels_left)) and deducts decoded dimensions from self.p.pixels_left.
+- [import/pict.rs:Be] Big-endian slice reader uses checked_add and slice .get(...), returning Option without panicking or reading past buffer bounds.
+- [import/pict.rs:header] Valid PICT headers require positive frame width and height (frame.width() > 0.0 && frame.height() > 0.0) plus either v1 opcode [0x11, 0x01] or v2 signature [0x00, 0x11, 0x02, 0xFF, 0x0C, 0x00].
+- [import/pict.rs:is_pict] probes offsets FILE_HEADER (512) and 0 and returns true only for version 2 PICT headers ([0x00, 0x11, 0x02, 0xFF, 0x0C, 0x00]).
+- [import/pict.rs:play] Opcode loop is bounded by MAX_OPS (1 << 22), aligns v2 opcodes to even byte offsets, stops cleanly on end opcode 0x00FF or truncated data (emitting NOT_PICT error if no header, CUT_SHORT or TOO_MANY_OPS warnings, and NOTHING if output is empty), and flushes pending lines on completion.
+- [import/pict.rs:region] Region scanline decompression charges steps via spend against MAX_REGION_WORK (1 << 28) and caps decomposed/emitted rectangles at MAX_RECTS (1 << 16), aborting oversized regions with a warning ([import/pict.rs:bands]).
+- [import/pict.rs:PixMap] Restricts decodable bit depths to 1, 2, 4, 8, 16, or 32 with unpacked row lengths within need..=need + ROW_SLACK (64).
+- [import/pict.rs:Pict::charge] and [import/pict.rs:Pict::bits] bound row and pixel allocations via MAX_FILE_ROW_BYTES (1 << 30), MAX_ROW_BYTES (1 << 28), dib::MAX_READ_PIXELS, and p.pixels_left, while [import/pict.rs:Pict::pix_pat] enforces MAX_PATTERN_PIXELS (1 << 16) and MAX_PATTERN_ROW_BYTES (1 << 20).
+- [import/pict.rs:Pict::jpeg] QuickTime JPEG decoding enforces craft_image_codecs::DecodeOptions limits (dib::MAX_READ_SIDE and dib::MAX_READ_PIXELS.min(self.p.pixels_left)) and deducts decoded dimensions from self.p.pixels_left.
 
 ## Side Effects
 - [import.rs:Player::text] reads the process-global font database singleton via vectorcraft_text::FontDb::global() during text layout.
-- [picture.rs:Mapper::text] and [picture.rs:Mapper::line] access the process-global font database singleton via vectorcraft_text::FontDb::global() for font style lookup and text layout.
+- [import/picture.rs:Mapper::text] and [import/picture.rs:Mapper::line] access the process-global font database singleton via vectorcraft_text::FontDb::global() for font style lookup and text layout.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-metafile`

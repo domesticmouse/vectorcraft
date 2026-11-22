@@ -3,7 +3,7 @@
 ## Overview
 `apps/vectorcraft-cli/src` implements the `vectorcraft-cli` binary crate, providing headless automation, batch execution, format conversion, file inspection, rendering benchmarks, performance budget verification, and an MCP stdio server backed either by a running desktop instance over TCP or an in-process `vectorcraft_mcp::Headless` session.
 
-The directory is split between [main.rs](file:///Users/brett/Documents/GitHub/vectorcraft/apps/vectorcraft-cli/src/main.rs) for CLI parsing, platform/preference initialization (reusing desktop modules for system fonts, Windows core affinity, and preference directories), MCP server hosting, and engine command orchestration, and [perf.rs](file:///Users/brett/Documents/GitHub/vectorcraft/apps/vectorcraft-cli/src/perf.rs) for deterministic synthetic document generation and wall-clock/memory performance budget suites (`perf`).
+The directory is split between [main.rs](./main.rs) for CLI parsing, platform/preference initialization (reusing desktop modules for system fonts, Windows core affinity, and preference directories), MCP server hosting, and engine command orchestration, and [perf.rs](./perf.rs) for deterministic synthetic document generation and wall-clock/memory performance budget suites (`perf`).
 
 ## Interface
 - [main.rs:main] CLI entry point returning ExitCode with global flag --safe-mode and subcommands mcp, run, commands, convert, info, bench, perf, help/-h/--help, -V/--version

@@ -91,18 +91,18 @@ The crate is organized into:
 - [tools.rs:ToolResult::to_value] pub fn to_value(&self) -> Value serializing content and isError into an MCP JSON Value.
 - [tools.rs:ToolResult::script_busy] pub(crate) fn script_busy(&self) -> Option<String> extracting the error text when a running script caused the refusal.
 - [ui_catalog.rs:UI_COMMANDS] pub const UI_COMMANDS: &[(&str, &str, &str, &str)] generated table of (id, label, shortcut, params doc) desktop UI command descriptors for headless MCP discovery.
-- [definitions.rs:SAVE_FILE_OPTIONS] pub(super) const [&str; 5] of save option keys forwarded to document.save.
-- [definitions.rs:INSPECT_KEYS] pub(super) const [&str; 6] of inspection filter/paging keys forwarded to document.inspect.
-- [definitions.rs:tool_definitions] pub fn() -> Vec<Value> returning MCP tool definition schemas and annotations in tools/list order.
-- [dispatch.rs:MENU_FILTER] pub(super) const &str describing the menu path filter parameter.
-- [dispatch.rs:BRIEF] pub(super) const &str describing the brief listing flag.
-- [dispatch.rs:MAX_SIDE_WINDOW] pub(super) const &str describing the max_side window capture parameter.
-- [dispatch.rs:TRACE_VIEWS] pub(super) const &str describing the traceViews artboard render parameter.
-- [dispatch.rs:trace_views] pub(super) fn(&Args) -> Result<bool, String> parsing optional boolean traceViews argument.
-- [dispatch.rs:call_tool] pub fn(&mut dyn Backend, &str, &Value) -> ToolResult main MCP tool invocation entry point.
-- [dispatch.rs:MAX_COMMAND_BATCH_STEPS] pub(crate) const usize = 256 capping steps per command_batch.
-- [dispatch.rs:MAX_COMMAND_BATCH_BYTES] pub(crate) const usize = 8 * 1024 * 1024 capping accumulated serialized step results in command_batch.
-- [dispatch.rs:check_tool_arguments] pub(crate) fn(&str, &Args) -> Result<(), String> rejecting unknown tool argument keys against tool_definitions.
+- [tools/definitions.rs:SAVE_FILE_OPTIONS] pub(super) const [&str; 5] of save option keys forwarded to document.save.
+- [tools/definitions.rs:INSPECT_KEYS] pub(super) const [&str; 6] of inspection filter/paging keys forwarded to document.inspect.
+- [tools/definitions.rs:tool_definitions] pub fn() -> Vec<Value> returning MCP tool definition schemas and annotations in tools/list order.
+- [tools/dispatch.rs:MENU_FILTER] pub(super) const &str describing the menu path filter parameter.
+- [tools/dispatch.rs:BRIEF] pub(super) const &str describing the brief listing flag.
+- [tools/dispatch.rs:MAX_SIDE_WINDOW] pub(super) const &str describing the max_side window capture parameter.
+- [tools/dispatch.rs:TRACE_VIEWS] pub(super) const &str describing the traceViews artboard render parameter.
+- [tools/dispatch.rs:trace_views] pub(super) fn(&Args) -> Result<bool, String> parsing optional boolean traceViews argument.
+- [tools/dispatch.rs:call_tool] pub fn(&mut dyn Backend, &str, &Value) -> ToolResult main MCP tool invocation entry point.
+- [tools/dispatch.rs:MAX_COMMAND_BATCH_STEPS] pub(crate) const usize = 256 capping steps per command_batch.
+- [tools/dispatch.rs:MAX_COMMAND_BATCH_BYTES] pub(crate) const usize = 8 * 1024 * 1024 capping accumulated serialized step results in command_batch.
+- [tools/dispatch.rs:check_tool_arguments] pub(crate) fn(&str, &Args) -> Result<(), String> rejecting unknown tool argument keys against tool_definitions.
 
 ### Subdirectories
 - [tools](./tools/README.md) — Defines MCP tool schemas and annotations (`definitions.rs`), panic-guarded argument validation, command batching, and artboard preview rendering (`dispatch.rs`), and Backend-backed tool handlers for drawing, paint, text, transforms, dialogs, and bounded screenshots (`handlers.rs`).
@@ -149,12 +149,12 @@ The crate is organized into:
 - [tools.rs:ToolResult::json] Falls back to an empty string via unwrap_or_default() instead of panicking if serde_json::to_string_pretty fails.
 - [tools.rs:ToolResult::script_busy] Returns Some(text) only when is_error is true and the first content block's "text" field ends with vectorcraft_engine::SCRIPT_BUSY.
 - [ui_catalog.rs:UI_COMMANDS] Generated static table mirroring crates/ui-egui/src/menus/ui_commands.rs via cargo xtask ui-commands with 4-tuple (id, label, shortcut, params doc) entries.
-- [definitions.rs:tool] Forces readOnlyHint to false (and destructiveHint to true, idempotentHint to false) for screenshot, save_file, and export regardless of read_only, and sets openWorldHint to false for all tools.
-- [definitions.rs:obj] Sets additionalProperties: false on all tool input schemas and nested object schemas.
-- [dispatch.rs:call_tool] Rejects non-object/non-null tool arguments as ToolResult::error and wraps dispatch in vectorcraft_engine::guard::catch_panic so panics and errors return ToolResult::error without unwinding.
-- [dispatch.rs:check_tool_arguments] Rejects any argument key absent from the corresponding tool's inputSchema.properties.
-- [dispatch.rs:command_batch] Enforces step count <= MAX_COMMAND_BATCH_STEPS (256), allows only id and params keys per step, rejects label unless atomic is true, wraps each step in catch_panic, resolves $N.path/$last.path via vectorcraft_engine::steps::resolve, and stops if kept serialized results exceed MAX_COMMAND_BATCH_BYTES (8 MiB) while still closing any opened edit.undoGroup.begin with edit.undoGroup.end.
-- [dispatch.rs:text_wrap_args] Validates offset is a finite number within vectorcraft_engine::TEXT_WRAP_OFFSET_RANGE and invert/release are booleans before text_wrap alters selection.
+- [tools/definitions.rs:tool] Forces readOnlyHint to false (and destructiveHint to true, idempotentHint to false) for screenshot, save_file, and export regardless of read_only, and sets openWorldHint to false for all tools.
+- [tools/definitions.rs:obj] Sets additionalProperties: false on all tool input schemas and nested object schemas.
+- [tools/dispatch.rs:call_tool] Rejects non-object/non-null tool arguments as ToolResult::error and wraps dispatch in vectorcraft_engine::guard::catch_panic so panics and errors return ToolResult::error without unwinding.
+- [tools/dispatch.rs:check_tool_arguments] Rejects any argument key absent from the corresponding tool's inputSchema.properties.
+- [tools/dispatch.rs:command_batch] Enforces step count <= MAX_COMMAND_BATCH_STEPS (256), allows only id and params keys per step, rejects label unless atomic is true, wraps each step in catch_panic, resolves $N.path/$last.path via vectorcraft_engine::steps::resolve, and stops if kept serialized results exceed MAX_COMMAND_BATCH_BYTES (8 MiB) while still closing any opened edit.undoGroup.begin with edit.undoGroup.end.
+- [tools/dispatch.rs:text_wrap_args] Validates offset is a finite number within vectorcraft_engine::TEXT_WRAP_OFFSET_RANGE and invert/release are booleans before text_wrap alters selection.
 
 ## Side Effects
 - [backend.rs:Remote::reconnect] Resolves socket addresses and opens TCP connections (TcpStream::connect_timeout) with TCP_NODELAY and read timeouts.
@@ -182,12 +182,12 @@ The crate is organized into:
 - [server.rs:request] Updates process-wide logging state via crate::logging::set_level, updates self.modern (AtomicBool) and self.logging, emits log::debug! entries, and dispatches Backend calls for tools/call, resources/read, and completion/complete.
 - [server.rs:take_notifications] Drains the process-wide crate::logging::drain() queue when self.logging is true.
 - [server.rs:notification] Mutates self.initialized on notifications/initialized and emits log::debug! for unhandled notifications.
-- [dispatch.rs:dispatch] Mutates document, selection, tool, or UI state and triggers file open/save/export or window/artboard capture via Backend::call (engine.execute, app.open, app.save, ui.tool.select, ui.pointer, ui.key, ui.text, ui.set, ui.menu.invoke) and handler helpers (draw_path, draw_shape, apply_paint, add_text, transform, screenshot, answer_dialog, select_ids).
-- [dispatch.rs:command_batch] Executes sequential engine commands, draw_path/draw_shape calls, and edit.undoGroup.begin/end calls via Backend::call.
-- [dispatch.rs:render_preview] Invokes Backend::call("document.inspect") and Backend::call("ui.render"), decodes base64 PNG data, and re-encodes RGBA image buffers via craft_image_codecs.
-- [handlers.rs:exec] Calls b.call("engine.execute", ...) on Backend to query or mutate engine/document state across apply_paint, draw, select_ids, add_text, transform, and check_draw_options.
-- [handlers.rs:answer_dialog] Calls b.call("ui.dialog.set", ...), b.call("ui.dialog.confirm", ...), or b.call("ui.dialog.cancel", ...) on Backend.
-- [handlers.rs:screenshot] Calls b.call("ui.screenshot", ...) or b.call("ui.render", ...) on Backend and falls back to std::fs::read(path) if pngBase64 is omitted when path is provided.
+- [tools/dispatch.rs:dispatch] Mutates document, selection, tool, or UI state and triggers file open/save/export or window/artboard capture via Backend::call (engine.execute, app.open, app.save, ui.tool.select, ui.pointer, ui.key, ui.text, ui.set, ui.menu.invoke) and handler helpers (draw_path, draw_shape, apply_paint, add_text, transform, screenshot, answer_dialog, select_ids).
+- [tools/dispatch.rs:command_batch] Executes sequential engine commands, draw_path/draw_shape calls, and edit.undoGroup.begin/end calls via Backend::call.
+- [tools/dispatch.rs:render_preview] Invokes Backend::call("document.inspect") and Backend::call("ui.render"), decodes base64 PNG data, and re-encodes RGBA image buffers via craft_image_codecs.
+- [tools/handlers.rs:exec] Calls b.call("engine.execute", ...) on Backend to query or mutate engine/document state across apply_paint, draw, select_ids, add_text, transform, and check_draw_options.
+- [tools/handlers.rs:answer_dialog] Calls b.call("ui.dialog.set", ...), b.call("ui.dialog.confirm", ...), or b.call("ui.dialog.cancel", ...) on Backend.
+- [tools/handlers.rs:screenshot] Calls b.call("ui.screenshot", ...) or b.call("ui.render", ...) on Backend and falls back to std::fs::read(path) if pngBase64 is omitted when path is provided.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-mcp`

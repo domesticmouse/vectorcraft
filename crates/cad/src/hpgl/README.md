@@ -40,11 +40,11 @@ The `crates/cad/src/hpgl` module implements HP-GL and HP-GL/2 plot file reading 
 - [write.rs:check_region] pub fn check_region(region: Rect) -> Result<(), String>
 - [write.rs:export_regions] pub fn export_regions(doc: &Document, opts: &HpglOptions, regions: &[Rect]) -> Result<Vec<HpglOutput>, String>
 - [write.rs:plots_nothing] pub fn plots_nothing(doc: &Document, n: &Node) -> bool
-- [clip.rs:Region] pub(super) struct representing a clipping region of closed Point rings under a vectorcraft_geom::FillRule
-- [clip.rs:Region::new] pub fn new(rings: Vec<Vec<Point>>, rule: FillRule) -> Option<Self>
-- [clip.rs:Region::cut] pub fn cut(&self, line: &[Point], budget: &mut u64) -> Option<Vec<Vec<Point>>>
-- [nest.rs:bounds] pub(super) fn bounds(p: &[(i64, i64)]) -> [i64; 4]
-- [nest.rs:outer] pub(super) fn outer(paths: &[Vec<(i64, i64)>], boxes: &[[i64; 4]], work: &mut u64) -> Option<Vec<Vec<usize>>>
+- [write/clip.rs:Region] pub(super) struct representing a clipping region of closed Point rings under a vectorcraft_geom::FillRule
+- [write/clip.rs:Region::new] pub fn new(rings: Vec<Vec<Point>>, rule: FillRule) -> Option<Self>
+- [write/clip.rs:Region::cut] pub fn cut(&self, line: &[Point], budget: &mut u64) -> Option<Vec<Vec<Point>>>
+- [write/nest.rs:bounds] pub(super) fn bounds(p: &[(i64, i64)]) -> [i64; 4]
+- [write/nest.rs:outer] pub(super) fn outer(paths: &[Vec<(i64, i64)>], boxes: &[[i64; 4]], work: &mut u64) -> Option<Vec<Vec<usize>>>
 
 ### Subdirectories
 - [write](./write/README.md) — Geometry helpers for HPGL export providing budget-bounded polyline clipping against fill-rule regions (`clip.rs`) and spatial-grid-accelerated plotter-unit path containment analysis (`nest.rs`).
@@ -64,17 +64,17 @@ The `crates/cad/src/hpgl` module implements HP-GL and HP-GL/2 plot file reading 
 - [write.rs:export_regions] Validates TOLERANCE_RANGE.contains(&opts.tolerance) (0.01..=10.0) and opts.pens.len() <= MAX_PENS (255), returning Err otherwise; strips hidden, non-printing, template, and zero-opacity layers and non-clipping guides via [write.rs:plotted] before baking effects.
 - [write.rs:export_regions] Converts document points to integer plotter units (PLU_PER_PT = 1016.0 / 72.0, y-up) clamped to [-MAX_COORD, MAX_COORD], deduplicates consecutive identical coordinates, and drops polylines with fewer than 2 points; warns PAST_CLASSIC_RANGE in Version::Hpgl if any point leaves CLASSIC_RANGE (-32_768..=32_767).
 - [write.rs:assign_pens] Shares one pen numbering across all regions in export_regions; limits pens to MAX_PENS (255), mapping any additional or non-table colors to the nearest Euclidean RGB pen via [write.rs:nearest] and emitting MANY_COLORS when an empty pen table exceeds MAX_PENS.
-- [write.rs:reorder] Enforces a shared MAX_SORT_WORK budget (100,000 under cfg!(test), 500_000_000 otherwise) across pens for [nest.rs:outer] and nearest-path sorting; on exhaustion, preserves paint order (still respecting inside_first via [write.rs:inner_first] when outer succeeded) and appends UNNESTED, UNSORTED, or UNSORTED_INSIDE to setting_notes.
+- [write.rs:reorder] Enforces a shared MAX_SORT_WORK budget (100,000 under cfg!(test), 500_000_000 otherwise) across pens for [write/nest.rs:outer] and nearest-path sorting; on exhaustion, preserves paint order (still respecting inside_first via [write.rs:inner_first] when outer succeeded) and appends UNNESTED, UNSORTED, or UNSORTED_INSIDE to setting_notes.
 - [write.rs:Walk::add] Shares a MAX_POINTS budget (100,000 under cfg!(test), 10_000_000 otherwise) across all regions in export_regions, truncating polylines and warning TOO_MANY_POINTS once reached.
 - [write.rs:Walk::rings] Caps combined active clipping mask vertices at MAX_MASK_POINTS (10,000 under cfg!(test), 10_000_000 otherwise), warning MASK_POINTS and drawing clipped children unclipped by an over-budget mask; [write.rs:Walk::add] caps clipping edge tests across the plot at MAX_CLIP_TESTS (1,000,000 under cfg!(test), 200_000_000 otherwise), warning CLIP_WORK and leaving subsequent cuts unclipped once exhausted.
 - [write.rs:Walk::node] Enforces crate::MAX_NEST recursion depth on symbols and live nodes (warning TOO_DEEP), MAX_GENERATED (1,000 under cfg!(test), vectorcraft_doc::live::MAX_GENERATED otherwise) on expanded live art (warning LIVE_LEFT_OUT), and vectorcraft_doc::MAX_SYMBOL_NODES via vectorcraft_doc::charge_symbol_art (warning SYMBOLS_LEFT_OUT).
 - [write.rs:Version::from_id] Trims input and matches id() or label() case-insensitively; [write.rs:Origin::from_id] trims input and matches id() case-insensitively.
-- [clip.rs:Region::new] Filters out rings with fewer than 3 points and returns None if no valid ring remains so Region always has at least one ring and valid bounds.
-- [clip.rs:Region::cut] Enforces a caller-supplied u64 work budget via [clip.rs:spend] (checked_sub), returning None when exhausted; costs edges per overlapping segment plus edges.saturating_mul(2) per sub-segment midpoint test.
-- [clip.rs:Region::cut] Emits only polylines with at least 2 points (via [clip.rs:flush]), joins consecutive inside segments within distance 1e-9, and stitches closed input polylines (line.len() > 2 && line.first() == line.last()) when the first and last output endpoints are within 1e-9.
-- [clip.rs:Region::crossings] Restricts edge intersection parameters t strictly to (1e-12, 1.0 - 1e-12), sorted with f64::total_cmp and deduplicated within 1e-12; [clip.rs:intersect] rejects near-parallel denominators and requires t, u in 0.0..=1.0.
-- [clip.rs:Region::on_edge] Treats points within Euclidean distance <= 1e-6 of any ring edge as inside in [clip.rs:Region::contains], otherwise evaluating NonZero or EvenOdd winding.
-- [nest.rs:closed] Defines a closed path strictly as p.len() > 3 && p.first() == p.last().
+- [write/clip.rs:Region::new] Filters out rings with fewer than 3 points and returns None if no valid ring remains so Region always has at least one ring and valid bounds.
+- [write/clip.rs:Region::cut] Enforces a caller-supplied u64 work budget via [write/clip.rs:spend] (checked_sub), returning None when exhausted; costs edges per overlapping segment plus edges.saturating_mul(2) per sub-segment midpoint test.
+- [write/clip.rs:Region::cut] Emits only polylines with at least 2 points (via [write/clip.rs:flush]), joins consecutive inside segments within distance 1e-9, and stitches closed input polylines (line.len() > 2 && line.first() == line.last()) when the first and last output endpoints are within 1e-9.
+- [write/clip.rs:Region::crossings] Restricts edge intersection parameters t strictly to (1e-12, 1.0 - 1e-12), sorted with f64::total_cmp and deduplicated within 1e-12; [write/clip.rs:intersect] rejects near-parallel denominators and requires t, u in 0.0..=1.0.
+- [write/clip.rs:Region::on_edge] Treats points within Euclidean distance <= 1e-6 of any ring edge as inside in [write/clip.rs:Region::contains], otherwise evaluating NonZero or EvenOdd winding.
+- [write/nest.rs:closed] Defines a closed path strictly as p.len() > 3 && p.first() == p.last().
 
 ## Side Effects
 - None

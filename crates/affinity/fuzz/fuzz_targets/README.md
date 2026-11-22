@@ -17,4 +17,4 @@ This directory provides two `libfuzzer-sys` fuzz targets (`#![no_main]`) for the
 - None
 
 ## Verification
-- Run: `cd crates/affinity && cargo +nightly fuzz run container` (and `stream`)`
+- Run: `cd crates/affinity && cargo +nightly fuzz run container` (and `cargo +nightly fuzz run stream`)

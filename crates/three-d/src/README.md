@@ -163,7 +163,7 @@
 
 ## Side Effects
 - [lib.rs:REVOLVED] and [lib.rs:revolve_sweep] Under #[cfg(test)], [lib.rs:REVOLVED] declares a thread_local! Cell<usize> counter incremented by [lib.rs:revolve_sweep] to track swept Revolve surfaces; no file I/O, network, or production global state mutations exist in these files.
-- Child `./solid` test-only instrumentation: [build.rs:EXTRUDED], [build.rs:PLANES], [inflate.rs:PUFFED], [inflate.rs:INFLATED], [inflate.rs:GRID_WORK], [inflate.rs:FLAT_WORK], and [inflate.rs:SOLVE_FIRST] are #[cfg(test)] thread-local Cell counters/flags read or updated by solid build/inflate entry points with no production I/O, network, or global state mutations.
+- Child `./solid` test-only instrumentation: [solid/build.rs:EXTRUDED], [solid/build.rs:PLANES], [solid/inflate.rs:PUFFED], [solid/inflate.rs:INFLATED], [solid/inflate.rs:GRID_WORK], [solid/inflate.rs:FLAT_WORK], and [solid/inflate.rs:SOLVE_FIRST] are #[cfg(test)] thread-local Cell counters/flags read or updated by solid build/inflate entry points with no production I/O, network, or global state mutations.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-three-d`

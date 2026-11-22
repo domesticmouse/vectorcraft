@@ -17,7 +17,7 @@
 - [boolean.rs:Arrangement] pub(crate) struct Arrangement { top: Topology<Multi>, rules: Vec<FillRule>, tidy: Tidy } with new, new_budgeted, covered, contours_where, contours_covering, try_contours, distinct_masks, and junctions.
 - [boolean.rs:Tidy] pub(crate) struct Tidy { pub(crate) precision: f64, ... } with free, keeping, and repair.
 - [boolean.rs:Seg] pub(crate) struct Seg { pub(crate) c: CubicBez, pub(crate) line: bool } with Seg::line, to_seg, segs_to_subpath, and tidy_segments.
-- [boolean.rs:boolean_helpers] pub(crate) functions inside, fill_bezpath, eps_for, snap_horizontals, contours_to_path, all_contours_to_path, is_sliver, normalize_bez, try_unite_all_upright, and unite_all_upright.
+- [boolean.rs:inside] pub(crate) functions inside, fill_bezpath, eps_for, snap_horizontals, contours_to_path, all_contours_to_path, is_sliver, normalize_bez, try_unite_all_upright, and unite_all_upright.
 - [boolean.rs:normalize] pub fn normalize(path: &PathData, rule: FillRule) -> PathData and pub fn try_normalize(path: &PathData, rule: FillRule) -> Result<PathData, PathOpsError>.
 - [boolean.rs:boolean] pub fn boolean(a: &PathData, a_rule: FillRule, b: &PathData, b_rule: FillRule, op: BoolOp) -> PathData and pub fn try_boolean(a: &PathData, a_rule: FillRule, b: &PathData, b_rule: FillRule, op: BoolOp, precision: f64) -> Result<PathData, PathOpsError>.
 - [boolean.rs:boolean_n] pub fn boolean_n(paths: &[(&PathData, FillRule)], pred: impl Fn(&[usize]) -> bool) -> PathData and pub fn try_boolean_n(paths: &[(&PathData, FillRule)], pred: impl Fn(&[usize]) -> bool) -> Result<PathData, PathOpsError>.
@@ -93,30 +93,30 @@
 - [trap.rs:TRAP_MIN_WIDTH] Public constant f64 = 0.01 (minimum trap width in points).
 - [trap.rs:TRAP_HEIGHT_WIDTH_RANGE] Public constant (f64, f64) = (0.01, 10.0) (clamped height/width ratio bounds).
 - [trap.rs:trap_band] Public function (spread: &PathData, spread_rule: FillRule, into: &PathData, into_rule: FillRule, width: f64, height_width: f64, precision: f64) -> PathData computing the anisotropic trap band inside into.
-- [cleanup.rs:remove_collinear_anchors] (addons sample) Public function (sp: &mut SubPath, tolerance: f64) -> usize removing inner collinear corner anchors and returning the removed count.
-- [cleanup.rs:merge_duplicate_anchors] (addons sample) Public function (sp: &mut SubPath, distance: f64) -> usize merging adjacent anchors (and closed last-into-first) within distance.
-- [cleanup.rs:retract_tiny_handles] (addons sample) Public function (sp: &mut SubPath, length: f64) -> usize retracting handles with length in (EPS, length) and converting those anchors to AnchorKind::Corner.
-- [cleanup.rs:close_nearly_closed] (addons sample) Public function (sp: &mut SubPath, distance: f64) -> bool closing an open subpath of >= 3 anchors when its endpoints lie within distance.
-- [cleanup.rs:near_point_groups] (addons sample) Public function (points: &[Point], distance: f64, linked: impl Fn(usize, usize) -> bool) -> Vec<Vec<usize>> clustering non-identical, unlinked finite points within distance.
-- [cleanup.rs:Rejoined] (addons sample) Public struct (Clone, Debug, PartialEq) with pub members: Vec<usize> and pub path: SubPath.
-- [cleanup.rs:rejoin] (addons sample) Public function (pieces: &[SubPath], gap: f64) -> Vec<Rejoined> welding open SubPath pieces whose ends meet within gap into chains or closed loops.
-- [keep_shape.rs:SHARP_CORNER_DEG] (addons sample) Public constant f64 = 30.0 turn threshold (degrees) for protect_corners.
-- [keep_shape.rs:PT_PER_TOLERANCE] (addons sample) Public constant f64 = 0.02 drift (pt) per tolerance step.
-- [keep_shape.rs:remove_anchor_keep_shape] (addons sample) Public function (sp: &SubPath, index: usize) -> Option<(SubPath, f64)> removing one anchor, refitting facing neighbor handles, and returning the new subpath plus outline deviation in pt.
-- [keep_shape.rs:simplify_keep_shape] (addons sample) Public function (path: &PathData, tolerance: f64, protect_corners: bool) -> PathData removing anchors while keeping every replacement segment within tolerance pt of the original outline.
-- [keep_shape.rs:simplify_anchors_keep_shape] (addons sample) Public function (sp: &SubPath, tolerance: f64, may_go: &[bool]) -> SubPath simplifying only anchors marked true in may_go within tolerance.
-- [index.rs:SHEAR] (planar sample) pub(super) const SHEAR: Affine.
-- [index.rs:UNSHEAR] (planar sample) pub(super) const UNSHEAR: Affine.
-- [index.rs:Crossings] (planar sample) pub(super) struct Crossings(pub(super) Vec<(usize, u32)>) (impls Add, AddAssign, WindingNumber, get).
-- [index.rs:work_done] (planar sample) pub(super) fn work_done() -> u64 (#[cfg(test)]).
-- [index.rs:note_work] (planar sample) pub(super) fn note_work(n: usize) (#[cfg(test)]).
-- [index.rs:mid] (planar sample) pub(super) fn mid(segs: &[Seg]) -> Option<Point>.
-- [index.rs:RectIndex] (planar sample) pub(super) struct RectIndex<T> (cells, rest, new, with_footprint, at).
-- [index.rs:reference_budget] (planar sample) pub(super) fn reference_budget(n: usize, cells: usize) -> usize.
-- [index.rs:segment_footprint] (planar sample) pub(super) fn segment_footprint(bounds: &kurbo::Rect, seg: &PathSeg, cell: f64) -> Vec<kurbo::Rect>.
-- [adjacency.rs:Adjacency] (planar sample) pub struct Adjacency { faces, edges, slivers, outlines }.
-- [adjacency.rs:MapFace] (planar sample) pub struct MapFace { path, area, piece }.
-- [adjacency.rs:MapEdge] (planar sample) pub struct MapEdge { path, sources, left, right, piece }.
+- [addons/cleanup.rs:remove_collinear_anchors] (addons sample) Public function (sp: &mut SubPath, tolerance: f64) -> usize removing inner collinear corner anchors and returning the removed count.
+- [addons/cleanup.rs:merge_duplicate_anchors] (addons sample) Public function (sp: &mut SubPath, distance: f64) -> usize merging adjacent anchors (and closed last-into-first) within distance.
+- [addons/cleanup.rs:retract_tiny_handles] (addons sample) Public function (sp: &mut SubPath, length: f64) -> usize retracting handles with length in (EPS, length) and converting those anchors to AnchorKind::Corner.
+- [addons/cleanup.rs:close_nearly_closed] (addons sample) Public function (sp: &mut SubPath, distance: f64) -> bool closing an open subpath of >= 3 anchors when its endpoints lie within distance.
+- [addons/cleanup.rs:near_point_groups] (addons sample) Public function (points: &[Point], distance: f64, linked: impl Fn(usize, usize) -> bool) -> Vec<Vec<usize>> clustering non-identical, unlinked finite points within distance.
+- [addons/cleanup.rs:Rejoined] (addons sample) Public struct (Clone, Debug, PartialEq) with pub members: Vec<usize> and pub path: SubPath.
+- [addons/cleanup.rs:rejoin] (addons sample) Public function (pieces: &[SubPath], gap: f64) -> Vec<Rejoined> welding open SubPath pieces whose ends meet within gap into chains or closed loops.
+- [addons/keep_shape.rs:SHARP_CORNER_DEG] (addons sample) Public constant f64 = 30.0 turn threshold (degrees) for protect_corners.
+- [addons/keep_shape.rs:PT_PER_TOLERANCE] (addons sample) Public constant f64 = 0.02 drift (pt) per tolerance step.
+- [addons/keep_shape.rs:remove_anchor_keep_shape] (addons sample) Public function (sp: &SubPath, index: usize) -> Option<(SubPath, f64)> removing one anchor, refitting facing neighbor handles, and returning the new subpath plus outline deviation in pt.
+- [addons/keep_shape.rs:simplify_keep_shape] (addons sample) Public function (path: &PathData, tolerance: f64, protect_corners: bool) -> PathData removing anchors while keeping every replacement segment within tolerance pt of the original outline.
+- [addons/keep_shape.rs:simplify_anchors_keep_shape] (addons sample) Public function (sp: &SubPath, tolerance: f64, may_go: &[bool]) -> SubPath simplifying only anchors marked true in may_go within tolerance.
+- [planar/index.rs:SHEAR] (planar sample) pub(super) const SHEAR: Affine.
+- [planar/index.rs:UNSHEAR] (planar sample) pub(super) const UNSHEAR: Affine.
+- [planar/index.rs:Crossings] (planar sample) pub(super) struct Crossings(pub(super) Vec<(usize, u32)>) (impls Add, AddAssign, WindingNumber, get).
+- [planar/index.rs:work_done] (planar sample) pub(super) fn work_done() -> u64 (#[cfg(test)]).
+- [planar/index.rs:note_work] (planar sample) pub(super) fn note_work(n: usize) (#[cfg(test)]).
+- [planar/index.rs:mid] (planar sample) pub(super) fn mid(segs: &[Seg]) -> Option<Point>.
+- [planar/index.rs:RectIndex] (planar sample) pub(super) struct RectIndex<T> (cells, rest, new, with_footprint, at).
+- [planar/index.rs:reference_budget] (planar sample) pub(super) fn reference_budget(n: usize, cells: usize) -> usize.
+- [planar/index.rs:segment_footprint] (planar sample) pub(super) fn segment_footprint(bounds: &kurbo::Rect, seg: &PathSeg, cell: f64) -> Vec<kurbo::Rect>.
+- [planar/adjacency.rs:Adjacency] (planar sample) pub struct Adjacency { faces, edges, slivers, outlines }.
+- [planar/adjacency.rs:MapFace] (planar sample) pub struct MapFace { path, area, piece }.
+- [planar/adjacency.rs:MapEdge] (planar sample) pub struct MapEdge { path, sources, left, right, piece }.
 
 ### Subdirectories
 - [addons](./addons/README.md) — Pure in-memory geometric path-addon modules in `crates/pathops/src/addons` (`vectorcraft-pathops`) providing subpath cleanup/welding, shape-preserving simplification, pen/anchor/segment editing and inspection, single-segment Bézier reshaping, bounded stencil bridge generation, and `pathtools` geometric solvers with explicit finite, endpoint, and complexity guards.
@@ -135,7 +135,7 @@
 - [boolean.rs:try_boolean] Checks face windings against each input's signed area via windings_add_up (skipping check if windings exceed MAX_CHECKED_WINDING = 8) and retries via resolved_boolean on individually resolved contours if windings do not add up.
 - [boolean.rs:unite_parts] Skips the second NonZero sweep only for a single part when splits_nothing holds and !comes_close(c, 2.0 * eps) (bounded by MAX_CLOSE_PAIRS = 512 comparisons per segment).
 - [boolean.rs:WideLookups] Only considers y-axis filtering when x-window exceeds WIDE_WINDOW (64) and scanned >= len * SORT_COST (16), clamping adaptive score to [-Y_SCORE_LIMIT, Y_SCORE_LIMIT] (256) and retrying every Y_RETRY (32) lookups when negative.
-- [boolean.rs:infallible_wrappers] normalize, boolean, boolean_n, unite_all, unite_all_with, and area return PathData::default() (or 0.0 for area) on error; unite_all_upright drops individual parts whose normalize_bez fails.
+- [boolean.rs:normalize] normalize, boolean, boolean_n, unite_all, unite_all_with, and area return PathData::default() (or 0.0 for area) on error; unite_all_upright drops individual parts whose normalize_bez fails.
 - [budget.rs:overlaps_within] Maps -0.0 to +0.0 before sorting/sweeping and returns false immediately via saturating_add once overlapping/touching bounding-box pairs exceed cap (default MAX_SEGMENT_PAIRS = 1 << 22).
 - [edit.rs:simplify_level_tolerance] Clamps finite level to 0.0..=100.0 and maps non-finite level to SIMPLIFY_LEVEL (50.0).
 - [edit.rs:auto_simplify_level] Returns 100.0 when size / 400.0 is non-finite or <= 0.0; otherwise clamps result to 0.0..=100.0.
@@ -177,18 +177,18 @@
 - [sweep_axis.rs:turn_pays] Returns false if segment count < MIN_SEGMENTS (2048) or any sampled control-point box is non-finite; caps sampling at MAX_SAMPLE (4096) via deterministic SplitMix64 stride offsets (sample_offset) and requires load(x) * MIN_GAIN < load(y) (MIN_GAIN = 1.5).
 - [sweep_axis.rs:TURN] Applies exact quarter-turn (x, y) -> (-y, x) matched by inverse [sweep_axis.rs:UNTURN] (x, y) -> (y, -x); [sweep_axis.rs:filled_subpaths] considers only subpaths with >= 2 anchors.
 - [trap.rs:trap_band] Returns PathData::default() if width or height_width is non-finite or <= 0.0, if spread or into is empty or contains non-finite anchor/handle coordinates (finite), or if spread.bounds() inflated by (w, w * r) does not overlap into.bounds(). Clamps width to [TRAP_MIN_WIDTH, TRAP_MAX_WIDTH], height_width to TRAP_HEIGHT_WIDTH_RANGE, and precision to <= 10.0 (falling back to DEFAULT_PRECISION if not finite and positive); strokes normalized spread in scale_non_uniform(1.0, 1.0 / r) with width 2.0 * w, Cap::Butt, Join::Miter, miter limit 4.0, restores scale, and intersects with into via try_boolean.
-- [cleanup.rs:remove_collinear_anchors] (addons sample) Preserves at least min_anchors(sp) (3 when sp.closed, 2 when open), never removes open endpoints, and only removes anchors whose adjacent segment ends have no handles, len > EPS, a.dot(b) > 0.0, and a.cross(b).abs() / len <= tolerance.
-- [cleanup.rs:close_nearly_closed] (addons sample) Returns false without modifying sp if already closed, sp.anchors.len() < 3, or endpoint distance exceeds distance.
-- [cleanup.rs:near_point_groups] (addons sample) Returns empty if !(distance > 0.0 && distance.is_finite()); excludes non-finite points, identical coordinates (d <= 0.0), and pairs where linked(i.min(j), i.max(j)) is true; only uses bounding-box pruning (Bucket::beyond) when distance >= 1e-150; returns groups of size > 1 sorted ascending.
-- [cleanup.rs:rejoin] (addons sample) Returns empty if !(gap >= 0.0 && gap.is_finite()); ignores pieces that are closed, have < 2 anchors, or have any non-finite coordinate; forbids self-closing pieces with < 3 anchors; uses grid cell size gap.max(1e-9) and TURN_SLACK (1e-6); drops non-closed chains with < 2 members (assemble).
-- [keep_shape.rs:remove_anchor_keep_shape] (addons sample) Returns None if sp.anchors.len() <= min_anchors (3 closed, 2 open), index is out of range or an open endpoint, or any coordinate in sp is non-finite.
-- [keep_shape.rs:simplify_keep_shape] (addons sample) Leaves path unchanged if !(tolerance > 0.0 && tolerance.is_finite()); leaves subpaths with non-finite coordinates or <= min_anchors unchanged; checks each replacement segment against the full original span it replaces (SAMPLES = 8, ACCURACY = 1e-6) so error does not accumulate past tolerance; never removes adjacent anchors in the same pass; preserves open ends and, when protect_corners is true, anchors turning more than SHARP_CORNER_DEG (30.0).
-- [index.rs:Crossings] (planar sample) Stores sparse (slot, count) pairs sorted by slot, omitting zero counts and combining duplicate slots via saturating_add; WindingNumber::single maps tag to slots 2 * tag (positive) and 2 * tag + 1 (!positive).
-- [index.rs:RectIndex::with_footprint] (planar sample) Clamps grid cols and rows to 1..=2 * n and halves the larger until cols * rows <= 4 * n + 4; clamps cell side lengths to >= 1e-9; caps per-footprint cells at CELLS_PER_FOOTPRINT.max(2 * cols.max(rows)) (CELLS_PER_FOOTPRINT = 64) and total cell references at reference_budget(n, cols * rows), moving overflow, non-finite rects, and non-u32 indices to rest.
-- [index.rs:segment_footprint] (planar sample) Caps segment subdivision to at most 4096 subsegment bounding boxes.
-- [adjacency.rs:adjacency] (planar sample) Returns None unless precision.is_finite() && precision > 0.0 and total SubPath::segment_count across shapes is <= SHAPE_BUILDER_MAX_SEGMENTS.
-- [adjacency.rs:read] (planar sample) Assigns left = face_of[twin(2 * e)] and right = face_of[2 * e] for cycle edges, and assigns the smallest-area enclosing face around the edge midpoint to both left and right for spur edges (neither half-edge on faces, holes, or slivers).
-- [graph.rs:Outlines::new] (planar sample) Excludes zero-sized bounding boxes (width == 0 && height == 0), uses tolerance 16.0 * eps, and returns sorted deduplicated input indices from sources_at.
+- [addons/cleanup.rs:remove_collinear_anchors] (addons sample) Preserves at least min_anchors(sp) (3 when sp.closed, 2 when open), never removes open endpoints, and only removes anchors whose adjacent segment ends have no handles, len > EPS, a.dot(b) > 0.0, and a.cross(b).abs() / len <= tolerance.
+- [addons/cleanup.rs:close_nearly_closed] (addons sample) Returns false without modifying sp if already closed, sp.anchors.len() < 3, or endpoint distance exceeds distance.
+- [addons/cleanup.rs:near_point_groups] (addons sample) Returns empty if !(distance > 0.0 && distance.is_finite()); excludes non-finite points, identical coordinates (d <= 0.0), and pairs where linked(i.min(j), i.max(j)) is true; only uses bounding-box pruning (Bucket::beyond) when distance >= 1e-150; returns groups of size > 1 sorted ascending.
+- [addons/cleanup.rs:rejoin] (addons sample) Returns empty if !(gap >= 0.0 && gap.is_finite()); ignores pieces that are closed, have < 2 anchors, or have any non-finite coordinate; forbids self-closing pieces with < 3 anchors; uses grid cell size gap.max(1e-9) and TURN_SLACK (1e-6); drops non-closed chains with < 2 members (assemble).
+- [addons/keep_shape.rs:remove_anchor_keep_shape] (addons sample) Returns None if sp.anchors.len() <= min_anchors (3 closed, 2 open), index is out of range or an open endpoint, or any coordinate in sp is non-finite.
+- [addons/keep_shape.rs:simplify_keep_shape] (addons sample) Leaves path unchanged if !(tolerance > 0.0 && tolerance.is_finite()); leaves subpaths with non-finite coordinates or <= min_anchors unchanged; checks each replacement segment against the full original span it replaces (SAMPLES = 8, ACCURACY = 1e-6) so error does not accumulate past tolerance; never removes adjacent anchors in the same pass; preserves open ends and, when protect_corners is true, anchors turning more than SHARP_CORNER_DEG (30.0).
+- [planar/index.rs:Crossings] (planar sample) Stores sparse (slot, count) pairs sorted by slot, omitting zero counts and combining duplicate slots via saturating_add; WindingNumber::single maps tag to slots 2 * tag (positive) and 2 * tag + 1 (!positive).
+- [planar/index.rs:RectIndex::with_footprint] (planar sample) Clamps grid cols and rows to 1..=2 * n and halves the larger until cols * rows <= 4 * n + 4; clamps cell side lengths to >= 1e-9; caps per-footprint cells at CELLS_PER_FOOTPRINT.max(2 * cols.max(rows)) (CELLS_PER_FOOTPRINT = 64) and total cell references at reference_budget(n, cols * rows), moving overflow, non-finite rects, and non-u32 indices to rest.
+- [planar/index.rs:segment_footprint] (planar sample) Caps segment subdivision to at most 4096 subsegment bounding boxes.
+- [planar/adjacency.rs:adjacency] (planar sample) Returns None unless precision.is_finite() && precision > 0.0 and total SubPath::segment_count across shapes is <= SHAPE_BUILDER_MAX_SEGMENTS.
+- [planar/adjacency.rs:read] (planar sample) Assigns left = face_of[twin(2 * e)] and right = face_of[2 * e] for cycle edges, and assigns the smallest-area enclosing face around the edge midpoint to both left and right for spur edges (neither half-edge on faces, holes, or slivers).
+- [planar/graph.rs:Outlines::new] (planar sample) Excludes zero-sized bounding boxes (width == 0 && height == 0), uses tolerance 16.0 * eps, and returns sorted deduplicated input indices from sources_at.
 
 ## Side Effects
 - [boolean.rs:CONTOUR_PASSES] #[cfg(test)] thread_local! Cell<usize> incremented in Arrangement::contours_where.
@@ -199,12 +199,12 @@
 - [edit.rs:remove_anchors] Under #[cfg(test)], calls tests::count_moves; no non-test I/O, network, env, global state, GPU, or process side effects exist in edit.rs.
 - [pathfinder.rs:FACE_PATHS] Test-only (#[cfg(test)]) thread_local! Cell<usize> incremented in regions_of_within for each face outline evaluated; no non-test global state, I/O, network, or process side effects exist in pathfinder.rs, planar.rs, sweep_axis.rs, or trap.rs.
 - [sweep_axis.rs:TURNS] Test-only (#[cfg(test)]) thread_local! Cell<usize> (pub(crate)) incremented in turn_pays when a quarter turn is chosen.
-- [cleanup.rs:COLLINEAR_WORK] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> updated by remove_collinear_anchors.
-- [cleanup.rs:NEAR_WORK] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> updated by near_point_groups.
-- [cleanup.rs:REJOIN_WORK] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> updated by Weld::link during rejoin.
-- [tangents.rs:EXTREMES] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> incremented in each_extreme to count segment evaluations during tests.
-- [index.rs:WORK] (planar sample) #[cfg(test)] thread_local! Cell<u64> incremented via [index.rs:note_work] during [index.rs:RectIndex::at] and read via [index.rs:work_done].
-- [shape_builder.rs:nearest_u] (planar sample) Under #[cfg(test)], calls super::index::note_work(sp.segment_count()) to record work into the test thread-local counter; no non-test I/O, network, process, or global state side effects exist in map.rs or shape_builder.rs.
+- [addons/cleanup.rs:COLLINEAR_WORK] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> updated by remove_collinear_anchors.
+- [addons/cleanup.rs:NEAR_WORK] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> updated by near_point_groups.
+- [addons/cleanup.rs:REJOIN_WORK] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> updated by Weld::link during rejoin.
+- [addons/pathtools/tangents.rs:EXTREMES] (addons sample) Test-only (#[cfg(test)]) thread_local! Cell<usize> incremented in each_extreme to count segment evaluations during tests.
+- [planar/index.rs:WORK] (planar sample) #[cfg(test)] thread_local! Cell<u64> incremented via [planar/index.rs:note_work] during [planar/index.rs:RectIndex::at] and read via [planar/index.rs:work_done].
+- [planar/shape_builder.rs:nearest_u] (planar sample) Under #[cfg(test)], calls super::index::note_work(sp.segment_count()) to record work into the test thread-local counter; no non-test I/O, network, process, or global state side effects exist in map.rs or shape_builder.rs.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-pathops`
