@@ -1,0 +1,160 @@
+# crates/render/src/fx
+
+## Overview
+`crates/render/src/fx` handles live geometry, appearance, 3D, and raster effect evaluation, bounds computation, caching, and rendering for `vectorcraft-render`:
+
+- **Bounds & Outlines (`bounds.rs`)**: Computes effect-aware visual, drawn, 3D art, brushed, and cull bounds as well as per-object/group clip outlines and staged `Rasterize` + `Transform` placement matrices.
+- **Cache Entries & Dependency Keys (`entries.rs`)**: Defines cache payloads (`Content`, `Kept`, `KeptImage`, `ShadowEntry`, `Shadow`, `Made`, `FxGeom`, `ItemGeom`), external dependency bitflags (`Reads`), hashed document/resource keys (`Inputs`, `DocInputs`, `Held`), and the 512 MiB `FX_RASTER_BUDGET`.
+- **Predicates & Geometry Pinning (`predicates.rs`, `placement.rs`)**: Provides effect-dispatch predicates (`has_fx`, `has_object_fx`, `evaluates_live`, `reads_outside`, `rasterize_bounds`) and pins unplaced gradients for geometry edits (`pinned_appearance_for_geometry_edit`).
+- **Rasterization & Filtering (`raster.rs`, `pixels.rs`)**: Implements pixel/filter region sizing (`PIXEL_BUDGET`, `DRAG_PIXEL_BUDGET`, `MAX_RASTERIZE`), view-crop and move-reuse logic (`ViewCrop`, `Made::fits`), CPU filter construction (`shadow_filter`, `shade_filter`, `silhouette`), rasterized pixel-effect caching (`pixel_content`, `trim_fx_rasters`), and multithreaded filter-layer scoping (`with_filters`).
+- **Effect Rendering (`renderer.rs`)**: Implements `Renderer` entry points for shape and object-level effects (`draw_shape_fx`, `draw_object_fx`), staged `Rasterize` placements, CPU-blurred drop shadows and outer glows with filter-layer fallbacks, inner glows, 3D/halftone/color-adjusted art evaluation and caching (`fx_art`, `measured_fx_art`, `three_d_art_bounds`), and carried gradient/effect adjustments (`carried`).
+
+## Interface
+- [bounds.rs:effected_path] pub(crate) fn effected_path(doc: &Document, n: &Node, bp: &BezPath) -> BezPath: computes object-level effected geometry for a node.
+- [bounds.rs:effected_path_carrying] pub(crate) fn effected_path_carrying(doc: &Document, n: &Node, bp: &BezPath) -> (BezPath, effects::Carry): computes effected geometry and gradient carry transforms.
+- [bounds.rs:rasterize_stage] pub(crate) fn rasterize_stage(doc: &Document, n: &Node) -> Option<(Node, Vec<Affine>)>: extracts staged node and placement transforms for Rasterize followed by Transform effects.
+- [bounds.rs:places] pub(crate) fn places(map: Affine) -> bool: checks whether a staged affine map is non-degenerate.
+- [bounds.rs:staged_reach] pub(crate) fn staged_reach(maps: &[Affine], b: Rect) -> Option<Rect>: unions transformed bounds across non-degenerate staged maps.
+- [bounds.rs:visual_bounds] pub(crate) fn visual_bounds(symbols: &SymbolBoxes, n: &Node) -> Option<Rect>: visual bounds including geometry effects, stroke outsets, and raster reach.
+- [bounds.rs:painted_cull_bounds] pub(crate) fn painted_cull_bounds(symbols: &SymbolBoxes, n: &Node) -> Option<Option<Rect>>: cull bounds for nodes with painted live-effect plug-in pieces and brush padding.
+- [bounds.rs:painted_brush_width] pub(crate) fn painted_brush_width(symbols: &SymbolBoxes, symbol: &str) -> Option<f64>: widest brushed stroke width across painted plug-in pieces in a symbol.
+- [bounds.rs:drawn_bounds] pub(crate) fn drawn_bounds(symbols: &SymbolBoxes, n: &Node) -> Option<Rect>: bounds of drawn art and item raster effects without the node's own outer raster reach.
+- [bounds.rs:painted_reach] pub(crate) fn painted_reach(symbols: &SymbolBoxes, n: &Node) -> Option<Rect>: drawn_bounds expanded by the node's own raster effects or crop marks art.
+- [bounds.rs:drawn_outline] pub(crate) fn drawn_outline(symbols: &SymbolBoxes, n: &Node) -> Option<(BezPath, FillRule)>: clip outline used for Feather, Inner Glow, and clipped Rasterize.
+- [bounds.rs:drawn_outlines] pub(crate) fn drawn_outlines(doc: &Document, symbols: &SymbolBoxes, n: &Node, left: &mut usize, out: &mut Vec<BezPath>) -> Option<()>: collects per-object outlines within a point/node budget.
+- [bounds.rs:cull_bounds] pub(crate) fn cull_bounds(symbols: &SymbolBoxes, n: &Node) -> Option<Rect>: effect-aware bounds used for view culling.
+- [bounds.rs:brushed_cull_bounds] pub(crate) fn brushed_cull_bounds(symbols: &SymbolBoxes, n: &Node) -> Option<Rect>: cull_bounds including brush padding on group/layer members.
+- [bounds.rs:path_cull_bounds] pub(crate) fn path_cull_bounds(symbols: &SymbolBoxes, n: &Node, visual: impl FnOnce() -> Option<Rect>) -> Option<Option<Rect>>: fast-path cull bounds for plain Path/Compound nodes without fx.
+- [bounds.rs:three_d_art_bounds] pub(crate) fn three_d_art_bounds(symbols: &SymbolBoxes, art: &Node) -> Option<Rect>: bounds of 3D-effect art without outer raster effects.
+- [bounds.rs:with_own_raster_reach] pub(crate) fn with_own_raster_reach(symbols: &SymbolBoxes, n: &Node, b: Rect) -> Rect: expands bounds by outer_effects raster spread.
+- [bounds.rs:node_bezpath] pub(super) fn node_bezpath(n: &Node) -> Option<BezPath>: extracts BezPath for Path or Compound nodes.
+- [bounds.rs:apply] pub(super) fn apply(effects: &[Effect], bp: &BezPath, ctx: &GeomContext) -> BezPath: applies geometry effects to a BezPath.
+- [bounds.rs:apply_carrying] pub(super) fn apply_carrying(effects: &[Effect], bp: &BezPath, ctx: &GeomContext) -> (BezPath, effects::Carry): applies geometry effects while tracking gradient carry.
+- [bounds.rs:item_effects] pub(super) fn item_effects(item: &AppearanceItem) -> &[Effect]: returns the effect slice of a Fill or Stroke item.
+- [bounds.rs:item_raster] pub(super) fn item_raster<'a>(n: &Node, item: &'a AppearanceItem) -> std::borrow::Cow<'a, [Effect]>: resolves item effects combined with node Transform effects.
+- [entries.rs:Content] pub(super) struct Content<'a>: describes node content, bounds, outline, and split Kept cache for raster_fx.
+- [entries.rs:Kept] pub(crate) struct Kept: caches the last Rasterize image across split effect stacks or staged placements (via RefCell<Option<KeptImage>>).
+- [entries.rs:KeptImage] pub(super) enum KeptImage: Grid or Raster cached image payload with decode-failure count and image-left-out flag.
+- [entries.rs:ShadowEntry] pub(crate) struct ShadowEntry: cached shadow/glow raster entry with bytes(&self) -> usize and stamp: u64.
+- [entries.rs:Shadow] pub(crate) struct Shadow: ready-to-draw shadow/glow raster with transform, blend mode, moved flag, and crop rect.
+- [entries.rs:Made] pub(crate) struct Made: stores source pixels, RasterFx chain, size, channels, and Feather outline for moved-object reuse.
+- [entries.rs:feather_outline] pub(super) fn feather_outline(chain: &[&RasterFx], content: &Content, anchor: Point) -> Option<(BezPath, FillRule)>: translates Feather clip outline relative to anchor.
+- [entries.rs:Drawn] pub(crate) enum Drawn: Shared(Arc<Node>) or Copy(Box<Node>) key identifying cached raster owners.
+- [entries.rs:Reads] pub(crate) struct Reads: bitflags tracking external dependencies (patterns, symbols, images, brushes, text, plugins) with of, of_all, any, plugins_can_change, shows_definitions.
+- [entries.rs:Inputs] pub(crate) struct Inputs: cache key combining Reads, hashed u64 key, and Arc<DocInputs>.
+- [entries.rs:DocInputs] pub(crate) struct DocInputs: document resource hashes (patterns, symbols, images, pub(crate) names, pub(crate) cms, plugins, weak _held allocations) with same_art(&self, other: &DocInputs) -> bool.
+- [entries.rs:Held] pub(super) type Held = (Vec<Weak<Node>>, Vec<Weak<Vec<u8>>>, Weak<Cms>): weak allocation holders preventing address reuse.
+- [entries.rs:FX_RASTER_BUDGET] pub(crate) const FX_RASTER_BUDGET: usize = 512 << 20: 512 MiB cache budget for shadow and filtered-content rasters.
+- [entries.rs:raster_bytes] pub(super) fn raster_bytes(pm: &vello_cpu::Pixmap) -> usize: computes RGBA byte size of a Pixmap.
+- [entries.rs:FxGeom] pub(crate) struct FxGeom: cross-frame cached object-level and per-item effected geometry (pub(crate) node: Arc<Node>, pub(crate) stamp: u64).
+- [entries.rs:ItemGeom] pub(super) type ItemGeom = (Arc<BezPath>, Arc<effects::Carry>): cached item geometry and Carry pair.
+- [pixels.rs:paint_names] pub(crate) fn paint_names(doc: &Document) -> u64
+- [pixels.rs:Renderer::pixel_content] pub(super) fn pixel_content(&mut self, ctx: &mut RenderContext, f: &Frame, content: &Content, rfx: &[RasterFx], paint: &mut dyn FnMut(&mut Self, &mut RenderContext, &Frame))
+- [pixels.rs:Renderer::raster_inputs] pub(crate) fn raster_inputs(&mut self, f: &Frame, n: &Node, reads: Reads) -> Inputs
+- [pixels.rs:Renderer::doc_inputs] pub(super) fn doc_inputs(&mut self, doc: &Document) -> Arc<DocInputs>
+- [pixels.rs:Renderer::trim_fx_rasters] pub(super) fn trim_fx_rasters(&mut self, budget: usize)
+- [pixels.rs:Renderer::with_filters] pub(super) fn with_filters(&mut self, ctx: &mut RenderContext, f: &Frame, reach: Rect, blur: f64, composite: Option<(vectorcraft_doc::color::BlendMode, f32)>, draw: impl FnOnce(&mut Self, &mut RenderContext, &Frame, Option<(vectorcraft_doc::color::BlendMode, f32)>))
+- [pixels.rs:Renderer::paint_items] pub(super) fn paint_items(&mut self, ctx: &mut RenderContext, f: &Frame, n: &Node, g: &BezPath, rule: FillRule, gctx: &GeomContext, mut cache: Option<&mut Vec<Option<ItemGeom>>>)
+- [placement.rs:pinned_appearance_for_geometry_edit] pub fn pinned_appearance_for_geometry_edit(doc: &Document, n: &Node) -> Option<Appearance>
+- [predicates.rs:has_fx] pub(crate) fn has_fx(n: &Node) -> bool
+- [predicates.rs:has_object_fx] pub(crate) fn has_object_fx(n: &Node) -> bool
+- [predicates.rs:has_non_container_art_fx] pub(super) fn has_non_container_art_fx(n: &Node) -> bool
+- [predicates.rs:is_container] pub(super) fn is_container(n: &Node) -> bool
+- [predicates.rs:evaluates_live] pub(super) fn evaluates_live(n: &Node) -> bool
+- [predicates.rs:reads_outside] pub(super) fn reads_outside(n: &Node) -> bool
+- [predicates.rs:rasterize_bounds] pub(crate) fn rasterize_bounds(symbols: &SymbolBoxes, n: &Node, rfx: &[RasterFx]) -> Option<Rect>
+- [predicates.rs:shifted] pub(super) fn shifted<'a>(f: &Frame<'a>, dx: f64, dy: f64) -> Frame<'a>
+- [raster.rs:PIXEL_BUDGET] pub(crate) const PIXEL_BUDGET: f64 = 8.4e6
+- [raster.rs:MAX_RASTERIZE] pub(crate) const MAX_RASTERIZE: usize = 16
+- [raster.rs:DRAG_PIXEL_BUDGET] pub(crate) const DRAG_PIXEL_BUDGET: f64 = 1.0e6
+- [raster.rs:RASTERIZED] #[cfg(test)] pub(crate) static RASTERIZED: std::cell::Cell<u64> (thread_local)
+- [raster.rs:PixelEntry] pub(crate) struct PixelEntry { ..., pub(crate) image: Arc<Pixmap>, pub(crate) image_left_out: bool, pub(crate) stamp: u64 } + pub(crate) fn bytes(&self) -> usize
+- [raster.rs:ViewCrop] pub(super) struct ViewCrop + methods of, serves, served
+- [raster.rs:shadow_filter] pub(super) fn shadow_filter(dx: f64, dy: f64, blur: f64, color: peniko::Color) -> Filter
+- [raster.rs:shade_filter] pub(super) fn shade_filter(blur: f64) -> Filter
+- [raster.rs:silhouette] pub(super) fn silhouette(pm: &vello_cpu::Pixmap, colored: bool) -> Vec<u8>
+- [raster.rs:pcolor] pub(super) fn pcolor(ink: Ink, c: &vectorcraft_doc::color::Color) -> peniko::Color
+- [raster.rs:image_size] pub(super) fn image_size(r: &effects::Rasterize, rect: Rect, line: f64) -> Option<(u16, u16)>
+- [raster.rs:doc_raster_ppi] pub(super) fn doc_raster_ppi(doc: &Document) -> f64
+- [raster.rs:content_changing] pub(super) fn content_changing(fx: &&RasterFx) -> bool
+- [raster.rs:hard_edged] pub(super) fn hard_edged(chain: &[&RasterFx], px: f64) -> bool
+- [raster.rs:looks_around] pub(super) fn looks_around(fx: &RasterFx, line: f64) -> Option<f64>
+- [raster.rs:linear_key] pub(crate) fn linear_key(view: Affine) -> [u64; 4]
+- [raster.rs:pan_margin] pub(super) fn pan_margin((w, h): (f64, f64), m: f64, budget: f64, side: f64) -> f64
+- [raster.rs:drag_scale] pub(super) fn drag_scale(dragging: bool, (rw, rh): (f64, f64), k: f64) -> Option<f64>
+- [raster.rs:filter_region] pub(super) fn filter_region(reach: Rect, screen: (u16, u16), blur: f64) -> Option<(f64, f64, u16, u16, f64)>
+- [raster.rs:filter_region_within] pub(super) fn filter_region_within(reach: Rect, screen: (u16, u16), blur: f64, budget: f64) -> Option<(f64, f64, u16, u16, f64)>
+- [raster.rs:draw_scaled] pub(super) fn draw_scaled(ctx: &mut RenderContext, image: std::sync::Arc<vello_cpu::Pixmap>, (x, y): (f64, f64), k: f64)
+- [raster.rs:draw_placed] pub(super) fn draw_placed(ctx: &mut RenderContext, image: std::sync::Arc<vello_cpu::Pixmap>, xf: Affine)
+- [renderer.rs:Renderer::draw_shape_fx] pub(crate) fn draw_shape_fx(&mut self, ctx: &mut RenderContext, f: &Frame, n: &Node, bp: &BezPath, rule: FillRule)
+- [renderer.rs:Renderer::draw_object_fx] pub(crate) fn draw_object_fx(&mut self, ctx: &mut RenderContext, f: &Frame, a: &Arc<Node>, cache: bool)
+- [renderer.rs:Renderer::charge_fx_instance] pub(crate) fn charge_fx_instance(&mut self, symbols: &SymbolBoxes, a: &Node) -> bool
+- [renderer.rs:Renderer::fx_art] pub(super) fn fx_art(&mut self, symbols: &SymbolBoxes, a: &Arc<Node>, cache: bool) -> Arc<Node>
+- [renderer.rs:Renderer::measured_fx_art] pub(super) fn measured_fx_art(&mut self, symbols: &SymbolBoxes, a: &Arc<Node>) -> Arc<Node>
+- [renderer.rs:Renderer::three_d_art_bounds] pub(super) fn three_d_art_bounds(&mut self, symbols: &SymbolBoxes, art: &Arc<Node>) -> Option<Option<Rect>>
+- [renderer.rs:Renderer::raster_fx] pub(super) fn raster_fx(&mut self, ctx: &mut RenderContext, f: &Frame, content: &Content, rfx: &[RasterFx], paint: &mut dyn FnMut(&mut Self, &mut RenderContext, &Frame))
+- [renderer.rs:carried] pub(super) fn carried(n: &Node, carry: &effects::Carry) -> Option<Arc<Node>>
+- [renderer.rs:silhouettes] #[cfg(test)] pub(super) fn silhouettes() -> u64
+
+## Invariants
+- [bounds.rs:places] A staged placement transform is only treated as drawing an image when map.determinant() is finite and det.abs() > 1e-12; staged_reach filters out flattening transforms.
+- [bounds.rs:rasterize_stage] Returns None if !has_fx(n) or if the node still has_object_fx(&stage) after stripping staged Transform effects.
+- [bounds.rs:painted_cull_bounds] Returns None when the node lacks painted plug-in effects or has Crop Marks, Vector Halftone, Revolve, or Solid 3D effects.
+- [bounds.rs:instance_piece_bounds] Symbol-instance piece measurement (pieces_within) is bounded by depth < vectorcraft_doc::depth::MAX_DEPTH and node budget effects::SYMBOL_ART_MAX_NODES, falling back to visual_bounds_with when exceeded.
+- [bounds.rs:drawn_outlines] Outline collection is bounded by left: &mut usize via checked_sub on evaluated child counts and non-ClosePath path elements, returning None on budget exhaustion.
+- [bounds.rs:shape_bounds] Shaper groups skip their first child (usize::from(g.extras().shaper.is_some())) when unioning visible member bounds and outlines.
+- [bounds.rs:glyphs_box] Returns Some only when layout bounds have b.width() > 0.0 || b.height() > 0.0, inflated by outset.max(t.char_stroke_reach()).
+- [bounds.rs:art_effects_reach] Skips measurement when !symbols.has_effects(symbol) and strips translation from the instance transform ([m0, m1, m2, m3, 0.0, 0.0]) before caching per symbol and linear part.
+- [entries.rs:FX_RASTER_BUDGET] Shadow and filtered-content raster caches are budgeted against 512 << 20 bytes using ShadowEntry::bytes (raster_bytes(&self.image) + self.made.bytes()).
+- [entries.rs:MOVED_SLACK] Made::fits permits reusing a moved object's cached raster only when RasterFx chain, channels, and Feather FillRule match exactly, and size and outline coordinates are within MOVED_SLACK (1e-6).
+- [entries.rs:Drawn::is] Shared(Arc<Node>) matches by pointer identity (std::ptr::eq) while Copy(Box<Node>) falls back to value equality (**c == *n).
+- [entries.rs:Reads::of_all] If any visited node or opacity mask art reads symbols or patterns, Reads expands to set patterns, symbols, images, brushes, and text all to true (preserving plugins).
+- [entries.rs:DocInputs] _held holds Weak<Node>, Weak<Vec<u8>>, and Weak<Cms> allocations so their pointer addresses cannot be reused by new allocations while cached Inputs remain live.
+- [pixels.rs:pixel_content] Skips rendering if the transformed reach area is non-finite or outside screen; clamps raster width/height to 1.0..=crate::MAX_RASTER_SIDE and scales k to stay within PIXEL_BUDGET (or DRAG_PIXEL_BUDGET during uncached drags, with cache key set to None); skips caching into self.pixel_fx when vectorcraft_doc::cancel::is_cancelled() is true.
+- [pixels.rs:resampled] Returns None unless both resampled dimensions fall in 1.0..=crate::MAX_RASTER_SIDE.
+- [pixels.rs:move_pixel_content] Disallows move-reuse when chain contains PixelFx::DeInterlace or starts with RasterFx::Rasterize, and only transfers the cached PixelEntry if re-rendered pixels match e.made.pixels byte-for-byte.
+- [pixels.rs:trim_fx_rasters] Sorts entries across self.shadows and self.pixel_fx by stamp and evicts oldest entries until total cached bytes <= budget.
+- [pixels.rs:with_filters] Draws directly when !f.mt; when f.mt, skips drawing if filter_region returns None and constrains drag filter regions to DRAG_PIXEL_BUDGET.
+- [pixels.rs:paint_item] Skips strokes with st.width <= 0.0.
+- [placement.rs:pinned_appearance_for_geometry_edit] Returns None if no unplaced gradient exists, if unsupported(n) or has_non_container_art_fx(n) is true, if any ancestor Group/Layer has geometry effects, or for node kinds other than Group, Layer, non-guide Path, and Compound.
+- [placement.rs:pinned_shape] Returns None if effected geometry is empty or no item changed; requires item passed to context.item(item) to originate from paints.appearance.items for pointer-identity lookup.
+- [predicates.rs:has_fx] Returns true only for non-guide Path or Compound nodes with at least one visible object or item effect.
+- [raster.rs:shadow_filter] Clamps std_deviation via (blur / 2.0).max(0.0).
+- [raster.rs:shade_filter] Clamps std_deviation via (blur / 2.0).max(0.0).
+- [raster.rs:image_size] Returns None unless rounded cols and rows are >= 1.0, <= crate::MAX_RASTER_SIDE, and cols * rows <= PIXEL_BUDGET.
+- [raster.rs:ViewCrop::serves] Requires the translation delta from self.pan to be within 1e-6 of whole pixels and the panned-back screen rect to lie inside self.screen.
+- [raster.rs:pan_margin] Returns 0.0 for non-finite inputs and clamps margin so total size remains within budget and side (less 2px rounding allowance) and at most w.max(h) / 2.0.
+- [raster.rs:filter_region_within] Expands reach and screen by blur.max(0.0) * 1.5 + 2.0, returns None unless intersection width/height are >= 1.0 and finite, and scales k <= 1.0 to keep total pixels <= budget and dimensions in 1.0..=u16::MAX.
+- [raster.rs:draw_scaled] Resets paint transform before fill_rect and restores ctx transform to Affine::IDENTITY afterward.
+- [raster.rs:draw_placed] Resets paint transform before fill_rect and restores ctx transform to Affine::IDENTITY afterward.
+- [renderer.rs:PLACEMENT_SLOT_SHIFT] Cache slots for placement k of a staged Rasterize path begin at k << 20 so they do not collide with slots of its effects, fills, or strokes.
+- [renderer.rs:Renderer::shadow_raster] Full-size shadow/glow rasters enforce a 4.0e6 pixel budget and cropped rasters enforce PIXEL_BUDGET, requiring width and height in 1.0..=8192.0, rejecting coarsening (scale > 1.0) when blur / 2.0 / f.px / scale < 2.0, and returning None during a multithreaded drag (f.opts.dragging && f.mt) when w * h > DRAG_PIXEL_BUDGET.
+- [renderer.rs:Renderer::shadow_raster] Inserts into self.shadows are followed by self.trim_fx_rasters(FX_RASTER_BUDGET) to enforce the FX raster memory budget.
+- [renderer.rs:Renderer::draw_staged] Staged Rasterize placements with non-finite or near-zero determinants (!(det.is_finite() && det.abs() > 1e-12)) are skipped.
+- [renderer.rs:Renderer::charge_fx_instance] Symbol instances with object-level effects are charged against self.symbol_nodes via vectorcraft_doc::charge_symbol_art to prevent unbounded nested symbol expansion.
+- [renderer.rs:Renderer::measured_fx_art] Measured evaluated art is only inserted into self.measured when self.measured_bytes + bytes <= self.measured_budget.
+- [renderer.rs:Renderer::make_fx_art] Strips mask, resets opacity to 1.0, blend to Default, and isolate to false, forces Knockout::Off on non-containers, drops 3D item effects when 3D art construction produced nothing on a non-container (preventing recursive re-evaluation), retains only geometry effects on Path/Compound nodes, and sweeps dead weak entries from self.three_d_bounds when len >= (2 * self.three_d_kept).max(1024).
+- [renderer.rs:Renderer::raster_fx] Caps Rasterize effects to the last MAX_RASTERIZE occurrences, resolves ppi: None against doc_raster_ppi(f.doc), splits the effect stack around the last Rasterize effect, and disables outer caching when an inner Rasterize exceeds image_size limits.
+- [renderer.rs:Renderer::raster_fx] Builds below-content shadows/outer glows first-to-last (accumulating stacked reach and crop intersection over), draws them in reverse order (last lowest), renders blurred/feathered/pixel-filtered content via pixel_content, and clips InnerGlow layers to content.outline with blend layers pushed outside clip layers.
+
+## Side Effects
+- [pixels.rs:pixel_content] Mutates self.pixel_fx, self.stats (view_sized, moved, previewed), self.image_left_out, content.kept.image (RefCell), global decode failure counts via crate::paint::add_decode_failures, test-only thread-local RASTERIZED, and ctx RenderContext state.
+- [pixels.rs:move_pixel_content] Removes old key and inserts moved PixelEntry into self.pixel_fx.
+- [pixels.rs:doc_inputs] Reads vectorcraft_color::cms::active() and caches DocInputs in self.doc_inputs.
+- [pixels.rs:raster_inputs] Reads vectorcraft_text::layout_inputs(), effects::plugin_revision(), and crate::images::store().added() (when reads.images && f.opts.kept_images_only).
+- [pixels.rs:rasterize_image] Increments test-only thread-local RASTERIZED under #[cfg(test)].
+- [pixels.rs:with_filters] Mutates self.stats and pushes/pops layers and draws pixmaps onto ctx.
+- [raster.rs:RASTERIZED] Test-only thread_local! Cell<u64> counter mutated during rasterization tests.
+- [raster.rs:draw_scaled] Mutates RenderContext transform, paint transform, paint, and fills rect.
+- [raster.rs:draw_placed] Mutates RenderContext transform, paint transform, paint, and fills rect.
+- [renderer.rs:SILHOUETTES] Under #[cfg(test)], note_silhouette increments the thread-local SILHOUETTES counter on each shadow_raster creation and draw_shadow_filter call.
+- [renderer.rs:Renderer::shadow_raster] Creates offscreen RenderContext instances, renders into vello_cpu::Pixmap, runs CPU dilate_plane/blur_plane filters, mutates self.shadows, self.stats.moved, self.stats.view_sized, self.image_left_out, and calls crate::paint::add_decode_failures.
+- [renderer.rs:Renderer::move_shadow] Renders an offscreen silhouette pixmap and reassigns matching entries inside self.shadows when only the node's position changed during interaction.
+- [renderer.rs:Renderer::draw_shape_fx] Updates self.fx_geom, self.fx_stages (via rasterize_stage_of), self.fx_owner, and self.fx_placement, and emits draw commands into ctx: &mut RenderContext.
+- [renderer.rs:Renderer::draw_object_fx] Updates self.stats.drawn, self.symbol_nodes, self.fx_arts, self.three_d_bounds, and self.made_again, and emits transparency group/art commands into ctx.
+- [renderer.rs:Renderer::fx_art] Reads and mutates self.fx_arts, self.measured, self.measured_bytes, self.stats.three_d_built, self.three_d_bounds, self.three_d_kept, and (in tests) self.three_d_sweeps, and registers derived recolored images via self.adjusted_image.
+- [renderer.rs:Renderer::three_d_art_bounds] Caches computed 3D art bounding boxes in self.three_d_bounds keyed by Arc pointer and (doc_raster_ppi, brush library key).
+- [renderer.rs:Renderer::raster_fx] Emits shadow, content, clip, blend, and filter layers into ctx, updates self.stats.moved, and populates shared Kept::image RefCells across multi-placement staged Rasterize draws.
+
+## Verification
+- Run: `cargo test -p vectorcraft-render`

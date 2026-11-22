@@ -1,0 +1,164 @@
+# crates/doc/src/node
+
+## Overview
+The `crates/doc/src/node` directory defines the `Node` document-object model for `vectorcraft-doc`:
+- Identity & Layer Styling (`ids.rs`): `NodeId` and preset/custom `LayerColor` definitions (`LAYER_COLORS`).
+- Node Variants & Budgeted Kind Deserialization (`kind.rs`): The 14-variant internally tagged `NodeKind` enum, `ImageObject`, and thread-local `VALUES_LEFT`-budgeted pre-`type` JSON buffering (`with_buffered_value_budget`, `MAX_BUFFERED_VALUES`).
+- Metadata & Out-of-line Extras (`attributes.rs`, `extras.rs`): Non-printing `ObjectAttributes` (links, image maps, SVG events/scripts, foreign XML attributes) and lazily allocated `Extras` / `ExtrasMut` / `NodeExtras` falling back to `NO_EXTRAS`.
+- Live Shapes & Opacity (`live_shape.rs`, `opacity.rs`): Parametric `LiveShape` geometry and `Scaling` transform rules, `OpacityMask`, recursive mask-art `whiten`, and three-state `Knockout` groups.
+- Clipping & Node Operations (`clip.rs`, `ops.rs`): Document-space clip region and paint extraction (`clip_shapes`, `clip_outline`, `clip_paint`), plus `Node` constructors, tree traversal, bounds, transforms, guide positioning, knockout, and transparency helpers.
+- Wire Serialization (`wire.rs`): Serde serialization (`Serialize`) and `NodeWire` deserialization with thread-local node-count budgeting (`with_node_budget`, `MAX_READ_NODES`, `counted_list`).
+
+## Interface
+- [attributes.rs:ObjectAttributes] Struct for non-printing object metadata (show_center, image_map, url, note, data, events, classes, foreign).
+- [attributes.rs:ForeignAttribute] Struct storing preserved foreign XML namespace attributes (`ns`, `prefix`, `name`, `value`).
+- [attributes.rs:SVG_EVENTS] Constant array of 19 SVG event attribute names.
+- [attributes.rs:MAX_SVG_SCRIPTS] Constant `usize = 64` bounding linked SVG scripts per document.
+- [attributes.rs:ImageMap] Enum (`None`, `Rectangle`, `Polygon`) with `ALL`, `label`, and `parse`.
+- [attributes.rs:Node::url] Returns `Option<&str>` for a non-empty link URL.
+- [attributes.rs:Node::shows_center] Returns whether the object's center point is displayed.
+- [attributes.rs:Node::shows_center_by_default] Default center visibility for live shapes excluding `Line` and `Path`.
+- [attributes.rs:Node::edit_attrs] Mutates `ObjectAttributes` via closure, dropping default-valued attributes.
+- [clip.rs:Uniter] Type alias `&'a dyn Fn(&[(BezPath, FillRule)]) -> BezPath` for uniting multiple clip shapes.
+- [clip.rs:ClipPaint] Struct holding optional fill and stroke `Node`s painted by a clipping path.
+- [clip.rs:Node::clip_shapes] Collects document-space `(BezPath, FillRule)` clip regions for a node.
+- [clip.rs:Node::clip_outline] Combines `clip_shapes` into a single `Option<(BezPath, FillRule)>` using `Uniter` when multiple shapes exist.
+- [clip.rs:Node::clip_paint] Separates a clipping path's visible fills and strokes into `ClipPaint`.
+- [extras.rs:NodeExtras] Struct holding rarely used boxed/optional `Node` fields (masks, trace, text wrap, graphs, shaper, intertwine, colorize, image_quad, etc.).
+- [extras.rs:NO_EXTRAS] Crate-internal (`pub(super)`) static default `NodeExtras` returned when a node has no extras allocated.
+- [extras.rs:Extras] Wrapper around `Option<Box<NodeExtras>>` with allocation-free default comparison.
+- [extras.rs:ExtrasMut] RAII guard from `Node::extras_mut` implementing `Deref`, `DerefMut`, and `Drop`.
+- [extras.rs:Node::extras] Returns `&NodeExtras` (falling back to `NO_EXTRAS`).
+- [extras.rs:Node::extras_mut] Returns `ExtrasMut<'_>` for lazy allocation/deallocation on mutation.
+- [extras.rs:Node::extras_if_any] Returns `Option<&mut NodeExtras>` without allocating.
+- [extras.rs:Node::live_shape] Returns `Option<&LiveShape>` for `NodeKind::Path`.
+- [extras.rs:Node::live_shape_mut] Returns `Option<&mut LiveShape>` for `NodeKind::Path`.
+- [extras.rs:Node::with_mask] Builder method attaching an `Option<Box<OpacityMask>>`.
+- [extras.rs:Node::extras_box] Crate-visible (`pub(crate)`) accessor returning `Option<&NodeExtras>` for memory estimation.
+- [ids.rs:NodeId] Newtype `u64` document object identifier implementing `Display` (`#<id>`).
+- [ids.rs:LayerColor] Enum (`Preset(u8)`, `Custom([u8; 3])`) with `rgb`, `label_text`, and `from_label_text`.
+- [ids.rs:LAYER_COLORS] Constant table of 27 named `[u8; 3]` layer highlight presets.
+- [kind.rs:ImageObject] Struct for embedded or linked raster images (`key`, `width`, `height`, `xf`, `link`, `placement`, `pixels`).
+- [kind.rs:NodeKind] Internally tagged (`type`) enum of all 14 document node variants (`Layer`, `Group`, `Path`, `Compound`, `Text`, `Image`, `SymbolInstance`, `Blend`, `Envelope`, `Mesh`, `Repeat`, `PlacedDocument`, `Intertwine`, `RulerGuide`).
+- [kind.rs:MAX_BUFFERED_VALUES] Constant `usize` (`4 << 20` on `wasm32`, `32 << 20` otherwise) capping pre-`type` buffered JSON values.
+- [kind.rs:with_buffered_value_budget] Runs a closure under a thread-local cap on buffered pre-`type` JSON values during deserialization.
+- [live_shape.rs:LiveShape] Enum with variants `Rectangle`, `Ellipse`, `Polygon`, `Line`, `Path` and methods `radii_relative`, `label`, `to_path`, `polygon_outline`, `set_sides`, `polygon_radius`, `polygon_angle`, `shape_angle`, `set_shape_angle`, `polygon_sides_equal`, `set_polygon_radius`, `polygon_radius_for_side`, `set_polygon_angle`, `line_length`, `line_angle`, `set_line_length`, `set_line_angle`, `make_sides_equal`, `transform`, `fold_scale`, `folded`, `keep_corners`, `angle_deg`.
+- [live_shape.rs:moves_only] `pub(super) fn(Affine) -> bool`.
+- [live_shape.rs:Scaling] Struct with fields `strokes`, `effects`, `keep_type_strokes`, `keep_corners`, `patterns`, `keep_fit_when_flat`, `impl From<bool>`, and method `Scaling::factor`.
+- [opacity.rs:OpacityMask] Struct with fields `art`, `clip`, `invert`, `disabled`, `linked` and constructor `OpacityMask::new`.
+- [opacity.rs:whiten] `pub fn(&mut Node)`.
+- [opacity.rs:Knockout] Enum with variants `Neutral`, `Off`, `On`, `const ALL`, `impl From<bool>`, `Serialize`, `Deserialize`, and methods `label`, `from_value`, `cycle`, `resolve`.
+- [ops.rs:Node::new]
+- [ops.rs:Node::path]
+- [ops.rs:Node::group]
+- [ops.rs:Node::layer]
+- [ops.rs:Node::children]
+- [ops.rs:Node::children_mut]
+- [ops.rs:Node::editing_children]
+- [ops.rs:Node::rides_with_artboard]
+- [ops.rs:Node::is_layer]
+- [ops.rs:Node::is_ruler_guide]
+- [ops.rs:Node::is_guide]
+- [ops.rs:Node::without_guides]
+- [ops.rs:Node::is_template]
+- [ops.rs:Node::layer_art]
+- [ops.rs:Node::is_container]
+- [ops.rs:Node::has_default_transparency]
+- [ops.rs:Node::kind_label]
+- [ops.rs:Node::display_name]
+- [ops.rs:Node::identify_label]
+- [ops.rs:Node::contents_label]
+- [ops.rs:Node::path_data]
+- [ops.rs:Node::path_data_mut]
+- [ops.rs:Node::stroke_path]
+- [ops.rs:Node::reach_bounds]
+- [ops.rs:Node::reach_bounds_with]
+- [ops.rs:Node::reach]
+- [ops.rs:Node::geometric_bounds]
+- [ops.rs:Node::geometric_bounds_with]
+- [ops.rs:Node::geometric]
+- [ops.rs:Node::visual_bounds]
+- [ops.rs:Node::visual_bounds_with]
+- [ops.rs:Node::visual_of_members]
+- [ops.rs:Node::visual]
+- [ops.rs:Node::transform]
+- [ops.rs:Node::pin_gradients]
+- [ops.rs:Node::contains_fn]
+- [ops.rs:Node::walk]
+- [ops.rs:Node::try_walk]
+- [ops.rs:Node::count]
+- [ops.rs:Node::count_with_masks]
+- [ops.rs:Node::proxy_paint]
+- [ops.rs:Node::proxy_paint_only]
+- [ops.rs:Node::proxy_gradient]
+- [ops.rs:Node::proxy_freeform]
+- [ops.rs:Node::knocks_out]
+- [ops.rs:Node::passes_knockout_through]
+- [ops.rs:Node::knockout_elements]
+- [ops.rs:Node::knockout_outline]
+- [ops.rs:Node::warp_piece_image]
+- [ops.rs:Node::clips]
+- [ops.rs:Node::set_clips]
+- [ops.rs:Node::guide_run_start]
+- [ops.rs:Node::strip_ruler_guides]
+- [ops.rs:Node::map_ruler_guide_positions]
+- [ops.rs:Node::holds_ruler_guides]
+- [ops.rs:Node::insert_index]
+- [ops.rs:Node::blends_through]
+- [ops.rs:Node::blends_through_with]
+- [ops.rs:Node::children_blend]
+- [ops.rs:Node::shows_transparency]
+- [ops.rs:Node::shows_transparency_with]
+- [ops.rs:Node::shows_own_transparency]
+- [ops.rs:HeldGuides]
+- [ops.rs:held_guides]
+- [ops.rs:strip_held]
+- [ops.rs:map_held]
+- [ops.rs:keeps_gradient_fit]
+- [ops.rs:flattens]
+- [wire.rs:Serialize]
+- [wire.rs:MAX_READ_NODES]
+- [wire.rs:with_node_budget]
+- [wire.rs:counted_list]
+- [wire.rs:NodeWire]
+
+## Invariants
+- [attributes.rs:Node::edit_attrs] Drops `extras.attrs` back to `None` whenever the edited `ObjectAttributes` equals `ObjectAttributes::default()`.
+- [attributes.rs:Node::url] Returns `None` when the stored URL string is empty.
+- [clip.rs:Node::clip_outline] Returns `None` when `clip_shapes` yields zero paths, preserves the original `FillRule` for a single path, and unites multiple paths with `FillRule::NonZero`.
+- [clip.rs:Node::push_clip_shapes] Guides (`Path { guide: true, .. }`, `RulerGuide`), `SymbolInstance`, and invisible children of non-clip groups/layers contribute no clip shapes; `Group { clip: true, .. }` clips only by its first child.
+- [clip.rs:Node::clip_paint] Only non-guide `Path`, `Compound`, `Text`, and `Group { clip: false, .. }` with `extras().clip_pieces` produce `ClipPaint`; fills/strokes are retained only if visible, non-none, and (for strokes) width > 0.0, returning `None` if nothing paints.
+- [extras.rs:Extras::eq] Treats `Extras(None)` and `Extras(Some(b))` equal when `*b == NO_EXTRAS`.
+- [extras.rs:ExtrasMut::drop] Deallocates `slot` to `None` when mutated back to `NO_EXTRAS`, and only heap-allocates a `Box<NodeExtras>` when a previously `None` slot differs from `NO_EXTRAS`.
+- [ids.rs:LayerColor::rgb] Indexes `LAYER_COLORS` modulo `LAYER_COLORS.len()` so any `Preset(u8)` index stays in bounds without panicking.
+- [ids.rs:LayerColor::from_label_text] Parses only exact preset names from `LAYER_COLORS` (fitting in `u8`) or `#rrggbb` with 6 ASCII hex digits, returning `None` otherwise.
+- [kind.rs:kind_de::KindVisitor::visit_map] Requires a `"type"` key in deserialized `NodeKind` maps (`missing_field("type")` if absent), buffering only fields encountered before `"type"`.
+- [kind.rs:kind_de::count] Enforces the per-thread `VALUES_LEFT` budget via `checked_sub(1)` while buffering pre-`type` JSON values (skipping during `REPLAYING` to avoid double-counting), returning a `serde::de::Error` on overflow.
+- [kind.rs:kind_de::with_buffered_value_budget] Restores the prior `VALUES_LEFT` thread-local state via an RAII `Drop` guard.
+- [live_shape.rs:de_sides] and [live_shape.rs:LiveShape::set_sides] clamp polygon side count to 3..=1000; [live_shape.rs:LiveShape::polygon_radius_for_side] clamps sides with `.max(3)`.
+- [live_shape.rs:LiveShape::shape_angle] and [live_shape.rs:LiveShape::line_angle] normalize counterclockwise angles to `[0, 360)` and snap values `> 360.0 - 1e-9` to `0.0`.
+- [live_shape.rs:LiveShape::set_shape_angle] ignores non-finite angles and reduces angle via `rem_euclid(360.0)` before rotating.
+- [live_shape.rs:LiveShape::set_polygon_radius] ignores non-finite `r` or transform scale `k <= 1e-12`, and clamps `r` to `>= 0.0`.
+- [live_shape.rs:LiveShape::set_line_length] ignores non-finite or negative lengths; [live_shape.rs:LiveShape::set_line_angle] ignores non-finite angles or zero-length lines (`half <= 0.0`).
+- [live_shape.rs:LiveShape::fold_scale] mutates `Rectangle` only when `w`, `h`, and `xf` are finite, `xf` is orthogonal (`sx > 1e-12`, `sy > 1e-12`, `|(m0*m2 + m1*m3)| <= 1e-9 * sx * sy`), and scale differs from `1.0` by `>= 1e-12`.
+- [live_shape.rs:LiveShape::keep_corners] returns `false` without modifying radii if `radii_relative` is `true`, no radius `> 0.0`, or `k <= 1e-12`.
+- [live_shape.rs:Scaling::factor] returns `None` when the mean scale `sqrt(|det(a)|)` is within `1e-9` of `1.0`.
+- [opacity.rs:OpacityMask] defaults `clip` and `linked` to `true` and `invert` and `disabled` to `false` via [opacity.rs:OpacityMask::new] and serde defaults.
+- [opacity.rs:Knockout::from_value] and [opacity.rs:Knockout::deserialize] accept booleans (`true` -> `On`, `false` -> `Neutral`) or case-insensitive trimmed strings matching `"neutral"`, `"off"`, or `"on"`, rejecting other JSON values with a deserialization error.
+- [opacity.rs:whiten] recursively sets solid colors and gradient stop colors (including `Mesh` points and `Text` run fill/stroke) to `Color::WHITE` with `swatch = None` and `tint = 1.0` while leaving `Paint::None` and `Paint::Pattern` unchanged.
+- [ops.rs:Node::guide_run_start] and [ops.rs:Node::insert_index]: ruler guides sit at the end of a layer's children list starting at `guide_run_start`; non-guide inserts are clamped to `<= start` and ruler guide inserts are clamped to `>= start`.
+- [ops.rs:Node::clips]: a clipping layer returns `false` when its first child is a ruler guide.
+- [ops.rs:Node::without_guides]: keeps the first child of clipping containers and Shaper groups (`keep = usize::from(self.clips() || self.extras().shaper.is_some())`) even if it is a guide path.
+- [ops.rs:Node::transform_scaled]: ruler guides ignore parent transforms, layer `bbox_angle` is not updated, text character strokes are inversely scaled by `1.0 / k` only when `sc.keep_type_strokes` and `k > 1e-12`, and invalid/squeezed `image_quad` corners are dropped after falling back to `nearest_affine`.
+- [ops.rs:keeps_gradient_fit] and [ops.rs:flattens]: `keeps_gradient_fit` holds only for positive uniform scales within `1e-12 * m0.abs().max(1.0)`; `flattens` holds when `!a.is_finite()` or `|det(a)| <= 1e-12 * (m0^2 + m1^2 + m2^2 + m3^2)`.
+- [wire.rs:with_node_budget], [wire.rs:counted_id], [wire.rs:count_one], [wire.rs:counted_list], and [wire.rs:MAX_READ_NODES]: deserializing nodes and counted lists decrements the thread-local budget via `checked_sub(1)`, failing with a serde error once exhausted; `MAX_READ_NODES` is `512 << 10` on `wasm32` and `4 << 20` otherwise, and `with_node_budget` restores the prior budget on `Drop`.
+- [wire.rs:image_corners] and [wire.rs:NodeWire]: `image_quad` only retains sequences of exactly 4 points (skipping any elements beyond the 5th without decoding) and `From<NodeWire>` discards `image_quad` unless `kind` is `NodeKind::Image(im)` and `crate::image_quad::check_for(im, q).is_ok()`.
+- [wire.rs:NodeWire]: `From<NodeWire>` only allocates `Box<NodeExtras>` inside `Extras` when `extras != NO_EXTRAS`.
+
+## Side Effects
+- [kind.rs:kind_de::VALUES_LEFT] Thread-local `Cell<Option<(usize, usize)>>` mutated by `with_buffered_value_budget` and `count` during `NodeKind` deserialization.
+- [kind.rs:kind_de::REPLAYING] Thread-local `Cell<u32>` incremented/decremented via `Replaying` while replaying buffered pre-`type` fields.
+- [wire.rs:NODES_LEFT], [wire.rs:with_node_budget], and [wire.rs:count_one]: reads and mutates the thread-local `Cell` `NODES_LEFT` during scoped deserialization and restores it via `Drop`.
+
+## Verification
+- Run: `cargo test -p vectorcraft-doc`

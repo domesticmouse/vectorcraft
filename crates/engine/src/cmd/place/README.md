@@ -1,0 +1,122 @@
+# crates/engine/src/cmd/place
+
+## Overview
+`crates/engine/src/cmd/place` implements placement, resource adoption, linked-document management, and bounded text/document import pipelines for the VectorCraft engine:
+- **Resource adoption (`adopt.rs`)**: Merges placed art resources (images, symbols, patterns, brushes, and swatches) into a target `Document`, deduplicating identical resources, renaming conflicting named resources, unlinking conflicting swatches, unsharing affected composite resources, and rewriting node references.
+- **DCS EPS placement (`dcs.rs`)**: Detects DCS EPS files (including prefix inspection with DOS binary EPS header bounds), parses main and sibling external plate files, monitors plate file timestamps, and manages CMYK global spot swatches and conflict warnings.
+- **Linked document placement (`document.rs`)**: Handles placement of VectorCraft native, PDF, `.ai`, and PostScript/EPS documents with cycle- and depth-bounded nested link resolution, memoized source loading, rasterized preview encoding, full-document output expansion, and expanding/unlinking into editable nodes.
+- **Text and office document import (`doc.rs`, `docx.rs`, `rtf.rs`, `text.rs`)**: Provides bounded in-memory detection and importing for Word 97-2003 (`.doc` MS-CFB), WordprocessingML (`.docx` ZIP/XML), RTF (`.rtf`), and plain text (`.txt` with character-set and whitespace options) into styled `Story` runs and paragraphs, plus conversion into `DocSetup`-configured area `TextObject` nodes (`text.rs`).
+
+## Interface
+- [adopt.rs:each_mut] pub(super) fn each_mut(n: &mut Node, f: &mut impl FnMut(&mut Node)) — recursively visits a node, its opacity-mask art, and its children mutably
+- [adopt.rs:adopt] pub(crate) fn adopt(dst: &mut Document, src: &Document, nodes: &mut [Node]) — imports resources referenced by placed nodes from src into dst and rewrites node references
+- [dcs.rs:LINK_ONLY] pub(crate) const LINK_ONLY: &str — error message stating DCS files can only be placed linked
+- [dcs.rs:DcsArt] pub(crate) struct DcsArt — parsed DCS artwork containing img (RasterImage), xf (Affine), page (Rect), clip (Option<Node>), spots (Vec<(String, [f32; 4])>), and warnings (Vec<String>)
+- [dcs.rs:is_dcs] pub(crate) fn is_dcs(bytes: &[u8]) -> bool — checks whether bytes represent a DCS EPS file via vectorcraft_eps::dcs::read
+- [dcs.rs:HEAD_BYTES] pub(crate) const HEAD_BYTES: usize = 1 << 20 — maximum prefix size (1 MiB) inspected by head_is_dcs
+- [dcs.rs:head_is_dcs] pub(crate) fn head_is_dcs(head: &[u8], size: u64) -> Option<bool> — determines from a file prefix and total size whether a file is DCS, returning None if indeterminate
+- [dcs.rs:read] pub(crate) fn read(bytes: &[u8], path: Option<&str>) -> Result<DcsArt> — parses a DCS file and any sibling plate files into DcsArt
+- [dcs.rs:raster] pub(crate) fn raster(bytes: &[u8], path: Option<&str>) -> Result<RasterImage> — reads a linked file as a DCS separated raster image or delegates to fileio::raster_image
+- [dcs.rs:plate_file_path] pub(crate) fn plate_file_path(main: &str, name: &str) -> Option<String> — resolves a plate filename relative to the directory of main
+- [dcs.rs:plate_files_changed] pub(crate) fn plate_files_changed(files: &[PlateFile], main: &str) -> bool — checks if any recorded external plate file is missing or has a changed size/mtime
+- [dcs.rs:add_spot_swatches] pub(crate) fn add_spot_swatches(d: &mut Document, spots: &[(String, [f32; 4])]) — adds missing spot plates as CMYK global spot swatches to d
+- [dcs.rs:swatch_notes] pub(crate) fn swatch_notes(d: &Document, spots: &[(String, [f32; 4])]) -> Vec<String> — returns warnings for spot plates whose names conflict with non-matching swatches in d
+- [doc.rs:FORMAT] pub(super) const FORMAT: fileio::Format — "doc" ("Word 97-2003", MIME "application/msword", read-only, non-raster) import format descriptor
+- [doc.rs:is_doc] pub(super) fn is_doc(name: &str, bytes: &[u8]) -> bool — returns whether bytes start with the MS-CFB signature and either name has a .doc extension or the compound file contains a /WordDocument stream
+- [doc.rs:import] pub(super) fn import(bytes: &[u8], cmd: &str) -> Result<(Story, Vec<String>)> — parses a Word 97-2003 compound file's WordDocument and 0Table/1Table streams into a Story and warning messages for omitted/adapted content
+- [document.rs:MAX_FILE] pub(crate) const MAX_FILE: usize = 256 << 20 — maximum placed document file size in bytes
+- [document.rs:POSTSCRIPT] pub(crate) const POSTSCRIPT: &str = "application/postscript"
+- [document.rs:is_postscript_ai_key] pub(crate) fn is_postscript_ai_key(key: &str) -> bool
+- [document.rs:is_native] pub(crate) fn is_native(name: &str, bytes: &[u8]) -> bool
+- [document.rs:is_pdf] pub(crate) fn is_pdf(name: &str, bytes: &[u8]) -> bool
+- [document.rs:is_postscript] pub(crate) fn is_postscript(bytes: &[u8]) -> bool
+- [document.rs:editing_data] pub(crate) fn editing_data(name: &str, bytes: &[u8]) -> Option<Document>
+- [document.rs:page_box] pub(crate) fn page_box(crop: CropTo) -> PageBox
+- [document.rs:DocumentArt] pub(crate) struct DocumentArt { doc, nodes, clip, frame, warnings, editing_data }
+- [document.rs:document_art] pub(crate) fn document_art(name: &str, bytes: &[u8], path: Option<&str>, page: u32, bounding: bool, page_box: PageBox, cmd: &str) -> Result<DocumentArt>
+- [document.rs:Reading] pub(super) struct Reading — with enter(&[u8]) -> Option<Self> and Drop
+- [document.rs:read_document] pub(crate) fn read_document(p: &PlacedDocument, bytes: &[u8]) -> Option<(Document, Node, Rect)>
+- [document.rs:read_file_again] pub(crate) fn read_file_again(p: &PlacedDocument) -> Option<Vec<u8>>
+- [document.rs:Source] pub(crate) struct Source { blob, key, page_box, frame, warnings, color_mode, editing_data }
+- [document.rs:source] pub(crate) fn source(name: &str, bytes: &[u8], path: Option<&str>, page: u32, bounding: bool, page_box: PageBox, cmd: &str) -> Result<Source>
+- [document.rs:SharedFile] pub(crate) struct SharedFile<'a> { bytes, hash, opened }
+- [document.rs:shared_source] pub(crate) fn shared_source(name: &str, file: SharedFile<'_>, path: Option<&str>, page: u32, bounding: bool, page_box: PageBox, cmd: &str) -> Result<Source>
+- [document.rs:store] pub(crate) fn store(d: &mut Document, s: &Source)
+- [document.rs:node] pub(crate) fn node(d: &mut Document, s: &Source, link: LinkInfo, bounding: bool) -> Node
+- [document.rs:full_documents] pub(crate) fn full_documents(d: &Document) -> (Cow<'_, Document>, Vec<String>)
+- [document.rs:expand] pub(crate) fn expand(d: &mut Document, id: NodeId, cmd: &str) -> Result<()>
+- [docx.rs:FORMAT] pub(super) const FORMAT: fileio::Format (id: "docx", read: true, write: false, raster: false)
+- [docx.rs:is_docx] pub(super) fn is_docx(name: &str, bytes: &[u8]) -> bool
+- [docx.rs:import] pub(super) fn import(bytes: &[u8], cmd: &str) -> Result<Story>
+- [rtf.rs:FORMAT] pub(super) const FORMAT: fileio::Format (id "rtf", label "RTF", mime "application/rtf", read: true, write: false)
+- [rtf.rs:is_rtf] pub(super) fn is_rtf(bytes: &[u8]) -> bool
+- [rtf.rs:import] pub(super) fn import(bytes: &[u8], cmd: &str) -> Result<Story>
+- [text.rs:FORMAT] pub(super) const FORMAT: fileio::Format (id "txt", label "Text", mime "text/plain", read: true, write: false)
+- [text.rs:MAX_TEXT] pub(super) const MAX_TEXT: usize = 4 << 20 (4 MiB)
+- [text.rs:TextOptions] pub(super) struct TextOptions — with pub(super) fn parse(p: &Value, cmd: &str) -> Result<Self>
+- [text.rs:import] pub(super) fn import(bytes: &[u8], o: TextOptions, cmd: &str) -> Result<String>
+- [text.rs:windows_1252] pub(in crate::cmd) fn windows_1252(b: u8) -> char
+- [text.rs:mac_roman] pub(in crate::cmd) fn mac_roman(b: u8) -> char
+- [text.rs:Story] pub(super) struct Story { runs: Vec<TextRun>, paras: Vec<ParaStyle> } — with plain() and plain_text()
+- [text.rs:area_text] pub(super) fn area_text(story: Story, frame: Rect, setup: &DocSetup) -> TextObject
+
+## Invariants
+- [adopt.rs:adopt] Transitive resource collection iterates until fixed point over symbols, patterns, swatches, and brushes so nested references are all discovered.
+- [adopt.rs:names] Conflicting image, symbol, pattern, and brush names are renamed via unique_name against existing dst names, already-used names, and newly assigned names.
+- [adopt.rs:unshare] Fixed-point loop unshares and copies any symbol, pattern, or brush whose art references a renamed or unlinked resource.
+- [adopt.rs:adopt] Conflicting swatches in dst are unlinked (mapped to None) rather than renamed, while identical swatches are shared.
+- [adopt.rs:canon] Symbol and pattern equivalence ignores node IDs by re-IDing against a temporary document; copied symbol and pattern art is re-IDed via dst.reid before insertion.
+- [dcs.rs:MAX_PLATE_FILE] External plate file reads are bounded to 1 << 30 bytes (1 GiB), returning Err if exceeded.
+- [dcs.rs:head_is_dcs] DOS binary EPS headers (0xC5 0xD0 0xD3 0xC6) check u32 offset+length bounds against total size via checked_add; header_ended stops after %%EndComments, the first non-% line, or 10,000 lines while ignoring the potentially truncated last line.
+- [dcs.rs:read] Clipping-path inversion to pixel space is guarded by p.xf.determinant().abs() > 1e-12, and encoding failures return EngineError::Other rather than panicking.
+- [dcs.rs:plate_path] Plate filenames are stripped to the last component after '/', '\\', or ':' and resolved strictly inside main's parent directory, rejecting empty names or missing parents.
+- [dcs.rs:swatch_notes] Spot swatch equivalence requires sw.spot == true and per-channel CMYK difference < 0.005; add_spot_swatches never overwrites existing swatches with the same name.
+- [doc.rs:Fib::read] Rejects WordDocument streams missing the 0xA5EC FIB signature, nFib < 0x00C1 (Word 6.0/95), encrypted/password-protected flags (0x0100), fast-save flags (0x0004), or unexpected csw (0x000E), cslw (0x0016), and cbRgFcLcb (< FC_LCB_97) header fields.
+- [doc.rs:stream] Limits any read compound-file stream (WordDocument, 0Table, 1Table) to MAX_STREAM (64 MiB).
+- [doc.rs:pieces] Requires Clx piece ranges to start at cp 0, be strictly positive and contiguous (end > cp and prev.end == cp), and contain at most MAX_PIECES (100,000) pieces.
+- [doc.rs:main_text] Caps main text length at text::MAX_TEXT, requires pieces to cover 0..ccp within WordDocument stream bounds, and returns an error on unpaired UTF-16 surrogates.
+- [doc.rs:runs] Enforces at most MAX_PAGES (16,384) property bin-table pages and MAX_RUNS (100,000) property runs, requiring strictly ascending, non-overlapping file positions across pages and runs.
+- [doc.rs:page_runs] Bounds per-page FKP run counts to 1..=0x65 (Chpx) or 1..=0x1D (Papx) and requires end > start and offsets within the 512-byte page.
+- [doc.rs:spend] Enforces a shared MAX_PRL_BYTES (16 MiB) budget across character property runs, paragraph property runs, and style sheet properties.
+- [doc.rs:Sheet::read] Requires style count < MAX_STYLES (0x0FFE) and rejects cyclic istdBase inheritance chains detected by [doc.rs:resolve].
+- [doc.rs:fonts] Reads at most MAX_FONTS (0x7FF0) font table entries and truncates trimmed font names at a UTF-8 char boundary within MAX_NAME (256) bytes via [doc.rs:font_name].
+- [doc.rs:Reader::character] Skips fields nested deeper than MAX_FIELDS (64) along with their results, recording unread_fields warnings.
+- [doc.rs:Reader::finish] Errors if parsed content exceeds MAX_PARAGRAPHS (100,000), MAX_RUNS (100,000), or text::MAX_TEXT bytes, and strips trailing blank paragraphs while retaining at least one paragraph.
+- [doc.rs:Para::style] Clamps paragraph indents and before/after spacing to -1296.0..=1296.0 pt, and [doc.rs:Reader::style] clamps font size to 0.1..=1296.0 pt and baseline shift to -1296.0..=1296.0 pt.
+- [document.rs:MAX_FILE] Placed document inputs exceeding MAX_FILE (256 MiB) are rejected in [document.rs:opened_document_art] with Result::Err and in [document.rs:read_file_again] (reads MAX_FILE + 1 bytes) with None; read_file_again also returns None if p.link.hash differs from hash_bytes(&bytes).
+- [document.rs:MAX_NESTED_READS] Thread-local link resolution depth in [document.rs:Reading::enter] is capped at MAX_NESTED_READS (8) and rejects already-active document hashes to prevent cycles, popping on [document.rs:Reading::drop].
+- [document.rs:opened_document_art] Validates that name/bytes is native, PDF, or PostScript, that 1-based page maps to an existing artboard, and that the resulting frame has width() > 0.0 || height() > 0.0, returning Result::Err otherwise.
+- [document.rs:MEMO] Global cache [document.rs:MEMO] is guarded by a Mutex (recovering poisoned locks in [document.rs:lock_memo]), bounded FIFO to [document.rs:MEMO_SIZE] (32) entries, and bypassed for both lookup and insertion when crate::file_access::current().is_some() in [document.rs:read_source].
+- [document.rs:preview] Rasterized preview dimensions are clamped to [1.0, PREVIEW_MAX] pixels per side at up to PREVIEW_PX_PER_PT, encoded as JPEG (quality 80) when interior pixels have alpha >= 250 or PNG otherwise.
+- [document.rs:read_file_again] Calls fileio::document_path(&p.link.path, None) with no base document so remote/network folders are never accessed when re-reading placed files.
+- [document.rs:is_postscript_ai_key] PostScript .ai/.ait sources append AI_MARK ("-ai") to their hash before key_for in [document.rs:read_source]; detection relies on hex hashes never containing "-ai-".
+- [document.rs:expand] Returns Result::Err if the target node is missing, is not a PlacedDocument, lacks its blob or readable/unchanged full bytes, or has no valid art_xf.
+- [docx.rs:MAX_FILES] ZIP package reading in [docx.rs:is_docx], [docx.rs:import], and [docx.rs:part] is bounded to MAX_FILES (10,000) files and MAX_PART (16 MiB) unpacked bytes per part, decoding UTF-8 or BOM UTF-16LE/BE.
+- [docx.rs:parse] XML parsing uses Doctype::Reject in strict mode with Limits { max_depth: MAX_NESTING (256), max_nodes: MAX_NODES (2,000,000) }.
+- [docx.rs:MAX_DEPTH] Containers/tables/fields nested beyond MAX_DEPTH (64) are skipped or tracked via field_overflow; styles are capped at [docx.rs:MAX_STYLES] (4096), basedOn chains stop on cycles or [docx.rs:MAX_BASED_ON] (32), font entries cap at [docx.rs:MAX_FONTS] (4096), font names truncate on UTF-8 boundaries to [docx.rs:MAX_NAME] (256) bytes, and style IDs over [docx.rs:MAX_STYLE_ID] (256) bytes are ignored.
+- [docx.rs:Reader::finish] Paragraph count, run count, and UTF-8 byte length are bounded by [docx.rs:MAX_PARAGRAPHS] (100,000), [docx.rs:MAX_RUNS] (100,000), and text::MAX_TEXT via [docx.rs:Reader::flush] and [docx.rs:Reader::push], returning Result::Err if exceeded; trailing whitespace-only paragraphs are trimmed down to at least 1 paragraph.
+- [docx.rs:Reader::style] Font sizes clamp to 0.1..=1296.0 pt, baseline shifts and paragraph spacing/indents clamp to -1296.0..=1296.0 pt, and [docx.rs:measure] rejects non-finite values.
+- [rtf.rs:import] Rejects RTF inputs exceeding text::MAX_TEXT (4 MiB) or failing is_rtf (must begin with "{\\rtf" after optional ASCII whitespace) with Err(bad(cmd, ...)).
+- [rtf.rs:MAX_GROUPS] Group nesting beyond 512 does not push to Reader.stack; deeper groups share the deepest stacked formatting while tracking overflow depth in Reader::open and Reader::close.
+- [rtf.rs:MAX_TABLE] Font and color tables in Reader::commit_font and Reader::commit_color are bounded to 4096 entries; [rtf.rs:MAX_NAME] caps font names at 256 bytes in Reader::text.
+- [rtf.rs:MAX_PARAGRAPHS] Paragraphs and formatting runs are capped at 100,000 ([rtf.rs:MAX_RUNS]); exceeding either sets Reader.full and causes Reader::finish to return Err(bad(cmd, ...)).
+- [rtf.rs:control_word] Reads at most 32 ASCII letters for a control word name and at most 10 digits for its numeric argument, clamping the parsed i64 into i32::MIN..=i32::MAX.
+- [rtf.rs:Reader::style] Clamps font size to 0.1..=1296.0 pt and baseline shift to -1296.0..=1296.0 pt; [rtf.rs:Reader::finish] clamps twips-derived paragraph indents and spacing to -1296.0..=1296.0 pt and strips trailing blank paragraphs while retaining at least one paragraph; [rtf.rs:Reader::word] clamps color RGB components to 0..=255.
+- [text.rs:import] Rejects plain-text inputs larger than MAX_TEXT (4 MiB) with Err(bad(cmd, ...)).
+- [text.rs:TextOptions::parse] Requires p.text (when present) to be a JSON object, text.characterSet to match one of the 11 entries in [text.rs:CHARACTER_SETS], text.platform to be "windows" or "mac", and text.replaceSpaces (when non-null) to be an integer in 2..=100.
+- [text.rs:clean] Normalizes CRLF/CR line endings to LF, removes control characters other than '\n' and '\t', and trims trailing blank paragraphs.
+- [text.rs:area_text] Constructs the area frame at Point::ORIGIN with frame.size(), resolves superscript/subscript and small_caps sizes from DocSetup, sets system_layout from setup, and calls crate::cmd::typecmd::refresh_bounds.
+
+## Side Effects
+- [adopt.rs:adopt] Mutates placed nodes in-place (via each_mut and Arc::make_mut) and inserts copied images, symbols, patterns, swatches, and brushes (via vectorcraft_brush::store) into dst.
+- [dcs.rs:plate_file] Reads sibling plate file timestamps (fileio::file_stamp) and contents (fileio::read_file) from the filesystem when invoked by read or raster.
+- [dcs.rs:plate_files_changed] Queries filesystem timestamps (fileio::file_stamp) for each recorded PlateFile relative to main.
+- [dcs.rs:add_spot_swatches] Appends new spot Swatch entries to d.swatches.
+- [document.rs:READING] Mutates thread-local RefCell<Vec<String>> READING stack on [document.rs:Reading::enter] and [document.rs:Reading::drop].
+- [document.rs:read_file_again] Performs filesystem reads via fileio::document_path and fileio::read_file_head.
+- [document.rs:MEMO] Mutates static Mutex-protected cache [document.rs:MEMO] for non-confined callers and populates the document model cache via vectorcraft_doc::placed_document::prime in [document.rs:read_source].
+- [document.rs:preview] Instantiates vectorcraft_render::Renderer::new() and calls vectorcraft_render::placed_document::render_inside and craft_image_codecs::encode to render and encode JPEG/PNG previews.
+- [document.rs:opened_document_art] Resolves document links on loaded documents via super::super::links::resolve; [document.rs:store], [document.rs:node], [document.rs:full_documents], and [document.rs:expand] mutate Document blobs, nodes, IDs, or cloned document state.
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`

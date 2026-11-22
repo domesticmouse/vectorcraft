@@ -1,0 +1,188 @@
+# crates/eps/src
+
+## Overview
+`crates/eps/src` implements the `vectorcraft-eps` package: EPS export and import, PostScript print job emission, DOS-EPS/TIFF/thumbnail helpers, Desktop Color Separation (DCS 1.0/2.0) handling, legacy Illustrator v7 `.ai` export, and modern PDF-embedded `.ai` editing-data serialization.
+
+Key modules and child subsystems:
+- **Public API & EPS Packaging (`lib.rs`, `ps.rs`, `tiff.rs`)**: `lib.rs` defines the public export/extraction API (`export`, `EpsOptions`, `EpsOutput`, `Level`, `Preview`, `Overprint`, `Raster`, `bounding_box`, `preview_rect`, `sections`, `metafile_preview`, `native`, `has_native`, `thumbnail`) and re-exports `dcs`, `ai_editing`, `import`, `legacy_ai`, `print`, and `craft_eps` primitives. `ps.rs` supplies PostScript prolog, path/fill/clip helpers, ASCII85 encode/decode (`ascii85_decode`, `ascii85_decode_within`), and `craft_ps::write` / `packbits` re-exports. `tiff.rs` handles PackBits 1-bit/RGB/RGBA TIFF preview encoding (`encode`), PNG thumbnail encoding (`png`), and validated uncompressed 8-bit palette-TIFF decoding (`palette_rgba`).
+- **EPS Scene & Print Rendering (`scene.rs`, `print.rs`, `gradient_key.rs`)**: `Scene<'a>` walks document layers, groups, shapes, strokes, brush art, outlined/bitmap/COLR text, spot/DeviceN/stepped/freeform gradients, and deduplicated Level 2/Level 3 images into `Page` setup and body streams under body-size (`MAX_BODY`), nesting (`MAX_NEST`), pixel (`MAX_IMAGE_PIXELS`), and colorant (`MAX_DEVICE_N`) budgets with transactional rollbacks (`unplace`, `forget_codes`). `gradient_key.rs` provides normalized gradient hashing for deduplication. `print.rs` formats multi-sheet PostScript print jobs (`print`, `PrintJob`, `PrintPage`) with plate/color separation comments.
+- **DCS Separation Parsing (`dcs.rs`)**: Parses DCS 1.0/2.0 headers (`read`), slices main PostScript programs (`main_program`), and resolves inline (`PlateAt::Here`) or external (`PlateAt::File`) separation plates (`place`) into `Placed` separated image placements with clipped-path normalization.
+- **AI Editing Data & Legacy AI Export (`ai_editing.rs`, `ai_editing/`, `ai_graph.rs`, `ai_ops.rs`, `legacy_ai.rs`, `latin.rs`)**: `ai_editing.rs` coordinates PDF `PieceInfo` Illustrator-compatible `.ai` editing-data serialization (`export_ai_editing`) and Zstandard-compressed `private_data` streams, backed by the `ai_editing/` subsystem (`Writer<'a>` and feature serializers in `writer/` handling document traversal, object/symbol/nesting budgets, transactional rollbacks, palettes/swatches, and `%_` line hiding). `ai_graph.rs` and `ai_ops.rs` serialize Illustrator graph records and shared PostScript/AI path, layer-index, color, stroke, and image-window helpers. `legacy_ai.rs` exports Illustrator v7 `.ai` files (`export_legacy_ai`, `writes_image_mask`) using Windows-1252 glyph encoding/decoding from `latin.rs`.
+- **EPS/PS/AI Import (`import.rs`, `import/`)**: `import.rs` orchestrates EPS, PostScript, and `.ai` document importing (`import`, `import_with`, `import_trusting`, `import_names`, `import_ai`, `page`) and re-exports native layered AI facades (`layered_ai`, `AiLayers`, `ai_alone`, etc.) and `family_style`. It delegates to the `import/` subsystem comprising a budgeted PostScript interpreter (`Interp<'a>`), stream/filter/graphics handlers, ATE text and font/CMap decoders (`Texts`, `Story`), non-gradient shading meshes, fallback previews, and native AI editing-data readers (`eps_data`, `decode_private`, `read_in`).
+
+## Interface
+- [lib.rs:dcs] pub mod dcs
+- [lib.rs:Level] pub enum Level { Two, Three } with ALL, id, label, from_id (default Three)
+- [lib.rs:Preview] pub enum Preview { None, TiffBlackWhite, TiffColor } with ALL, id, label, from_id (default TiffColor)
+- [lib.rs:Overprint] pub enum Overprint { Preserve, Discard } with ALL, id, label, from_id (default Preserve)
+- [lib.rs:Raster] pub struct Raster { pub width: u32, pub height: u32, pub rgba: Vec<u8> }
+- [lib.rs:EpsOptions] pub struct EpsOptions (level, preview, transparent_preview, overprint, cmyk, compatible_gradients, region, origin, title, created, native)
+- [lib.rs:EpsOutput] pub struct EpsOutput { pub bytes: Vec<u8>, pub warnings: Vec<String>, pub setting_notes: Vec<String> }
+- [lib.rs:bounding_box] pub fn bounding_box(region: Rect, origin: Point) -> [i64; 4]
+- [lib.rs:preview_rect] pub fn preview_rect(region: Rect, origin: Point) -> Rect
+- [lib.rs:export] pub fn export(doc: &Document, opts: &EpsOptions, preview: Option<&Raster>, thumbnail: Option<&Raster>) -> Result<EpsOutput, String>
+- [lib.rs:comments] pub(crate) fn comments(s: &mut String, title: &str, created: Option<i64>, level: Level, custom: &[(String, [f32; 4])])
+- [lib.rs:sections] pub fn sections(bytes: &[u8]) -> Option<(&[u8], Option<&[u8]>)>
+- [lib.rs:metafile_preview] pub fn metafile_preview(bytes: &[u8]) -> Option<&[u8]>
+- [lib.rs:native] pub fn native(bytes: &[u8]) -> Option<Vec<u8>>
+- [lib.rs:has_native] pub fn has_native(bytes: &[u8]) -> bool
+- [lib.rs:thumbnail] pub fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>>
+- [lib.rs:re-exports] pub use from ai_editing (AiEditingOptions, AiEditingOutput, CREATOR_VERSION, export_ai_editing, private_data as ai_private_data), import (AiLayers, Imported, NameEncoding, POSTSCRIPT_ERRORS, ai_alone, ai_alone_on_page, ai_alone_with, ai_layers_alone, ai_opened_artboard, family_style, import, import_ai, import_names, import_trusting, import_with, is_loss, layered_ai, layered_ai_from, page), legacy_ai (HiddenObjects, LegacyAiOptions, LegacyAiOutput, export_legacy_ai, writes_image_mask), print (PrintJob, PrintPage, print), and craft_eps (DOS_HEADER, DOS_MAGIC, Sections, is_eps)
+- [ai_editing.rs:CREATOR_VERSION] pub const CREATOR_VERSION: &str = "30.7.0"
+- [ai_editing.rs:CREATOR_TEXT] pub(crate) const CREATOR_TEXT: &str = "VectorCraft, editing data for Illustrator"
+- [ai_editing.rs:AiEditingOptions] pub struct AiEditingOptions { pub title: String, pub created: Option<i64> }
+- [ai_editing.rs:AiEditingOutput] pub struct AiEditingOutput { pub program: Vec<u8>, pub header: Vec<u8>, pub warnings: Vec<String> }
+- [ai_editing.rs:export_ai_editing] pub fn export_ai_editing(doc: &Document, o: &AiEditingOptions) -> Result<AiEditingOutput, String>
+- [ai_editing.rs:private_data] pub fn private_data(doc: &Document, o: &AiEditingOptions) -> Result<(PrivateData, Vec<String>), String>
+- [ai_editing.rs:re-exports] pub(crate) use writer::{DYNAMIC_KEY, OVERRIDES_KEY, hex_decode}
+- [ai_graph.rs:Records] pub(crate) struct Records with fields pub(crate) head: String and pub(crate) tags: HashMap<NodeId, String>
+- [ai_graph.rs:END] pub(crate) const END: &str = "%_GS"
+- [ai_graph.rs:records] pub(crate) fn records(n: &Node, to_art: Affine) -> Option<Records>
+- [ai_graph.rs:band_outline] pub(crate) fn band_outline(stroke: &Option<(Paint, f64)>) -> bool
+- [ai_graph.rs:square] pub(crate) fn square(p: &Node) -> bool
+- [ai_ops.rs:subpath] pub(crate) fn subpath(s: &mut String, xf: Affine, sp: &SubPath)
+- [ai_ops.rs:guide] pub(crate) fn guide(s: &mut String, xf: Affine, path: &PathData, editing: bool)
+- [ai_ops.rs:ai_layer_index] pub(crate) fn ai_layer_index(preset: u8) -> u8
+- [ai_ops.rs:preset_of_ai_layer_index] pub(crate) fn preset_of_ai_layer_index(index: u8) -> u8
+- [ai_ops.rs:layer_color] pub(crate) fn layer_color(color: LayerColor) -> (i64, [u8; 3])
+- [ai_ops.rs:unit] pub(crate) fn unit(v: f32) -> f32
+- [ai_ops.rs:as_written] pub(crate) fn as_written(color: Color) -> Color
+- [ai_ops.rs:rgb_values] pub(crate) fn rgb_values(color: Color) -> [f32; 3]
+- [ai_ops.rs:average] pub(crate) fn average(g: &Gradient) -> Color
+- [ai_ops.rs:image_window] pub(crate) fn image_window(clips: &[kurbo::BezPath], to_doc: Affine, (w, h): (u32, u32)) -> Option<[u32; 4]>
+- [ai_ops.rs:window_samples] pub(crate) fn window_samples(samples: &[u8], w: u32, channels: usize, [x0, y0, x1, y1]: [u32; 4]) -> Vec<u8>
+- [ai_ops.rs:line_style] pub(crate) fn line_style(s: &mut String, st: &StrokeLayer)
+- [dcs.rs:PlateAt] pub enum PlateAt { Here { offset: usize, len: usize }, File(String) }
+- [dcs.rs:PlateRef] pub struct PlateRef { pub name: String, pub at: PlateAt }
+- [dcs.rs:Dcs] pub struct Dcs { pub version: u8, pub plates: Vec<PlateRef>, pub equivalents: Vec<(String, [f32; 4])> } with method pub fn plate_files(&self) -> impl Iterator<Item = &str>
+- [dcs.rs:read] pub fn read(bytes: &[u8]) -> Option<Dcs>
+- [dcs.rs:main_program] pub fn main_program<'a>(bytes: &'a [u8], dcs: &Dcs) -> Option<&'a [u8]>
+- [dcs.rs:Placed] pub struct Placed { pub separated: Separated, pub page: Rect, pub xf: Affine, pub clip: Option<Node>, pub ppi: Option<(f64, f64)>, pub warnings: Vec<String> }
+- [dcs.rs:place] pub fn place(bytes: &[u8], dcs: &Dcs, file: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> Result<Placed, String>
+- [gradient_key.rs:gradient_key] pub(crate) fn gradient_key(g: &Gradient) -> u64
+- [import.rs:Imported] pub struct Imported { pub document: Document, pub warnings: Vec<String>, pub preview: bool }
+- [import.rs:POSTSCRIPT_ERRORS] pub const POSTSCRIPT_ERRORS: &[(&str, &str)]
+- [import.rs:import] pub fn import(bytes: &[u8]) -> Result<Imported, String>
+- [import.rs:page] pub fn page(bytes: &[u8]) -> Result<Rect, String>
+- [import.rs:import_with] pub fn import_with(bytes: &[u8], editing_data: bool) -> Result<Imported, String>
+- [import.rs:import_trusting] pub fn import_trusting(bytes: &[u8], editing_data: bool, trust: bool) -> Result<Imported, String>
+- [import.rs:import_names] pub fn import_names(bytes: &[u8], editing_data: bool, trust: bool, names: NameEncoding) -> Result<Imported, String>
+- [import.rs:import_ai] pub fn import_ai(bytes: &[u8], editing_data: bool, trust: bool, names: NameEncoding) -> Result<Imported, String>
+- [import.rs:NameEncoding] pub use ai::NameEncoding
+- [import.rs:native] pub use native::{AiLayers, ai_alone, ai_alone_on_page, ai_alone_with, ai_layers_alone, ai_opened_artboard, is_loss, layered_ai, layered_ai_from}
+- [import.rs:family_style] pub use text::family_style
+- [import.rs:MISSING_FONTS_NOTE] pub(crate) const MISSING_FONTS_NOTE: &str (plus pub(crate) re-exports from ai, ate, native, text)
+- [latin.rs:high_name] pub(crate) fn high_name(code: u8) -> Option<&'static str>
+- [latin.rs:decode] pub(crate) fn decode(b: u8) -> char
+- [latin.rs:encode] pub(crate) fn encode(c: char) -> Option<u8>
+- [latin.rs:te] pub(crate) fn te() -> String
+- [latin.rs:glyph] pub(crate) fn glyph(code: u8, name: &str) -> Option<char>
+- [legacy_ai.rs:LegacyAiOptions] pub struct LegacyAiOptions { pub title: String, pub created: Option<i64>, pub hidden: HiddenObjects, pub outline_text: bool }
+- [legacy_ai.rs:HiddenObjects] pub enum HiddenObjects { Layer, Omit, Visible }
+- [legacy_ai.rs:LegacyAiOutput] pub struct LegacyAiOutput { pub bytes: Vec<u8>, pub warnings: Vec<String>, pub setting_notes: Vec<String> }
+- [legacy_ai.rs:writes_image_mask] pub fn writes_image_mask(doc: &Document, n: &Node) -> bool
+- [legacy_ai.rs:export_legacy_ai] pub fn export_legacy_ai(doc: &Document, o: &LegacyAiOptions) -> Result<LegacyAiOutput, String>
+- [legacy_ai.rs:SUBLAYERS] pub const warning constants SUBLAYERS, TYPE, ROTATED_TYPE, TYPE_ATTRIBUTES, DYNAMIC_TEXT, HIDDEN, HIDDEN_LAYER, HIDDEN_SHOWN, TRANSPARENCY, LAYER_NAME, TITLE_AND_COLOR_NAMES, NAMES: &str, and pub(crate) use prolog::PROCSET
+- [print.rs:PrintPage] pub struct PrintPage<'a>
+- [print.rs:PrintJob] pub struct PrintJob
+- [print.rs:print] pub fn print(pages: &[PrintPage], order: &[usize], job: &PrintJob) -> Result<EpsOutput, String>
+- [ps.rs:PROLOG] pub(crate) const PROLOG: &str
+- [ps.rs:MAX_ASCII85] pub(crate) const MAX_ASCII85: usize = 1 << 28
+- [ps.rs:push_path] pub(crate) fn push_path(s: &mut String, bp: &BezPath)
+- [ps.rs:fill_op] pub(crate) fn fill_op(rule: FillRule) -> &'static str
+- [ps.rs:clip_op] pub(crate) fn clip_op(rule: FillRule) -> &'static str
+- [ps.rs:ascii85_decode] pub(crate) fn ascii85_decode(text: &str) -> Option<Vec<u8>>
+- [ps.rs:ascii85_decode_within] pub(crate) fn ascii85_decode_within(text: &str, max: usize) -> Option<Vec<u8>>
+- [ps.rs:re-exports] pub(crate) re-exports of craft_ps::write::{LineCap, LineJoin, ShadingKind, bytes, deflate, inflate, matrix, num, push_image_array_ref, push_inline_image, push_line_style, push_num, push_num_places, push_nums, push_reusable_image_ref, push_reusable_image_resource, push_shading, string, written}, craft_eps::ascii85::encode as ascii85, and vectorcraft_render::encode::tiff::packbits
+- [scene.rs:Page] pub(crate) struct Page with pub fields setup: String, body: String, custom: Vec<(String, [f32; 4])>, warnings: Vec<String>
+- [scene.rs:Scene] pub(crate) struct Scene<'a>
+- [scene.rs:Scene::new] pub fn new(doc: &'a Document, o: &'a EpsOptions) -> Self — constructs an EPS Scene with symbol boxes, active CMS, color mode flag, and MAX_BODY budget
+- [scene.rs:Scene::on_plate] pub fn on_plate(mut self, plate: bool) -> Self — configures whether the scene is rendering a separation plate for overprinting gradients and fills
+- [scene.rs:Scene::run] pub fn run(mut self) -> Page — renders all layers of self.doc into a Page
+- [scene.rs:Scene::run_node] pub fn run_node(mut self, n: &Node) -> Page — renders a single Node outside the document (such as print job marks) into a Page
+- [scene.rs:Scene::with_max_body] #[cfg(test)] pub fn with_max_body(mut self, max: usize) -> Self — overrides self.max_body in tests
+- [scene.rs:Scene::run_with_codes] #[cfg(test)] pub fn run_with_codes(mut self) -> (Page, Vec<usize>, Vec<usize>) — renders all document layers and returns the Page, code use counts, and cached code indices
+- [scene.rs:Scene::run_counting_encodes] #[cfg(test)] pub fn run_counting_encodes(mut self) -> (Page, usize) — renders all document layers and returns the Page and image encode count
+- [tiff.rs:encode] pub(crate) fn encode(img: &Raster, bw: bool, alpha: bool) -> Result<Vec<u8>, String> — encodes a Raster as a little-endian PackBits TIFF (1-bit WhiteIsZero when bw, else 8-bit RGB on white or RGBA when alpha)
+- [tiff.rs:png] pub(crate) fn png(img: &Raster) -> Result<Vec<u8>, String> — encodes an RGBA U8 Raster as PNG bytes via craft_image_codecs
+- [tiff.rs:palette_rgba] pub(crate) fn palette_rgba(bytes: &[u8]) -> Option<image::RgbaImage> — decodes an uncompressed, chunky, 8-bit palette TIFF (with optional ExtraSamples alpha) into an RGBA image
+
+### Subdirectories
+- [ai_editing](./ai_editing/README.md) — `.ai` editing-data serialization component (`Writer<'a>`) covering document traversal, budget-enforced object/symbol/nesting serialization, transactional rollbacks, palettes/swatches, `%_` line hiding, and specialized feature serializers in `writer/`.
+- [import](./import/README.md) — `crates/eps/src/import` implements the EPS and Adobe Illustrator import subsystem for `vectorcraft-eps`, combining a budgeted PostScript interpreter, stream/filter and graphics subsystems, ATE text and embedded font/CMap decoders, non-gradient shading meshes, EPS fallback previews, and native AI editing-data facades.
+- [legacy_ai](./legacy_ai/README.md) — Legacy Adobe Illustrator PostScript (`.ai`) exporter in `crates/eps/src/legacy_ai` providing PostScript DSC prologs, Windows-1252 encoding and geometry/text helpers, and stateful `Document` serialization with resource deduplication and safety bounds.
+
+## Invariants
+- [lib.rs:export] Rejects non-finite opts.region coordinates or opts.origin with Err("the export region is not finite"); converts thumbnail PNG encoding failures or a missing preview raster (when preview != Preview::None) into EpsOutput::setting_notes rather than errors; bakes live geometry effects with WrittenLayers { hidden: false, non_printing: true, hidden_objects: false }.
+- [lib.rs:bounding_box] Encloses region.abs() in integer points converted to y-up relative to origin ([x0.floor(), y0.floor(), x1.ceil(), y1.ceil()]) matching [lib.rs:hires_box].
+- [lib.rs:native] Caps decompressed native document size at MAX_NATIVE (1 << 30 bytes) via ps::inflate.
+- [lib.rs:read_data] Requires matching %VectorCraft_BeginData: <name> and %VectorCraft_EndData lines and valid ASCII85 payload, returning None otherwise.
+- [ai_editing.rs:export_held] Requires doc.artboards.first() to have finite positive width and height (else Err("the document has no artboard")); bounds output by max_objects (MAX_EDITING_OBJECTS in [ai_editing.rs:export_within]); retries once with keep_wraps = false if Writer::wrapped_type_cut() is true so wrapped area type falls back to outlines.
+- [ai_editing.rs:canvas_scale] Selects LARGE_CANVAS_SCALE (10.0) when the union of finite artboards exceeds CANVAS_SIZE - 2.0 (16381.0) in width or height, scaling art, strokes/effects, and artboards by 1/scale and disabling live symbols, brushes, meshes, blends, and art styles (scale == 1.0) while keeping symbols defined at unreduced symbol_doc scale.
+- [ai_editing.rs:baked_masks] Limits opacity-mask baking to at most writer::MAX_NEST rounds and tracks baked NodeIds in done so each mask art is baked at most once.
+- [ai_editing.rs:crlf] Normalizes line endings to CR LF (\r\n) for both AiEditingOutput::program and AiEditingOutput::header; [ai_editing.rs:splice] replaces writer::PAYLOAD (\u{1}<index>\u{1}) markers with corresponding raw binary payload slices.
+- [ai_editing.rs:private_data] Prepends ZSTD_MARKER (b"%AI24_ZStandard_Data") before Fastest-level ruzstd compression and sets PrivateData versions to CONTAINER_VERSION (12), CREATOR (30), ROUNDTRIP_VERSION (24), and ROUNDTRIP_STREAM_TYPE (2).
+- [ai_editing.rs:artboards] Clamps non-finite or non-positive video_ruler_pixel_aspect_ratio to 1.0 and defaults CropAreaActive to index 0 when opened_artboard is missing or unmatched.
+- [ai_graph.rs:records] Requires a visible, unmasked, non-clipping Group with all children visible, supported GraphKind (Column, StackedColumn, Line, or Area via [ai_graph.rs:kind_code]), kept settings ([ai_graph.rs:settings_kept]), valid left/right axes ([ai_graph.rs:axis]), drawn axes ([ai_graph.rs:draws_axes]), matching series groups ([ai_graph.rs:series_groups]), finite non-empty table within MAX_GRAPH_CATEGORIES x MAX_GRAPH_SERIES and <= MAX_CELLS (2_600_000), labels <= MAX_CELL_TEXT (255 bytes) and affixes <= MAX_AFFIX (9 chars) without control characters, and finite positive-area plot rect within EDGE (0.01) of geometric bounds.
+- [ai_graph.rs:settings_kept] Requires legend enabled, uniform series_kinds, ValueAxisSide::Left, !separate_scales, empty right_series, connect_points || !filled_lines, line_width in MIN_FILLED_LINE_WIDTH..=MAX_LINE_WIDTH (100.0), no band_outline strokes on filled-line series, no markers/columns/custom label styles/pie options, column_width and cluster_width in 1.0..=1000.0, and tick marks <= MAX_TICK_MARKS (20).
+- [ai_graph.rs:axis] Accepts only (0, None, None) or 1..=MAX_DIVISIONS (100) with finite hi > lo and step exactness within 1e-6 relative tolerance.
+- [ai_graph.rs:Table::start] Caps Gc records at CELLS_PER_RECORD (15) values and at most one string per record.
+- [ai_graph.rs:series_groups] Requires each series index 0..series to appear once as an as_drawn non-clipping group with default appearance and non-empty as_drawn paths having plain_paint (single non-empty subpath, solid opaque Normal-blend fill/plain stroke, no effects) with consistent fill and stroke across the series.
+- [ai_ops.rs:ai_layer_index] and [ai_ops.rs:preset_of_ai_layer_index] Bijectively swap layer color presets 4, 5, 6 with 6, 4, 5.
+- [ai_ops.rs:unit] and [ai_ops.rs:as_written] Clamp finite unit values to 0.0..=1.0 (mapping non-finite to 0.0) and Lab channels to l: 0..100, a/b: -128..127 rounded via ps::written.
+- [ai_ops.rs:image_window] Returns None when clips is empty, image dimensions are 0, to_doc is non-finite or singular (determinant().abs() < 1e-12), transformed clip bounds are non-finite, or the WINDOW_MARGIN (2.0)-padded window covers >= 50% of image pixels; returns a clamped 1x1 pixel window if clipped intervals do not overlap.
+- [dcs.rs:read] Requires PostScript bytes starting with %!, inspects at most MAX_HEADER_LINES (10_000) lines until %%EndComments or a non-% line, deduplicates plates by name, selects DCS version 2 over 1 when %%PlateFile comments are present, and prefers %%CMYKCustomColor over %%RGBCustomColor equivalents.
+- [dcs.rs:canonical] and [dcs.rs:custom_colors] Reject empty or > MAX_NAME names, normalize PROCESS_PLATES casing, cap parsed custom colors per comment at MAX_PLATES, and require numeric color components in 0.0..=1.0.
+- [dcs.rs:main_program] Slices the PostScript section before the earliest PlateAt::Here offset located past the section start.
+- [dcs.rs:place] Rejects > MAX_PLATES plates, validates PlateAt::Here offset + len with checked_add, enforces cumulative plate pixel count <= MAX_SAMPLES before reading remaining plates, and checks Separated::fits(w, h, images.len()).
+- [dcs.rs:plate_image] Rejects preview-only EPS imports, plates drawing > 1 image or visible painted art alongside an image, clipped images ([dcs.rs:clips_an_image]), or unreadable coverage().
+- [dcs.rs:first_clip] Intersects nested clipping paths with BoolOp::Intersect and normalizes FillRule::EvenOdd paths to FillRule::NonZero.
+- [gradient_key.rs:gradient_key] Normalizes -0.0 to 0 before hashing gradient metadata and stop fields so identical gradients yield identical u64 keys.
+- [import.rs:program] Requires crate::sections(bytes) to succeed and the PostScript section to start with b"%!".
+- [import.rs:box_of] Accepts bounding boxes only when all 4 numbers are finite, within MAX_SIDE (1e5), and satisfy x1 > x0 && y1 > y0.
+- [import.rs:Dsc::read] Bounds header/trailer parsing to craft_eps::MAX_EXTENDED_HEADER and craft_eps::MAX_TRAILER, stops header parsing at %%EndComments or a non-'%' line, and prefers %%HiResBoundingBox over %%BoundingBox (defaulting to LETTER [0.0, 0.0, 612.0, 792.0] in page/read_names).
+- [import.rs:missing_fonts] Deduplicates missing font families, skips empty family names, and caps the reported list at MAX_MISSING_FONTS (64).
+- [import.rs:read_names] Always invokes it.release() after it.run(); prefers native::program_alone when editing_data && dsc.own_legacy, falls back on PostScript failure/empty drawing to native::program_alone (when editing_data), then preview::preview, then partial out.drawn if non-empty, else returns Err on interpreter failure.
+- [import.rs:finish_with] Switches document color_mode to ColorMode::Cmyk when out.cmyk > out.rgb, deduplicates spot/pattern swatch names against existing swatches and REGISTRATION, and enforces nesting depth via doc.limit_depth_noting.
+- [latin.rs:high_name] Maps only byte codes 128..=255 and excludes ".notdef".
+- [latin.rs:encode] Encodes only '\t', '\n', '\r', ' '..='~', '\u{A0}'..='\u{FF}', and non-control C1 entries in 0x80..=0x9F.
+- [legacy_ai.rs:writes_image_mask] Returns true only for NodeKind::Image with a solid colorize paint, no enabled opacity mask, takes_colorize(), positive dimensions with w * h <= MAX_IMAGE_PIXELS (1 << 26), and binary (0 or 255) pixel coverage.
+- [legacy_ai.rs:export_legacy_ai] Requires a first artboard with finite positive width and height, returning Err("the document has no artboard") otherwise.
+- [print.rs:sheet] Rejects non-finite or < 1.0 page sizes, non-finite area rectangles, and non-finite view/place transforms; replaces '\r' and '\n' with spaces in %%PlateColor comments; emits art.setup only for copy index 0.
+- [print.rs:print] Returns Err("nothing to print") if order is empty and Err("a page out of range") if any index in order exceeds pages.len(); deduplicates custom spot colors by name and warnings across pages.
+- [ps.rs:ascii85_decode] Caps decoded ASCII85 payloads at MAX_ASCII85 (1 << 28) bytes, or caller-specified max in [ps.rs:ascii85_decode_within].
+- [scene.rs:Scene::new], [scene.rs:MAX_BODY], [scene.rs:Scene::node]: Initializes max_body to MAX_BODY (256 << 20); Scene::node skips invisible non-forced nodes, template layers (NodeKind::Layer { template: true, .. }), guide paths, ruler guides, and off-region nodes whose bounds plus vectorcraft_brush::reach_within(n) do not overlap self.o.region; caps symbol recursion at self.nest < MAX_NEST (8); aborts with TOO_LARGE when self.size() >= self.max_body, and truncates self.body while rolling back placements via [scene.rs:Scene::unplace] and pruning unused codes via [scene.rs:Scene::forget_codes] if self.size() > self.max_body after writing a node.
+- [scene.rs:Scene::unplace] and [scene.rs:Scene::forget_codes] Keep pending byte accounting and image/colorized-image/field caches consistent during rollback by decrementing code.uses and retaining codes up through the last code with uses > 0.
+- [scene.rs:MAX_NEST] and [scene.rs:Scene::brush_art] Caps nesting across SymbolInstance expansion and brush stroke art at MAX_NEST (8); deeper symbols are omitted and deeper brush strokes refuse expansion and fall back to plain stroke output.
+- [scene.rs:IMAGE_CHUNK], [scene.rs:ImageCode::resource], and [scene.rs:Scene::page] Emits images with uses > 1 once in self.setup as VCim<i> (ReusableStreamDecode at Level::Three or ASCII85 array chunks of at most IMAGE_CHUNK = 48 << 10 bytes at Level::Two) and references them per placement, while inlining single-use images; filters vectorcraft_color::swatch::REGISTRATION out of Page::custom spot colorants.
+- [scene.rs:MAX_DEVICE_N], [scene.rs:Scene::ink_stops], [scene.rs:Scene::device_n_space], and [scene.rs:Scene::colorant_name] Caps DeviceN color spaces at MAX_DEVICE_N (32) colorants; requires classic gradient mixing, non-RGB process stops, and Level::Three for multi-ink/process DeviceN spaces (falling back to process stops with warnings otherwise); rejects DeviceN definitions if a spot colorant name matches Cyan, Magenta, Yellow, Black, All, None, or duplicates another spot colorant; [scene.rs:Scene::colorant_name] renames "All"/"None" spot swatches to "All Spot"/"None Spot" (with numeric suffixes " 2", " 3", ... to avoid collisions in self.doc).
+- [scene.rs:MAX_FIELD_PX], [scene.rs:MAX_STEPS], [scene.rs:MIN_BAND], [scene.rs:CONIC_WEDGE_COUNT] Clamps freeform gradient image dimensions to 1.0..=MAX_FIELD_PX (512.0), caps stepped gradient bands per segment at MAX_STEPS (1024) / segments.max(1) with minimum width MIN_BAND (0.25) and at most 255 color steps in [scene.rs:Scene::bands], and bases conic wedge count on CONIC_WEDGE_COUNT (360).
+- [scene.rs:invertible] and [scene.rs:unit] unit clamps finite values to 0.0..=1.0 (non-finite -> 0.0); invertible requires finite determinant with abs() > 1e-12 before emitting text, images, or image placements.
+- [scene.rs:Scene::clip_group] Omits the entire clipping group if vectorcraft_effects::clip_outline(clip) returns None; renders clip fill inside q..Q and clip stroke outside Q.
+- [scene.rs:Scene::shape] and [scene.rs:Scene::text_items] Ignore empty BezPaths, invisible appearance items, Paint::None, and strokes with non-finite or <= 0.0 width.
+- [scene.rs:Scene::line_style] Clamps finite stroke miter_limit to >= 1.0 and substitutes 10.0 when non-finite.
+- [scene.rs:Scene::text] Skips text objects whose transform t.xf fails invertible(t.xf).
+- [scene.rs:Scene::gradient_stops] Enforces monotonically non-decreasing stop offsets clamped to [last, 1.0] (defaulting non-finite offsets to last) and ensures endpoints at 0.0 and 1.0.
+- [scene.rs:Scene::gradient] Floors degenerate linear gradient endpoints (distance < 1e-9) to length 1.0 and radial radius to >= 1e-6; handles zero-span stops as a solid fill (skipped if keep_below && space.paper(c)).
+- [scene.rs:Scene::field_image] Rejects degenerate areas (long <= 1e-9 or non-finite) and non-invertible placement transforms, clamps raster dimensions to 1..=MAX_FIELD_PX per side, skips all-white fields when keep_below is true, and checks self.max_body before encoding or emitting Level 2 clip paths.
+- [scene.rs:Scene::image] and [scene.rs:Scene::place_field] Skip non-invertible image placements, refuse to cache/place images whose inline_len + 64 exceeds remaining self.max_body (recording key in self.too_large_images in Scene::image so re-encoding only runs when budget permits), and emit TOO_LARGE.
+- [scene.rs:Scene::add_code] Clears code.data when self.o.level == Level::Three and records code.ref_len for the target PostScript level before pushing to self.codes.
+- [scene.rs:Scene::colorized_image] Requires invertible(place); enforces self.size().saturating_add(len).saturating_add(64) <= self.max_body (emitting TOO_LARGE and caching rejected inline lengths in self.too_large_colorized until budget allows).
+- [scene.rs:Scene::place_image] Requires invertible(place) and checks self.size().saturating_add(cost).saturating_add(64) <= self.max_body (charging inline_len on first use and ref_len thereafter), emitting TOO_LARGE without placing on overflow.
+- [scene.rs:MAX_IMAGE_PIXELS], [scene.rs:Scene::decode_image], [scene.rs:Scene::encode_colorized], [scene.rs:Scene::encode_samples] Rejects zero-dimension or > MAX_IMAGE_PIXELS (1 << 26) images via header_size or decoded dimensions (LARGE_IMAGE), decodes via vectorcraft_doc::decode::decode_within bounded to MAX_IMAGE_PIXELS.saturating_mul(8), and emits UNDECODED on failure; encode_colorized rejects non-Solid paints or missing coverage and writes binary (0/255) coverage as 1-bit imagemask or continuous coverage as 8-bit image; encode_samples and continuous encode_colorized use /ImageType 4 /MaskColor chroma-keying with /FlateDecode at Level 3 (nudging colliding opaque pixel channel v[1] = 1 or sample = 1) or composite clear pixels to white/paper with /RunLengthDecode PackBits + EOD 128 at Level 2 (emitting IMAGE_PARTLY and IMAGE_ALPHA_L2).
+- [tiff.rs:encode] Requires non-zero width/height and img.rgba.len() == width * height * 4, returning Err otherwise.
+- [tiff.rs:Tiff::values] Bounds TIFF directory entry counts to <= MAX_VALUES (1 << 20), restricts field types to byte/short/long (1, 3, 4), and uses checked_add arithmetic and bounds-checked slice indexing.
+- [tiff.rs:palette_rgba] Validates little/big-endian TIFF magic (II*\0 / MM\0*), non-zero dimensions with w * h <= MAX_PIXELS (1 << 26), uncompressed chunky 8-bit palette layout (tag 259=1, 262=3, 284=1, 258 all 8, samples 1 or 2 with ExtraSamples in 0..=2), 3 * 256-entry colormap (tag 320), valid strip offsets/counts covering all rows, and row * h <= bytes.len().
+
+## Side Effects
+- [lib.rs:export] Temporarily lends doc.composite_fonts to the process-global font database via vectorcraft_text::FontDb::global().lend_composite_fonts(&doc.composite_fonts) for the duration of the export call.
+- [ai_ops.rs:rgb_values] and [ai_ops.rs:average] Read global active CMS state via vectorcraft_color::cms::active().
+- [dcs.rs:place] Invokes caller-supplied I/O callback file(&str) -> Result<Vec<u8>, String> for external PlateAt::File plate references.
+- [import.rs:missing_fonts] Queries the process-global font database via vectorcraft_text::FontDb::global().
+- [legacy_ai.rs:export_legacy_ai] Temporarily lends doc.composite_fonts into the process-global font database via vectorcraft_text::FontDb::global().lend_composite_fonts(&doc.composite_fonts) for the duration of the export call.
+- [scene.rs:Scene::new] Reads the process-wide color management state via vectorcraft_color::cms::active().
+- [scene.rs:Scene::text] Accesses the process-global font database via vectorcraft_text::FontDb::global().
+- [scene.rs:Scene::image] Under #[cfg(test)], increments self.encodes on each uncached image encode attempt.
+
+## Verification
+- Run: `cargo test -p vectorcraft-eps`

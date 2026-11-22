@@ -57,7 +57,7 @@ vectorcraft-cli run \
 - **`--params` placement:** Must immediately follow a `--cmd` and be a JSON object.
 - **File or stdin batches (`--commands FILE` or `--commands -`):** Reads a UTF-8 JSON array or JSON Lines of `{"command": ID, "params": {...}}` (or `"id"` in place of `"command"`, max 64 MiB and 100,000 steps; `-` may be passed once). Prefer `--commands` over `--params` for large payloads (e.g., `dataBase64` or long ID lists). `--commands` executes in place wherever it appears among `--cmd` and `--export`.
 - **Step references:** Any parameter string equal to `"$N"`, `"$N.key"`, `"$N.arr.0"`, `"$N.arr[0]"`, or `"$last..."` substitutes the corresponding value from an earlier step's result (0-based across all `--cmd`, `--commands`, and `--export` steps). Escape a literal leading dollar sign as `"$$..."` (e.g., `"$$1.99"`).
-- **Headless JavaScript:** Run inline scripts via `--cmd script.run --params '{"source": "...", "name": "...", "args": {...}}'`.
+- **Headless JavaScript:** Run inline scripts via `--cmd script.run --params '{"source": "...", "name": "...", "args": {...}}'` (passed to the script as `vc.args`).
 - **Raster resolution:** `--ppi` overrides `--scale` (pixels per point); without either, raster exports use the document's raster effects resolution. Both flags are ignored for non-raster formats (SVG, PDF, DXF, etc.).
 - **Templates:** Exporting to `.ait` calls `file.saveAsTemplate`.
 

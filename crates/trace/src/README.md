@@ -1,0 +1,217 @@
+# crates/trace/src
+
+## Overview
+`crates/trace/src` implements the `vectorcraft-trace` crate, an in-memory raster-to-vector tracing library built with `#![forbid(unsafe_code)]` and no external I/O.
+
+- **Public entry points & configuration (`lib.rs`, `params.rs`, `pipeline.rs`)**: `lib.rs` re-exports the crate's public surface (`trace`, `trace_within`, `trace_watched`, `TraceResult`, `TracedPath`, `TraceParams`, `Mode`, `Method`, `Palette`, `preset`, `presets`, `enhanced_preset`, `PRESET_NAMES`, `Raster`, `TraceError`, `Quantized`, `denoise`, `quantize`, `TracedShape`, `TracedGradient`, `SeamFills`, `seam_fills`, `decode_alpha`, `opaque_outline`, `mosaic`, and `contour::{Component, Loop, trace_mask}`). `pipeline.rs` coordinates multi-stage tracing (optional background clearing, layer ordering, anchor-budgeted tracing, and optional `group::parents` containment grouping).
+- **Image decoding, preprocessing & quantization (`raster.rs`, `deblock.rs`, `smooth.rs`, `gradient.rs`, `quantize.rs`, `quantize/`)**: `raster.rs` validates headers (`trace_header`, `gif_first_frame_pixels`), decodes PNG/JPEG/WebP/GIF images (`MAX_PIXELS = 64 << 20`, `MAX_SOURCE_PIXELS = 192 << 20`), and performs alpha-weighted box downscaling (`box_reduced`). `deblock.rs` detects and smooths 8x8 JPEG block grids; `smooth.rs` applies 3 rounds of separable 3-tap bilateral filtering; `gradient.rs` detects and fits linear gradients (`TracedGradient`) and settles adjacent boundary pixels; `quantize.rs` and `quantize/` handle palette construction (Otsu median-cut, 1D/Oklab Lloyd/k-means, flat-color detection, document library matching), rare-color/edge-blend preservation, cut-edge settling with continuous-tone detection, and 4-connected region denoising.
+- **Boundary, subpixel, centerline & logo extraction (`contour.rs`, `subpixel.rs`, `centerline.rs`, `centerline/`, `logo.rs`, `logo/`)**: `contour.rs` traces 4-connected pixel-crack outer/hole `Loop`s and `Component`s. `subpixel.rs` splits loops at junctions and computes antisymmetric subpixel-shifted `Piece` outlines (`outline`, `low_contrast`). `centerline.rs` and `centerline/` extract centerline strokes (`Line`, `lines`) via exact squared Euclidean distance transforms, Guo–Hall A1 skeleton thinning with staircase removal, and skeleton graph construction/simplification. `logo.rs` re-exports the `logo/` subsystem for flat-color logo vectorization (palette detection/flatness checks, regularized least-squares pixel unmixing, scalar-field blurring/upsampling, marching-squares contours, corner restoration, primitive/Bézier fitting, and painter's-order output).
+- **Curve/shape fitting, stacked layers & utilities (`fit.rs`, `shapes.rs`, `layers.rs`, `group.rs`, `seam.rs`, `opaque.rs`, `mosaic.rs`)**: `fit.rs` produces canonicalized cubic Bézier segments and `SubPath`s (`fit_closed`, `fit_piece`, `fit_loop`, `subpath`), while `shapes.rs` recognizes `Rectangle`, `Ellipse`/circle, and regular `Polygon` primitives (`recognise`). `layers.rs` handles single-layer (`Layers::layer`) and hierarchical multi-round overlapping (`Layers::stacked`) tracing under memory, work, and atomic anchor budgets using deterministic bounded-concurrency scoped parallelism (`parallel_map`, `parallel_map_at_most`, sequential on `wasm32`). `group.rs` computes enclosing parent paths, `seam.rs` generates 1.5 px under-strokes for abutting fills, `opaque.rs` extracts alpha silhouettes (`decode_alpha`, `opaque_outline`), and `mosaic.rs` computes alpha-weighted raster tile averages.
+
+## Interface
+- [lib.rs:contour::{Component, Loop, trace_mask}] public re-exports for binary mask contour tracing
+- [lib.rs:gradient::TracedGradient] public re-export for detected gradient fills
+- [lib.rs:mosaic::mosaic] public re-export for raster mosaic downsampling
+- [lib.rs:opaque::{ALPHA_MAX_DECODE_BYTES, OUTLINE_MAX_ANCHORS, OUTLINE_MAX_PIXELS, decode_alpha, opaque_outline}] public re-exports for alpha decoding and opaque silhouette outlining
+- [lib.rs:quantize::{FULL_TONE_MAX, Quantized, TRANSPARENT, denoise, quantize}] public re-exports for palette quantization and denoising
+- [lib.rs:seam::{SeamFills, seam_fills}] public re-exports for abutting seam fills
+- [lib.rs:shapes::TracedShape] public re-export for geometric primitive recognition
+- [lib.rs:params::{Method, Mode, PRESET_NAMES, Palette, TraceParams, enhanced_preset, preset, presets}] public re-exports for tracing configuration and presets
+- [lib.rs:pipeline::{TraceResult, TracedPath, trace, trace_watched, trace_within}] public re-exports for image tracing entry points and outputs
+- [lib.rs:raster::{MAX_PIXELS, MAX_SOURCE_PIXELS, Raster, TraceError}] public re-exports for raster limits, input buffer, and error types
+- [lib.rs:shift_probe] #[cfg(test)] pub(crate) re-export of layers::shift_probe
+- [centerline.rs:Line] pub(crate) struct Line { pub path: PathData, pub width: f64, pub pixels: usize, pub square: bool }
+- [centerline.rs:lines] pub(crate) fn lines(labels: &[u16], label: u16, w: usize, h: usize, max_width: f64, img: &Raster, ink: [f64; 3], style: &Style) -> (Vec<bool>, Vec<Line>)
+- [contour.rs:Loop] pub struct Loop { pub pts: Vec<(i32, i32)>, pub area2: i64 }
+- [contour.rs:Component] pub struct Component { pub outer: Loop, pub holes: Vec<Loop>, pub pixels: usize }
+- [contour.rs:label] pub(crate) fn label(mask: &[bool], w: usize, h: usize) -> (Vec<u32>, Vec<usize>)
+- [contour.rs:trace_mask] pub fn trace_mask(mask: &[bool], w: usize, h: usize) -> Vec<Component>
+- [deblock.rs:Strength] pub(crate) struct Strength
+- [deblock.rs:BLACK_AND_WHITE] pub(crate) const BLACK_AND_WHITE: Strength
+- [deblock.rs:FEW_COLORS] pub(crate) const FEW_COLORS: Strength
+- [deblock.rs:MANY_COLORS] pub(crate) const MANY_COLORS: Strength
+- [deblock.rs:deblocked] pub(crate) fn deblocked(img: &Raster, strength: Strength) -> Option<Raster>
+- [fit.rs:fit_closed] pub(crate) fn fit_closed(pts: &[Point], style: &Style) -> Option<Vec<Cubic>> — fits a closed point loop into clockwise-canonicalized cubic Bézier segments with area and collapse safeguards.
+- [fit.rs:fit_piece] pub(crate) fn fit_piece(pts: &[Point], style: &Style, fixed_ends: bool) -> Vec<Cubic> — fits an open point chain between junctions (or centerline) into endpoint-canonicalized cubic Bézier segments.
+- [fit.rs:fit_loop] pub(crate) fn fit_loop(l: &Loop, w: usize, h: usize, across: &dyn Fn(Crack) -> (f64, u32, [f64; 5]), junction_at: &dyn Fn(i32, i32) -> Option<Point>, style: &Style) -> Option<(SubPath, bool)> — subpixel-positions and fits a Loop into a closed SubPath plus a flag indicating whether any piece was hard-edged.
+- [fit.rs:subpath] pub(crate) fn subpath(segs: &[Cubic], closed: bool) -> Option<SubPath> — converts a chain of Cubic segments into a closed or open SubPath with Smooth/Corner anchor classification.
+- [gradient.rs:TracedGradient] pub struct TracedGradient { pub start: Point, pub end: Point, pub stops: Vec<(f64, [u8; 3])> } — linear gradient in pixel coordinates with normalized stops.
+- [gradient.rs:TracedGradient::color_at] pub fn color_at(&self, p: Point) -> [f64; 3] — evaluates interpolated RGB color at pixel-space point p clamped to [0.0, 1.0].
+- [gradient.rs:detect] pub(crate) fn detect(img: &Raster) -> (Vec<u32>, Vec<TracedGradient>) — detects smooth linear-gradient regions in img, returning per-pixel gradient indices (u32::MAX when unassigned) and fitted gradients.
+- [gradient.rs:settle_edges] pub(crate) fn settle_edges(img: &Raster, of: &mut [u32], gradients: &[TracedGradient], labels: &mut [u16]) — assigns boundary pixels adjacent to gradients to either a gradient (of) or an adjacent non-transparent palette label.
+- [group.rs:parents] pub(crate) fn parents(paths: &[TracedPath], w: usize, h: usize, stacked: bool) -> Vec<Option<usize>> — computes the smallest enclosing filled parent path index for each path, respecting image-paper exclusion and optional stacking order.
+- [layers.rs:Layers] pub(crate) struct Layers<'a> { pub(crate) q, traced, rank, params, img, left_out, boxes, gradients, bw_tones, style, w, h, anchors, max_anchors } — shared layer-tracing context and anchor budget counter.
+- [layers.rs:Layers::layer] pub(crate) fn layer(&self, r: usize, ci: usize) -> Option<Vec<TracedPath>> — extracts contours (and centerlines when `params.strokes` is enabled) and fits paths for a single palette layer.
+- [layers.rs:Layers::stacked] pub(crate) fn stacked(&self, layers: &[(usize, usize)], largest: usize, steps: &(dyn Fn(u64, u64) -> bool + Sync)) -> Result<Vec<TracedPath>, TraceError> — traces overlapping filled layers in hierarchical multi-round passes where filled holes are traced as nested areas.
+- [layers.rs:parallel_map] pub(crate) fn parallel_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> — maps `f` over `items` in order across available cores.
+- [layers.rs:parallel_map_at_most] pub(crate) fn parallel_map_at_most<T: Sync, R: Send>(at_a_time: usize, items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> — bounded-concurrency parallel map (sequential on `wasm32`).
+- [layers.rs:shift_probe] #[cfg(test)] pub(crate) fn shift_probe(img: &Raster, params: &TraceParams) -> Vec<[f64; 4]> — test-only probe returning two-sided and one-sided crack shifts across label boundaries.
+- [layers.rs:Probe] #[cfg(test)] pub(crate) struct Probe — test-only switches and counters for `Layers::stacked`.
+- [layers.rs:PROBE] #[cfg(test)] pub(crate) static PROBE: std::cell::RefCell<Probe> — thread-local test probe state.
+- [logo.rs:fit_cubics] pub(crate) re-export from logo::bezier
+- [logo.rs:tangent] pub(crate) re-export from logo::bezier
+- [logo.rs:Cubic] pub(crate) re-export from logo::geom
+- [logo.rs:all_within] pub(crate) re-export from logo::geom
+- [logo.rs:resample_closed] pub(crate) re-export from logo::geom
+- [logo.rs:resample_open] pub(crate) re-export from logo::geom
+- [logo.rs:sample_cubics] pub(crate) re-export from logo::geom
+- [logo.rs:smooth_closed] pub(crate) re-export from logo::geom
+- [logo.rs:smooth_pinned] pub(crate) re-export from logo::geom
+- [logo.rs:Stats] pub(crate) re-export from logo::outline
+- [logo.rs:Style] pub(crate) re-export from logo::outline
+- [logo.rs:fit_open] pub(crate) re-export from logo::outline
+- [logo.rs:fit_outline] pub(crate) re-export from logo::outline
+- [logo.rs:parse_hex] pub(crate) re-export from logo::palette
+- [logo.rs:trace_logo] pub(crate) re-export from logo::pipeline
+- [logo.rs:RestoreParams] pub(crate) re-export from logo::restore
+- [mosaic.rs:mosaic] pub fn mosaic(img: &Raster, cols: u32, rows: u32) -> Vec<[u8; 4]>
+- [opaque.rs:OUTLINE_MAX_PIXELS] pub const OUTLINE_MAX_PIXELS: u64 = 4 << 20
+- [opaque.rs:OUTLINE_MAX_ANCHORS] pub const OUTLINE_MAX_ANCHORS: usize = 100_000
+- [opaque.rs:ALPHA_MAX_DECODE_BYTES] pub const ALPHA_MAX_DECODE_BYTES: u64 = 256 << 20
+- [opaque.rs:decode_alpha] pub fn decode_alpha(bytes: &[u8]) -> Result<Option<(u32, u32, Vec<u8>)>, TraceError>
+- [opaque.rs:opaque_outline] pub fn opaque_outline(width: u32, height: u32, alpha: Vec<u8>) -> Result<Option<PathData>, TraceError>
+- [params.rs:Mode] pub enum Mode { BlackAndWhite, Grayscale, Color, Logo }
+- [params.rs:Method] pub enum Method { Abutting, Overlapping }
+- [params.rs:Palette] pub enum Palette { Limited, FullTone, Automatic, DocumentLibrary }
+- [params.rs:TraceParams] pub struct TraceParams with Default impl and pub(crate) fn outline_style(&self) -> logo::Style
+- [params.rs:PRESET_NAMES] pub const PRESET_NAMES: &[&str] (15 built-in preset names)
+- [params.rs:preset] pub fn preset(name: &str) -> Option<TraceParams>
+- [params.rs:presets] pub fn presets() -> Vec<(&'static str, TraceParams)>
+- [params.rs:enhanced_preset] pub fn enhanced_preset(name: &str) -> Option<TraceParams>
+- [pipeline.rs:TracedPath] pub struct TracedPath { path, color, pixels, stroke, shape, gradient, square_caps }
+- [pipeline.rs:TraceResult] pub struct TraceResult { paths, palette, parents, keep_unmatched, keep_ignored, worked_at } with pub fn anchor_count(&self) -> usize
+- [pipeline.rs:trace] pub fn trace(img: &Raster, params: &TraceParams) -> TraceResult
+- [pipeline.rs:trace_within] pub fn trace_within(img: &Raster, params: &TraceParams, max_anchors: usize) -> Result<TraceResult, TraceError>
+- [pipeline.rs:trace_watched] pub fn trace_watched(img: &Raster, params: &TraceParams, max_anchors: usize, steps: &(dyn Fn(u64, u64) -> bool + Sync)) -> Result<TraceResult, TraceError>
+- [pipeline.rs:is_ignored] pub(crate) fn is_ignored(c: [u8; 3], target: Option<[u8; 3]>) -> bool
+- [pipeline.rs:left_out] pub(crate) fn left_out(palette: &[[u8; 3]], params: &TraceParams, ignore: Option<[u8; 3]>, keep: &[[u8; 3]]) -> Vec<bool>
+- [pipeline.rs:drops_color] pub(crate) fn drops_color(params: &TraceParams) -> bool
+- [pipeline.rs:clear_background] pub(crate) fn clear_background(labels: &mut [u16], w: usize, h: usize, ignored: &[bool])
+- [pipeline.rs:label_extents] pub(crate) fn label_extents(labels: &[u16], traced: &[u16], w: usize, n: usize) -> (Vec<usize>, Vec<Option<PixelBox>>)
+- [pipeline.rs:bw_tones] pub(crate) fn bw_tones(img: &Raster, q: &Quantized) -> [f64; 2]
+- [quantize.rs:TRANSPARENT] pub const TRANSPARENT: u16 = u16::MAX
+- [quantize.rs:Quantized] pub struct Quantized { pub labels: Vec<u16>, pub palette: Vec<[u8; 3]> }
+- [quantize.rs:denoise] pub use denoise::denoise
+- [quantize.rs:FULL_TONE_MAX] pub use palette::FULL_TONE_MAX
+- [quantize.rs:quantize] pub fn quantize(img: &Raster, params: &TraceParams) -> Quantized
+- [quantize.rs:luma] pub(crate) fn luma(p: [u8; 4]) -> u8
+- [quantize.rs:quantize_keeping] pub(crate) fn quantize_keeping(img: &Raster, params: &TraceParams) -> (Quantized, Vec<[u8; 3]>)
+- [quantize.rs:palette_labs] pub(crate) fn palette_labs(palette: &[[u8; 3]]) -> Vec<[f64; 3]>
+- [quantize.rs:continuous_tone] pub(crate) re-export from quantize::cut_edge
+- [quantize.rs:settle_cut_edges] pub(crate) re-export from quantize::cut_edge
+- [quantize.rs:Source] pub(crate) re-export from quantize::denoise
+- [quantize.rs:denoise_nearest] pub(crate) re-export from quantize::denoise
+- [raster.rs:TraceError] pub enum TraceError — decode, emptiness, size-limit, flatness, palette-parse, complexity-limit, and cancellation errors
+- [raster.rs:MAX_PIXELS] pub const MAX_PIXELS: u64 = 64 << 20 — maximum pixel count traced without downscaling (64 MP)
+- [raster.rs:MAX_SOURCE_PIXELS] pub const MAX_SOURCE_PIXELS: u64 = 192 << 20 — maximum source pixel count accepted by Raster::decode_to_fit (192 MP)
+- [raster.rs:Raster] pub struct Raster { pub width: u32, pub height: u32, pub rgba: Vec<u8> } — row-major RGBA8 raster buffer
+- [raster.rs:Raster::new] pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self, TraceError> — constructs a Raster after validating buffer length
+- [raster.rs:Raster::from_fn] pub fn from_fn(width: u32, height: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Self — builds a Raster pixel-by-pixel from a closure
+- [raster.rs:Raster::decode] pub fn decode(bytes: &[u8]) -> Result<Self, TraceError> — decodes PNG/JPEG/WebP/GIF bytes within MAX_PIXELS
+- [raster.rs:Raster::decode_to_fit] pub fn decode_to_fit(bytes: &[u8]) -> Result<Self, TraceError> — decodes up to MAX_SOURCE_PIXELS and downscales images exceeding MAX_PIXELS
+- [raster.rs:Raster::fitted] pub(crate) fn fitted(img: &Self, max: u64) -> Self — aspect-preserving box-filter downscale to at most max pixels
+- [raster.rs:Raster::encode_png] pub fn encode_png(&self) -> Vec<u8> — encodes the Raster as PNG bytes
+- [raster.rs:Raster::pixel] pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] — returns RGBA pixel at (x, y) or [0; 4] out of bounds
+- [raster.rs:trace_header] pub(crate) fn trace_header(bytes: &[u8], max_pixels: u64, max_alloc: u64) -> Result<Option<craft_image_codecs::RasterInspection>, TraceError> — probes image headers and limits before full decode
+- [raster.rs:fit_size] pub(crate) fn fit_size(w: u32, h: u32, max: u64) -> (u32, u32) — computes largest aspect-preserving dimensions within max pixels
+- [raster.rs:box_reduced] pub(crate) fn box_reduced(rgba: &[u8], w: u32, h: u32, nw: u32, nh: u32) -> Vec<u8> — alpha-weighted block downscaler for RGBA8 buffers
+- [raster.rs:gif_first_frame_pixels] pub(crate) fn gif_first_frame_pixels(bytes: &[u8]) -> Option<u64> — extracts declared pixel count of a GIF's first frame descriptor
+- [seam.rs:SeamFills] pub struct SeamFills { pub strokes: Vec<TracedPath>, pub clip: PathData } — under-layer seam strokes and image-bounds clip path
+- [seam.rs:SeamFills::anchor_count] pub fn anchor_count(&self) -> usize — total anchor count across strokes and clip path
+- [seam.rs:seam_fills] pub fn seam_fills(paths: &[TracedPath], params: &TraceParams, size: (u32, u32)) -> Option<SeamFills> — generates 1.5 px under-strokes along edges shared by filled abutting paths
+- [shapes.rs:TracedShape] pub enum TracedShape — recognized Rectangle, Ellipse, or regular Polygon in pixel coordinates
+- [shapes.rs:TracedShape::path] pub fn path(&self) -> PathData — converts a TracedShape into its exact PathData outline
+- [shapes.rs:recognise] pub(crate) fn recognise(sp: &SubPath, hard: bool) -> Option<TracedShape> — matches a closed SubPath against rectangle, ellipse, circle, or regular polygon geometry
+- [smooth.rs:smoothed] pub(crate) fn smoothed(img: &Raster) -> Raster — applies 3 rounds of separable 3-tap bilateral filtering to smooth within-tone noise
+- [subpixel.rs:Crack] pub(crate) struct Crack — pixel boundary crack with directed normal step and image bounds
+- [subpixel.rs:Crack::new] pub fn new(inside: (i32, i32), step: (i32, i32), w: usize, h: usize) -> Self — constructs a Crack from inside pixel, step direction, and dimensions
+- [subpixel.rs:Crack::flipped] pub fn flipped(&self) -> Self — returns the opposite-side view of the same crack
+- [subpixel.rs:Crack::at] pub fn at(&self, k: i32) -> Option<usize> — returns linear pixel index k steps along the crack normal if in bounds
+- [subpixel.rs:Piece] pub(crate) struct Piece { pub pts: Vec<Point>, pub hard: bool, pub closed: bool, pub contour: bool } — junction-delimited outline stretch with edge metadata
+- [subpixel.rs:low_contrast] pub(crate) fn low_contrast(steps: &[[f64; 5]]) -> bool — classifies whether crack profiles represent a smooth-tone contour rather than a sharp edge
+- [subpixel.rs:EDGE_STEP] pub(crate) const EDGE_STEP: [f64; 5] = [1.0, 1.0, f64::NAN, f64::NAN, f64::NAN] — sentinel step metrics for image borders or unreadable cracks
+- [subpixel.rs:outline] pub(crate) fn outline(l: &Loop, w: usize, h: usize, across: &dyn Fn(Crack) -> (f64, u32, [f64; 5]), junction_at: &dyn Fn(i32, i32) -> Option<Point>) -> Vec<Piece> — splits a pixel Loop at junctions and computes subpixel-shifted outline Pieces
+
+### Subdirectories
+- [centerline](./centerline/README.md) — Implements exact squared Euclidean distance transforms, Guo–Hall A1 skeleton thinning with staircase removal, and skeleton graph construction and simplification for centerline tracing.
+- [logo](./logo/README.md) — Flat-colour logo vectorization module (`crates/trace/src/logo`) providing palette detection and flatness checks, regularized least-squares pixel unmixing, scalar-field blurring/upsampling, marching-squares contour extraction, corner restoration, geometric primitive/Bézier fitting, and painter's-order outline output.
+- [quantize](./quantize/README.md) — Raster quantization subsystem in `crates/trace/src/quantize` providing palette construction (Otsu median-cut, 1D/Oklab Lloyd/k-means, flat-color detection, and document library matching), rare-color and edge-blend preservation, anti-aliased/cut-edge pixel settling with continuous-tone detection, and 4-connected region denoising.
+
+## Invariants
+- [lib.rs:lib] Enforces #![forbid(unsafe_code)] at the crate root.
+- [centerline.rs:lines] Requires w.checked_mul(h) > 0, <= crate::MAX_PIXELS, and == labels.len(), plus finite max_width > 0.0 and finite ink RGB values; otherwise returns empty mask/lines.
+- [centerline.rs:lines] Caps total component crop cell budget at cells_left = n.saturating_mul(8).max(1 << 22); components or arms exceeding remaining budget are skipped and remain in the filled area.
+- [centerline.rs:crop_size] Requires crop dimensions w >= 3, h >= 3, (w - 2) * (h - 2) <= crate::MAX_PIXELS, and w * h <= isize::MAX as usize.
+- [centerline.rs:arms] Extracts thin arms from wider components only where pixels lie outside (max_width + 1.0) / 2.0 + 0.5 and extend at least (1.5 * width).max(3.0) beyond that cover.
+- [centerline.rs:trace_line] Clamps stroke width to 0.25..=max_width.max(1.0), caps Ink::reach to (max_width / 2.0).ceil().clamp(1.0, 64.0) as i64 + 2, skips ink sampling when paper < 24.0, and returns None if no branches or fitted subpaths remain.
+- [contour.rs:trace_mask] Returns an empty Vec if w.checked_mul(h) != Some(mask.len()).
+- [contour.rs:trace_mask] Bounds each loop walk to 4 * (w + 1) * (h + 1) steps, enforces 4-connectivity by turning right at diagonal saddles, retains only turn vertices, and classifies positive area2 loops as outer and non-positive area2 loops as holes.
+- [contour.rs:label] Uses u32::MAX as the outside sentinel label and u32 pixel indices for stack-based flood fill.
+- [deblock.rs:grid] Requires w >= 32, h >= 32 (2 * SPAN where SPAN = 16), and img.rgba.len() == w * h * 4; counts only fully opaque pixels (alpha == 255) with neighbor steps < EDGE (16.0), requires both block edges in a 16-px SPAN to exceed PEAK (1.5) times the other positions' mean step, and returns None when blocks are completely flat inside in both axes.
+- [deblock.rs:deblocked] Clamps smoothed block-edge step limit to (strength.reach * grid.extra).clamp(2.5, 16.0), leaves stretches containing non-opaque pixels, neighbor steps >= strength.guard, or mean step >= limit unmodified, and clamps output RGB channels to 0..=255.
+- [deblock.rs:each_band] Splits the output RGBA buffer into disjoint row bands wrapped in per-band Mutex values before parallel processing via crate::parallel_map.
+- [fit.rs:fit_closed] Canonicalizes loop winding (clockwise via signed area2) and starting anchor (minimum x, then y) before fitting; falls back to polygon(&pts, style.tol) if stats.reverted > 0 and sampled cubics exceed 1.5 px from the resampled outline, and falls back to collapsed_loop or polygon(&pts, 0.0) if segs.len() < 2 or if nondegenerate loop area (area2.abs() > 1e-8) collapses to fitted_area.abs() < 1e-8.
+- [fit.rs:fit_piece] Returns vec![] on empty input; canonicalizes orientation by endpoint ordering and falls back to Douglas–Peucker polyline if sampled cubics stray > 1.5 px from resampled points; when fixed_ends && first == last && segs.len() < 2 with area2.abs() > 1e-8, retries up to 3 tighter tolerances (t /= 1.5) passing keeps_loop or falls back to non-degenerate input segments.
+- [fit.rs:snap_upright] Snaps only straight segments (handle distance < 1e-6) of length >= 2.0 within NEARLY_UPRIGHT (0.0437) slope of horizontal/vertical, skipping any snap that moves an endpoint farther than LEVEL_REACH (1.6 px) or has both endpoints fixed.
+- [fit.rs:fit_loop] For low-contrast contour pieces (piece.contour), forces sigma = CONTOUR_SIGMA (4.0, capped on closed pieces to (x1 - x0).min(y1 - y0) / 8.0), corner_deg = f64::INFINITY, restore = None, and tol >= CONTOUR_TOL (0.5).
+- [fit.rs:subpath] Requires at least 2 cubics for closed subpaths and 1 cubic for open subpaths, returning None otherwise.
+- [fit.rs:keeps_loop] Requires segs.len() >= 2, signed area.abs() > 0.25, and bidirectional point-to-curve proximity within reach.
+- [gradient.rs:detect] Restricts candidate regions to opaque pixels (alpha >= 128) with 4-neighbor channel deltas <= STEP (8) and some offset delta >= 2 at distance far = (w.min(h) / 32).clamp(4, 64), requires >= MIN_PIXELS (400) pixels, caps detected gradients at 1000, and grows accepted gradients only into unassigned pixels within GROW (10.0) per channel.
+- [gradient.rs:fit] Rejects candidates unless spatial covariance determinant det > 1e-6 * sxx * syy && det.is_finite(), channel slopes align (major > 0.0 && minor <= 0.03 * major), length is in MIN_LENGTH..1e6 (16.0..1e6), stop search uses < 4 * MAX_STOPS (24) vertices, merged stops satisfy 2..=MAX_STOPS (2..=6) with span >= MIN_SPACING (0.08), channel change >= MIN_CHANGE (24.0), flat span <= 0.3 * (last - first), and reconstruction matches >= 75% of interior pixels within 6.0 levels with mean error <= 3.5 and >= MIN_PIXELS total.
+- [gradient.rs:settle_edges] Runs 2 edge passes over pixels with of[i] == u32::MAX and alpha >= 128, never assigning TRANSPARENT (u16::MAX) palette labels.
+- [group.rs:parents] Returns all None if paths.len() > MAX_GROUPED_PATHS (20_000); excludes paths covering paper Rect::new(1.0, 1.0, w - 1.0, h - 1.0) from holding children; when stacked is true, requires parent index p < x and forbids parent choices where an overlapping lower path y would change draw order (comes_after(&parent, &depth, y, p)).
+- [group.rs:outer] Sets holds = true only when the first subpath is closed, tp.stroke.is_none(), bbox.is_finite(), bbox.height() < 1e6, and flattened point count fits in u32.
+- [group.rs:Grid::new] Doubles cell size starting from (w * h / n.clamp(1, 1 << 20)).sqrt().max(1.0) until total cell listings <= Grid::BUDGET * n (32 * n) or grid collapses to 1x1.
+- [layers.rs:Layers::shift] Averages `shift_one_side(c)` and `-shift_one_side(c.flipped())` so crack shifts are antisymmetric; `shift_one_side` returns `0.0` if either side is missing/`TRANSPARENT`, `la == lb`, `own_color` is `None`, or `len2 <= 0.0`, and for `Mode::BlackAndWhite` clamps `white` to `(black + 32.0).min(bw_tones[0])..=bw_tones[0]`, `steep` to `0.35..=1.0`, and `turn` to `0.02..=0.98`.
+- [layers.rs:Layers::junction] Returns `None` for `Method::Overlapping` or when `edges < 3 && !touching`; clamps per-crack shifts to `-0.5..=0.5`.
+- [layers.rs:Layers::shared_shape] Rejects loops with any vertex outside `0 < x < w`, `0 < y < h` or on a `junction`, and rejects recognised shapes whose anchors or handles fall outside `0.0..=w` or `0.0..=h`.
+- [layers.rs:Layers::fit_layer] Enforces the `max_anchors` budget in `FIT_CHUNK` (256) batches via atomic `fetch_add`, returning `None` once exceeded; drops filled loops with `area.abs() < 1e-6` when `area_stroke.is_none()` and skips holes smaller than `params.noise.max(1)` when `params.noise > 0`.
+- [layers.rs:Layers::mark_filled] Marks a hole only when `a.fill` is true, `u16::try_from(level + 1)` succeeds, `hole.area2.abs() / 2 >= params.noise.max(1)` (for `noise > 0`), its `first_pixel` mark is `< mark`, and `all_live(hole)` finds no intersection with `round.dead`.
+- [layers.rs:Layers::stacked] Caps concurrent contour jobs (`at_a_time`) to fit a `512usize << 20` byte budget (accounting for `2 * n` mark bytes, `dead_bytes`, and `biggest * 10` per level) and `work.div_ceil(PIXELS_PER_THREAD)` (`1 << 16`); caps cached pass-1 components at `KEPT_BYTES` (`256 << 20`), recomputing excess levels in pass 2.
+- [layers.rs:Layers::stacked] Bounds nested hole recursion with `budget = 4 * n.max(1 << 16) * layers.len().max(1)`: an inner multi-color `Area` gets `fill = true` only when its `cost <= budget` (deducting `cost`), otherwise keeping its holes (`fill = false`); returns `Err(TraceError::Cancelled)` when `steps` returns `false` and `Err(TraceError::TooComplex { max })` when `max_anchors` is exceeded.
+- [layers.rs:parallel_map_at_most] On non-`wasm32`, caps worker threads to `available_parallelism().min(items.len()).min(at_a_time)`, runs sequentially when `threads <= 1`, preserves input order by sorting on index, and propagates worker panics via `std::panic::resume_unwind`; on `wasm32`, executes sequentially.
+- [mosaic.rs:MAX_SIDE] Clamps cols and rows to 1..=4096; empty rasters or rasters where width * height * 4 != img.rgba.len() return all-[0; 4] transparent tiles.
+- [mosaic.rs:average] Computes alpha-weighted RGB averages using checked_div(sa); tiles with zero total alpha yield [0, 0, 0, 0].
+- [opaque.rs:decode_alpha] Checks image headers via trace_header and gif_first_frame_pixels before decoding, returning Err(TraceError::Empty) on zero dimensions, Ok(None) when the format/layout has no alpha, and Err(TraceError::TooLarge) when pixel count exceeds MAX_PIXELS or sample bytes exceed ALPHA_MAX_DECODE_BYTES (enforcing the same Limits in decode_with).
+- [opaque.rs:opaque_outline] Returns Err(TraceError::Empty) if width * height overflows, is zero, or != alpha.len(); returns Ok(None) when all pixels have alpha >= 128 and Ok(Some(PathData::default())) when all have alpha < 128; downscales images above OUTLINE_MAX_PIXELS via reduced (preserving >= 128 blocks) and traces with OUTLINE_MAX_ANCHORS.
+- [params.rs:TraceParams::outline_style] Guards against NaN/infinity in paths and corners by substituting defaults (0.5 and 0.75) and clamping normalized finite values to 0.0..=1.0.
+- [params.rs:enhanced_preset] Returns None for Mode::Logo presets and sets auto_grouping: true, enabling shapes for every eligible preset except "High Fidelity Photo".
+- [pipeline.rs:trace] Invokes trace_within with usize::MAX anchors and collapses any Err into TraceResult::default().
+- [pipeline.rs:trace_watched] Returns Ok(TraceResult::default()) if img dimensions are zero or width * height * 4 != img.rgba.len(); populates parents via group::parents only when params.auto_grouping is true.
+- [pipeline.rs:trace_paths] Rejects invalid hex in keep_colors or active ignore_color with TraceError::BadPalette; aborts with TraceError::Cancelled if steps returns false; caps concurrent layer tracing via at_a_time = ((512 << 20) / (largest * 10)).max(1) and returns TraceError::TooComplex when max_anchors is exceeded.
+- [pipeline.rs:is_ignored] Matches white (all channels >= 245) when target is None, or squared RGB distance <= 30.0 * 30.0 (or both white) when target is Some.
+- [pipeline.rs:clear_background] Flood-fills 4-connected runs from all border pixels to TRANSPARENT for ignored labels without overflowing row bounds.
+- [quantize.rs:quantize] Returns empty labels and palette when width * height * 4 != img.rgba.len().
+- [quantize.rs:quantize_keeping] Maps pixels with alpha < 128 to TRANSPARENT, clamps Grayscale palette size to 2..=256, and uses a 15-bit (1 << 15) colour histogram in Color/Logo modes.
+- [quantize.rs:palette_from_own] Restricts palette construction to non-blended own pixels only when own >= 0.05 * all && own >= 16.0.
+- [quantize.rs:over_rows] Splits rows into PIXELS_PER_SHARE (1 << 16) bands across threads via parallel_map when bands.len() > 1 and joins results in row order for thread-count determinism.
+- [quantize.rs:merge_mixed] Returns q unchanged if palette.len() < 2 or q.labels.len() != w * h; never merges kept rare colors or pairs with mixed <= 0.15; merges under Alike::Rgb when (mixed > 0.5 && apart < 30.0) || apart < 12.0 and under Alike::Seen (Oklab * 100) when (mixed > 0.5 && apart < 5.0) || apart < 1.5 before compacting.
+- [raster.rs:trace_header] Checks GIF first-frame pixel count (gif_first_frame_pixels) and PNG IHDR probe_allocation_size + alpha_bytes_per_pixel lower bound against max_pixels and max_alloc before plausibility checks, returning Err(TraceError::TooLarge) when exceeded.
+- [raster.rs:Raster::new] Requires width * height * 4 == rgba.len() using checked arithmetic, returning Err(TraceError::Decode) on overflow or mismatch.
+- [raster.rs:Raster::decode] Rejects zero-dimension images with TraceError::Empty and images exceeding MAX_PIXELS (64 << 20) in header or GIF first-frame size with TraceError::TooLarge.
+- [raster.rs:Raster::decode_to_fit] Rejects zero-dimension images with TraceError::Empty, enforces MAX_SOURCE_PIXELS (192 << 20) and max_alloc (512 << 20 on wasm32, MAX_SOURCE_PIXELS * 4 otherwise), and box-reduces images larger than MAX_PIXELS to fit within MAX_PIXELS.
+- [raster.rs:fit_size] Returns (w, h) unchanged if w * h <= max or 0; otherwise clamps each side to 1..=side and adjusts the larger side if needed so nw * nh <= max.
+- [raster.rs:box_reduced] Computes alpha-weighted RGB means per block when alpha sum > 0 and falls back to unweighted RGB mean with alpha 0 when the entire block is transparent.
+- [raster.rs:Raster::pixel] Returns [0; 4] for out-of-bounds coordinates or truncated rgba buffers without panicking.
+- [raster.rs:Raster::encode_png] Returns an empty Vec<u8> if Image::from_u8 or PNG encoding fails instead of panicking.
+- [seam.rs:seam_fills] Returns None unless params.method == Method::Abutting, params.fills is true, and params.mode != Mode::Logo, or when no filled paths share an edge.
+- [seam.rs:filled] Excludes stroked paths (stroke.is_some()) and live shapes (shape.is_some()) from seam-fill generation.
+- [seam.rs:fills] Merges non-gradient seam runs by color in order of first path occurrence while giving gradient paths separate entries with stroke: Some(SEAM_WIDTH) (1.5) and a closed image-bounds clip rectangle (0, 0)..(size.0, size.1).
+- [seam.rs:key] Canonicalizes segment endpoints in both directions using min(fwd, rev) over f64 bit representations and skips degenerate segments (a.p == b.p).
+- [shapes.rs:recognise] Returns None if !sp.closed, sp.anchors.len() < 2, sampled points < 8, any point is non-finite, area < 20.0, or size < 6.0 / non-finite; tolerance is (0.002 * size).max(0.5) * (1.5 if hard else 1.0).
+- [shapes.rs:recognise] Snaps ellipses with ry > 2.0 and (rx - ry).abs() <= 2.0 * tol to circles (rotation 0.0, radius (rx * ry).sqrt()); requires hw > 2.0 && hh > 2.0 for rectangles and radius > 3.0 for polygons (3..=12 sides), converting 4-sided regular polygons into square Rectangles.
+- [smooth.rs:smoothed] Only runs the 3 horizontal+vertical bilateral rounds when img.rgba.len() == w * h * 4; otherwise returns a clone of img.
+- [smooth.rs:pass] Leaves pixels with alpha < 128 unchanged and averages only neighbors with alpha >= 128 using weights 1 / (1 + d2 / ALIKE^2)^2 (ALIKE = 20.0).
+- [subpixel.rs:Crack::at] Returns None when coordinates are negative or outside 0..w by 0..h.
+- [subpixel.rs:low_contrast] Filters out NaN step metrics and sorts values before averaging so classification is order-independent; requires near < 0.5, (far >= 1.25 * near || along < 12.0) when far is present, within > 0.0 && within >= along / 32.0, and change < 2.0 * along.max(12.0).
+- [subpixel.rs:outline] Clamps finite crack shifts to -0.5..=0.5 quantized to 1/1024 px (0.0 if non-finite), restricts stair simplification to junction-free runs of >= 3 edges of length 1..=STAIR_MAX (8) passing gentle and low_contrast, and returns a single closed hard fallback Piece if l.pts.len() < 4, cracks == 0, or a single closed piece has < 3 points.
+
+## Side Effects
+- [group.rs:BOX_TESTS] #[cfg(test)] thread_local! Cell<usize> counter incremented during parents box-comparison checks in test builds.
+- [layers.rs:parallel_map_at_most] Spawns scoped OS worker threads via `std::thread::scope` on non-`wasm32` targets when `threads > 1`.
+- [layers.rs:Layers::fit_layer] Mutates `self.anchors` (`AtomicUsize`) across concurrent layer/component fitting tasks to track total emitted anchors.
+- [layers.rs:Layers::stacked] Invokes the caller-supplied `steps(done, total)` progress callback via `Progress::add`; under `#[cfg(test)]`, reads and mutates the `PROBE` `thread_local!` (`Probe`).
+- [layers.rs:PROBE] Declares a `#[cfg(test)]` `thread_local!` (`std::cell::RefCell<Probe>`) storing per-thread test instrumentation state.
+
+## Verification
+- Run: `cargo test -p vectorcraft-trace`

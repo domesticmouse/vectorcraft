@@ -1,0 +1,404 @@
+# crates/ui-egui/src/canvas
+
+## Overview
+`crates/ui-egui/src/canvas` implements the egui document viewport, Home screen, multi-pane layout, rasterization/caching, input routing, floating contextual bars, and interactive overlays for VectorCraft:
+
+- **Input, Drag & Navigation (`input.rs`, `drag.rs`, `view.rs`, `cursor.rs`)**: Dispatches pointer, stylus (pressure/pose/eraser sync), keyboard modifiers, trackpad/wheel turns, touch gestures, edge scrolling, and Presentation Mode steps; routes art drag-and-drop between canvas and panels; manages fit/zoom/rotate, pixel-snapped scroll/pan, scroll bars, and hover/still-render cursor throttling.
+- **Rasterization & Background Fill (`raster.rs`, `fill.rs`)**: Converts `vectorcraft_render::Rendered` frames into `egui::ColorImage`, uploads the `"canvas"` texture, performs pan pixel reuse and dirty-rect partial rendering (`changed_pixels`, `render_job`), and maintains a low-resolution background fill cache (`fill_uncovered`) to cover exposed strips during pan/zoom.
+- **Multi-Pane Document Layouts (`panes.rs`)**: Manages tiled and floating document pane layouts (`Layout`, `Panes`), off-thread/fallback pane rendering with per-document CMS profiles (`vectorcraft_color::cms::with_active`), per-pane outline caching, and cross-pane artwork drag-and-drop.
+- **Grid, Rulers, Artboards & Home (`grid.rs`, `artboards.rs`, `home.rs`)**: Renders transparency checkerboards, document/pixel grids, interactive rulers/guides/origin dragging, artboard display marks and inline name editing, and the document-less Home screen with recent files, tutorials, and preset launchers.
+- **Outlines, Selection Marks & Overlays (`outline.rs`, `overlays.rs`, `selection_marks.rs`, `tool_overlays.rs`)**: Flattens vector outlines and performs hit-testing within an anchor budget (`OVERLAY_MAX_ANCHORS`); caches tessellated selection/anchor/handle overlays (`SelectionMarks`, `SharedPaths`), IME caret bounds, and hover tooltips; and renders tool/document overlays (hidden characters, auto spell check, text threads, live paint gaps, original paths, 9-slice, slices, print tiling, shaper/mirror/trace-split/repeat widgets, and rotate-view dial).
+- **Context Menus & Floating Canvas Bars (`context.rs`, `task_bar.rs`, `alternates_bar.rs`, `contour_bar.rs`, `quick_pen_bar.rs`)**: Handles canvas right-click context menus and panel drop targets, alongside floating egui overlay bars for the Contextual Task Bar (`task_bar.rs`), character alternates (`alternates_bar.rs`), contour offset (`contour_bar.rs`), and Quick Pen (`quick_pen_bar.rs`).
+
+## Interface
+- [alternates_bar.rs:bar_rect] (cfg(test)) pub(super) fn bar_rect(ctx: &egui::Context) -> Option<egui::Rect>
+- [alternates_bar.rs:alternates_bar] pub(super) fn alternates_bar(app: &mut VectorcraftApp, ui: &mut Ui, xf: &Xf)
+- [artboards.rs:name_press_id] pub(super) fn name_press_id() -> egui::Id
+- [artboards.rs:name_edit_id] pub(super) fn name_edit_id() -> egui::Id
+- [artboards.rs:ArtboardNameEdit] pub(super) struct ArtboardNameEdit (pub(super) index: usize)
+- [artboards.rs:artboard_marks] pub(super) fn artboard_marks(painter: &egui::Painter, xf: &Xf, ab: &vectorcraft_doc::Artboard, color: Color32)
+- [artboards.rs:artboard_label] pub(super) fn artboard_label(painter: &egui::Painter, corner: Pos2, width: f32, name: &str, color: Color32)
+- [artboards.rs:tool_name_rect] pub(super) fn tool_name_rect(painter: &egui::Painter, xf: &Xf, rect: Rect, index: usize, name: &str) -> egui::Rect
+- [artboards.rs:tool_labelled] pub(super) fn tool_labelled(app: &VectorcraftApp) -> Vec<u64>
+- [artboards.rs:artboard_name_at] pub(super) fn artboard_name_at(app: &VectorcraftApp, ui: &Ui, xf: &Xf, screen: Pos2) -> Option<usize>
+- [artboards.rs:select_named_artboard] pub(super) fn select_named_artboard(app: &mut VectorcraftApp, index: usize, shift: bool)
+- [artboards.rs:begin_artboard_name_edit] pub(super) fn begin_artboard_name_edit(ui: &Ui, app: &VectorcraftApp, index: usize)
+- [artboards.rs:commit_artboard_name] pub(super) fn commit_artboard_name(app: &mut VectorcraftApp, index: usize, text: &str)
+- [artboards.rs:artboard_name_editor] pub(super) fn artboard_name_editor(app: &mut VectorcraftApp, ui: &mut Ui, xf: &Xf)
+- [artboards.rs:artboard_name_field_rect] pub(super) fn artboard_name_field_rect(app: &VectorcraftApp, ui: &Ui, xf: &Xf, index: usize) -> Option<egui::Rect>
+- [artboards.rs:names_an_artboard] pub(super) fn names_an_artboard(text: &str) -> bool
+- [context.rs:context_menu] pub(super) fn context_menu(app: &mut VectorcraftApp, resp: &egui::Response, xf: &Xf)
+- [context.rs:panel_drop] pub(super) fn panel_drop(app: &mut VectorcraftApp, ui: &Ui, resp: &egui::Response, xf: &Xf)
+- [contour_bar.rs:bar_rect] (cfg(test)) pub(super) fn bar_rect(ctx: &egui::Context) -> Option<egui::Rect>
+- [contour_bar.rs:contour_bar] pub(super) fn contour_bar(app: &mut VectorcraftApp, ui: &mut Ui, xf: &Xf)
+- [cursor.rs:STILL_SECS] pub const STILL_SECS: f64 = 0.2
+- [cursor.rs:HOVER_STILL_SECS] pub const HOVER_STILL_SECS: f64 = 0.15
+- [cursor.rs:ViewKey] pub struct ViewKey
+- [cursor.rs:hover_cursor] pub(super) fn hover_cursor(app: &mut VectorcraftApp, mods: Mods, view: vectorcraft_engine::ViewInfo, still: bool) -> Option<Cursor>
+- [cursor.rs:hover_wait] pub(super) fn hover_wait(moved: &mut Option<(ViewKey, f64)>, key: ViewKey, now: f64) -> Option<f64>
+- [cursor.rs:still_wait] pub(super) fn still_wait(still: &mut Option<(CacheKey, f64)>, shown: Option<&CacheKey>, key: &CacheKey, slow: bool, now: f64) -> Option<f64>
+- [cursor.rs:only_view_differs] pub(super) fn only_view_differs(a: &CacheKey, b: &CacheKey) -> bool
+- [cursor.rs:cursor_icon] pub(super) fn cursor_icon(c: Cursor) -> egui::CursorIcon
+- [drag.rs:tool_holds] pub(super) fn tool_holds(d: Drag) -> bool
+- [drag.rs:HoverContext] pub(super) struct HoverContext
+- [drag.rs:end_document_drag] pub(crate) fn end_document_drag(ctx: &egui::Context)
+- [drag.rs:art_out] pub(crate) fn art_out(ctx: &egui::Context) -> bool
+- [drag.rs:drag_id] pub(super) fn drag_id() -> egui::Id
+- [drag.rs:drag_pos_id] pub(super) fn drag_pos_id() -> egui::Id
+- [drag.rs:drag_layer_id] pub(super) fn drag_layer_id() -> egui::Id
+- [drag.rs:on_canvas] pub(super) fn on_canvas(ui: &Ui, resp: &egui::Response, p: Pos2) -> bool
+- [drag.rs:tool_drag_doc_id] pub(super) fn tool_drag_doc_id() -> egui::Id
+- [drag.rs:tool_press_doc_id] pub(super) fn tool_press_doc_id() -> egui::Id
+- [drag.rs:tool_drag_moved] pub(super) fn tool_drag_moved(ui: &Ui, xf: &Xf, p: Pos2, pointer: &egui::PointerState) -> bool
+- [drag.rs:tool_drag_mods_changed] pub(super) fn tool_drag_mods_changed(ui: &Ui, m: Mods, backquote: bool) -> bool
+- [drag.rs:backquote_seen] pub(super) fn backquote_seen(ui: &Ui) -> (bool, Option<bool>)
+- [drag.rs:backquote_at_release] pub(super) fn backquote_at_release(ui: &Ui, button: egui::PointerButton, before: Option<bool>) -> bool
+- [drag.rs:pen_pressure] pub(super) fn pen_pressure(ui: &Ui, app: &VectorcraftApp, pressed: bool) -> f32
+- [drag.rs:pen_pose] pub(super) fn pen_pose(app: &VectorcraftApp, xf: &Xf) -> Option<PenPose>
+- [drag.rs:move_pose] pub(super) fn move_pose(app: &VectorcraftApp, xf: &Xf, kept: Option<PenPose>) -> Option<PenPose>
+- [drag.rs:pose_on_page] pub(crate) fn pose_on_page(pose: PenPose, xf: &Xf) -> PenPose
+- [drag.rs:FrameMove] pub(super) type FrameMove = (Pos2, Option<f32>, Option<PenPose>)
+- [drag.rs:frame_moves] pub(super) fn frame_moves(ui: &Ui, stylus: Option<&StylusFeed>, release: Option<egui::PointerButton>) -> (Vec<FrameMove>, Option<PenPose>)
+- [drag.rs:tool_frame_moves] pub(super) fn tool_frame_moves(ui: &Ui, app: &VectorcraftApp, released: bool) -> (Vec<FrameMove>, Option<PenPose>)
+- [drag.rs:mods] pub fn mods(m: egui::Modifiers, space: bool) -> Mods
+- [drag.rs:space_lends_view_tools] pub(super) fn space_lends_view_tools(app: &VectorcraftApp, m: egui::Modifiers, space: bool) -> bool
+- [drag.rs:drop_press] pub(super) fn drop_press(app: &mut VectorcraftApp, ui: &Ui, view: vectorcraft_engine::ViewInfo)
+- [drag.rs:drag_art_out] pub(super) fn drag_art_out(app: &VectorcraftApp, ui: &Ui, resp: &egui::Response, p: Pos2) -> bool
+- [drag.rs:release_over_panel] pub(crate) fn release_over_panel(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [drag.rs:release_art_in_window] pub(crate) fn release_art_in_window(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [drag.rs:end_art_move] pub(crate) fn end_art_move(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [drag.rs:dispatch] pub fn dispatch(app: &mut VectorcraftApp, ev: &PointerEvent, view: vectorcraft_engine::ViewInfo)
+- [drag.rs:apply_requests] pub fn apply_requests(app: &mut VectorcraftApp, r: vectorcraft_engine::Result<Vec<vectorcraft_engine::UiRequest>>)
+- [fill.rs:Fill]
+- [fill.rs:fill_view]
+- [fill.rs:fill_uncovered]
+- [fill.rs:polygon_area]
+- [grid.rs:checker_texture]
+- [grid.rs:checker_tile]
+- [grid.rs:TRANSPARENCY_GRID]
+- [grid.rs:checker]
+- [grid.rs:textured_quad]
+- [grid.rs:PIXEL_GRID_ZOOM]
+- [grid.rs:PIXEL_GRID]
+- [grid.rs:LineLook]
+- [grid.rs:pref_color]
+- [grid.rs:view_bounds]
+- [grid.rs:clip_segment]
+- [grid.rs:grid]
+- [grid.rs:vertical_label_height]
+- [grid.rs:ruler_label]
+- [grid.rs:ruler_rects]
+- [grid.rs:ruler_input]
+- [grid.rs:rulers_hidden]
+- [grid.rs:ruler_origin_dragging]
+- [grid.rs:RulerScale]
+- [grid.rs:rulers]
+- [home.rs:home]
+- [input.rs:handle_input] pub(super) fn handle_input(app: &mut VectorcraftApp, ui: &Ui, resp: &egui::Response, rect: egui::Rect)
+- [input.rs:marquee_through] pub(super) fn marquee_through(p: &egui::Painter, q: &[Pos2])
+- [outline.rs:to_screen_path] pub(super) fn to_screen_path(bp: &BezPath, xf: &Xf) -> Vec<Vec<Pos2>>
+- [outline.rs:stroke_path] pub(super) fn stroke_path(p: &egui::Painter, bp: &BezPath, xf: &Xf, s: Stroke)
+- [outline.rs:c32] pub(super) fn c32(rgb: [u8; 3]) -> Color32
+- [outline.rs:node_outline] pub(super) fn node_outline(n: &Node, symbols: &SymbolBoxes) -> BezPath
+- [outline.rs:KEY_OUTLINE] pub(super) const KEY_OUTLINE: f32 = 2.5
+- [outline.rs:OVERLAY_MAX_ANCHORS] pub(super) const OVERLAY_MAX_ANCHORS: usize = 100_000
+- [outline.rs:too_many_anchors] pub(super) fn too_many_anchors<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> bool
+- [outline.rs:walk_drawn] pub(super) fn walk_drawn<'a>(n: &'a Node, f: &mut impl FnMut(&'a Node))
+- [outline.rs:hit_at] pub(super) fn hit_at(app: &VectorcraftApp, p: Point, zoom: f64) -> Option<vectorcraft_doc::hit::Hit>
+- [outline.rs:selection_hit_at] pub(super) fn selection_hit_at(app: &VectorcraftApp, p: Point, zoom: f64) -> Option<vectorcraft_doc::hit::Hit>
+- [outline.rs:hit_with] pub(super) fn hit_with<T>(app: &VectorcraftApp, p: Point, zoom: f64, test: impl FnOnce(&vectorcraft_doc::Document, Point, vectorcraft_doc::hit::HitOptions) -> Option<T>) -> Option<T>
+- [overlays.rs:hover_highlight]
+- [overlays.rs:draw_inside_overlay]
+- [overlays.rs:selected_anchor]
+- [overlays.rs:HandleLook]
+- [overlays.rs:HandleLook::of]
+- [overlays.rs:HandleLook::shapes]
+- [overlays.rs:HandleLook::draw]
+- [overlays.rs:anchor_square]
+- [overlays.rs:curve_point]
+- [overlays.rs:mark_options]
+- [overlays.rs:selection_overlay]
+- [overlays.rs:blend_widgets_overlay]
+- [overlays.rs:MEMBER_CHOSEN]
+- [overlays.rs:ime_geometry]
+- [overlays.rs:SharedPaths]
+- [overlays.rs:SharedMesh]
+- [overlays.rs:dashes_from]
+- [overlays.rs:draw_overlays]
+- [overlays.rs:overlay_hover_text]
+- [panes.rs:Panes]
+- [panes.rs:Layout]
+- [panes.rs:Layout::ALL]
+- [panes.rs:Layout::name]
+- [panes.rs:Layout::from_params]
+- [panes.rs:layout_cells]
+- [panes.rs:shown_windows]
+- [panes.rs:tile]
+- [panes.rs:consolidate]
+- [panes.rs:tiled_area]
+- [panes.rs:note_drop]
+- [panes.rs:release_on_noted]
+- [panes.rs:noted_cursor]
+- [panes.rs:pane]
+- [quick_pen_bar.rs:quick_pen_bar_rect] pub(crate) fn quick_pen_bar_rect(ctx: &egui::Context) -> Option<egui::Rect>
+- [quick_pen_bar.rs:quick_pen_bar] pub(super) fn quick_pen_bar(app: &mut VectorcraftApp, ui: &mut Ui, xf: &Xf)
+- [raster.rs:color_image] pub(crate) fn color_image(img: &vectorcraft_render::Rendered) -> egui::ColorImage
+- [raster.rs:color_image_owned] pub(crate) fn color_image_owned(img: vectorcraft_render::Rendered) -> egui::ColorImage
+- [raster.rs:KeptFrame] pub(crate) struct KeptFrame { pub(crate) pixels: Option<Vec<u8>>, .. }
+- [raster.rs:WorkerFrame] pub(crate) struct WorkerFrame { pub(crate) img: vectorcraft_render::Rendered, pub(crate) moved: usize, pub(crate) reused: bool }
+- [raster.rs:render_job] pub(crate) fn render_job(r: &mut vectorcraft_render::Renderer, kept: &mut Option<KeptFrame>, job: &crate::render_worker::Job) -> WorkerFrame
+- [raster.rs:changed_pixels] pub(super) fn changed_pixels(app: &mut VectorcraftApp, key: &CacheKey, doc: &vectorcraft_doc::Document, opts: &vectorcraft_render::RenderOptions, view: Affine, w: u32, h: u32) -> Option<Option<[u32; 4]>>
+- [raster.rs:upload] pub(super) fn upload(app: &mut VectorcraftApp, ctx: &egui::Context, img: vectorcraft_render::Rendered, pixel: bool)
+- [raster.rs:frame_ppp] pub(super) fn frame_ppp(size: egui::Vec2, ppp: f32, max_side: usize) -> f32
+- [raster.rs:pixel_region] pub(super) fn pixel_region(xf: &Xf, max_side: usize) -> Option<[i64; 4]>
+- [selection_marks.rs:MarkOptions] pub(super) struct MarkOptions<'a> { pub direct: bool, pub curvature: bool, pub curve_points_from_tool: bool, pub look: HandleLook<'a>, pub all_handles: bool }
+- [selection_marks.rs:SelectionMarks] pub struct SelectionMarks
+- [selection_marks.rs:SelectionMarks::paint] pub(super) fn paint(&mut self, st: &vectorcraft_engine::DocState, p: &egui::Painter, xf: &Xf, options: &MarkOptions, key: Option<NodeId>, objects: &[NodeId])
+- [task_bar.rs:task_bar] pub(super) fn task_bar(app: &mut VectorcraftApp, ui: &mut Ui, xf: &Xf) — renders the floating Contextual Task Bar, handle dragging, More Options menu, and dispatches selected actions/chips.
+- [task_bar.rs:task_bar_rect] pub(crate) fn task_bar_rect(ctx: &egui::Context) -> Option<egui::Rect> — returns the last drawn rect of the Contextual Task Bar while its Middle-order area is visible.
+- [task_bar.rs:task_bar_shows_fonts] pub(crate) fn task_bar_shows_fonts(ctx: &egui::Context) -> bool — reports whether the bar is visible and showed font controls on its last draw.
+- [task_bar.rs:task_bar_offered] pub(crate) fn task_bar_offered(ctx: &egui::Context) -> Vec<(&'static str, Option<&'static str>, bool)> — returns the offered actions/chips (label, Bar Actions id, currently shown flag) from temp context data.
+- [task_bar.rs:task_bar_shows_type] pub(crate) fn task_bar_shows_type(app: &VectorcraftApp) -> bool — whether font family/style/size controls apply for the active Type or selection tool.
+- [task_bar.rs:has_colors] pub(crate) fn has_colors(doc: &vectorcraft_doc::Document, ids: &[vectorcraft_doc::NodeId]) -> bool — checks whether any referenced node has recolorable colors via vectorcraft_doc::swatches::node_has_colors.
+- [task_bar.rs:images_with_other_art] pub(crate) fn images_with_other_art(st: &vectorcraft_engine::DocState, ctx: &egui::Context) -> bool — checks whether the selection mixes at least one Image node and one non-Image node, cached in ctx by (st.uid, st.revision).
+- [task_bar.rs:TASK_BAR_ACTIONS] pub(crate) const TASK_BAR_ACTIONS: [(&str, &str, Option<&str>); 37] — registry mapping Bar Actions ids to command names and optional tool names.
+- [task_bar.rs:TASK_BAR_CHIPS] pub(crate) const TASK_BAR_CHIPS: [&str; 5] — Bar Actions ids for chips: "fill", "stroke", "recolor", "lock", "shapeProperties".
+- [task_bar.rs:is_task_bar_action] pub(crate) fn is_task_bar_action(id: &str) -> bool — returns true if id is in TASK_BAR_ACTIONS or TASK_BAR_CHIPS.
+- [task_bar.rs:bar_action_name] pub(crate) fn bar_action_name(label: &str) -> &str — strips trailing whitespace, colons (':' / '：'), and ellipsis ('…' / "...") for Bar Actions menu display.
+- [task_bar.rs:read_hidden_task_bar_actions] pub(crate) fn read_hidden_task_bar_actions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collections::BTreeSet<String>, D::Error> — serde deserializer filtering hidden action strings against is_task_bar_action.
+- [task_bar.rs:chip_paints] pub(crate) fn chip_paints(app: &VectorcraftApp, ctx: &egui::Context) -> (vectorcraft_color::Paint, vectorcraft_color::Paint, bool, bool) — computes Fill/Stroke paints and mixed flags, substituting edited character fill when editing text.
+- [tool_overlays.rs:hidden_chars_overlay]
+- [tool_overlays.rs:HiddenChars]
+- [tool_overlays.rs:CharMark]
+- [tool_overlays.rs:CharMark::of]
+- [tool_overlays.rs:HiddenMarks]
+- [tool_overlays.rs:HiddenMarks::of]
+- [tool_overlays.rs:spelling_overlay]
+- [tool_overlays.rs:misspelled_word_at]
+- [tool_overlays.rs:SpellingInputs]
+- [tool_overlays.rs:SpellingMarks]
+- [tool_overlays.rs:Underlines]
+- [tool_overlays.rs:thread_overlays]
+- [tool_overlays.rs:live_paint_gap_overlays]
+- [tool_overlays.rs:original_path_overlay]
+- [tool_overlays.rs:nine_slice_overlay]
+- [tool_overlays.rs:slice_overlay]
+- [tool_overlays.rs:print_tiling_overlay]
+- [tool_overlays.rs:shaper_widget_overlay]
+- [tool_overlays.rs:mirror_axis_overlay]
+- [tool_overlays.rs:trace_split_overlay]
+- [tool_overlays.rs:grid_repeat_overlay]
+- [tool_overlays.rs:radial_repeat_overlay]
+- [tool_overlays.rs:DIAL_RADIUS]
+- [tool_overlays.rs:rotate_view_dial]
+- [view.rs:drag_rotation]
+- [view.rs:fit]
+- [view.rs:fit_zoom]
+- [view.rs:WheelTurn]
+- [view.rs:SCRUB_ZOOM]
+- [view.rs:SCRUB_SLOP]
+- [view.rs:HOLD_DELAY]
+- [view.rs:HOLD_ZOOM]
+- [view.rs:animated_zoom]
+- [view.rs:actual_size_zoom]
+- [view.rs:zoom_about]
+- [view.rs:rotate_about]
+- [view.rs:EDGE_SCROLL_ZONE]
+- [view.rs:EDGE_SCROLL_SPEED]
+- [view.rs:edge_scroll]
+- [view.rs:edge_scroll_pixels]
+- [view.rs:pan_pixels]
+- [view.rs:whole_pixels]
+- [view.rs:pan_ppp]
+- [view.rs:ScrollRest]
+- [view.rs:scroll_view]
+- [view.rs:scroll_by]
+- [view.rs:trackpad_turn]
+- [view.rs:Span]
+- [view.rs:Span::thumb]
+- [view.rs:Span::ratio]
+- [view.rs:scroll_spans]
+- [view.rs:scroll_tracks]
+- [view.rs:scroll_bars]
+- [view.rs:fine_steps]
+- [view.rs:wheel]
+- [view.rs:touch_gestures]
+
+## Invariants
+- [alternates_bar.rs:alternates_bar] Shown only when prefs.show_character_alternates, tool_wants_text(), !tool_busy(), character quads are non-empty, and the character box intersects xf.rect; glyph preview size px is clamped to 8.0..=256.0.
+- [alternates_bar.rs:character_quads] Returns Some only for NodeKind::Text and caches layout quads in egui temp data keyed by (st.uid, st.revision, id, a, b).
+- [alternates_bar.rs:place] Chooses the first candidate side inside area that does not intersect avoid (task_bar_rect), falling back to clamping the primary side into area.
+- [artboards.rs:canvas_name_galley] Skips rendering and returns None when !width.is_finite() or width < 24.0 (MIN_LABELLED_ARTBOARD), truncating to one row with '…'.
+- [artboards.rs:artboard_name_at] Returns None for non-artboard tools when there is at most one artboard, and avoids double-testing labels already managed by tool_labelled(app).
+- [artboards.rs:begin_artboard_name_edit] Refuses to start inline editing when the target artboard is locked.
+- [artboards.rs:commit_artboard_name] Trims input and skips invoking artboard.setProps if trimmed text is empty or unchanged.
+- [artboards.rs:artboard_name_editor] Cancels without committing on Escape and removes temp edit state if the artboard index becomes invalid or its rect is None.
+- [artboards.rs:artboard_name_field_rect] Enforces a minimum inline editor rect of 80.0x16.0; tool_name_rect clamps xf.zoom with .max(1e-9).
+- [context.rs:context_menu] Selects a hit top-level object via select.set on right-click only when not using the artboard tool, context_intertwine is None, and the object is not already selected; clears all app.ui.context_* fields when the menu is closed.
+- [context.rs:panel_drop] Ignores drops when ui.ctx().layer_id_at(pos) != resp.layer_id and skips PanelDrag::Paint when params.is_null().
+- [context.rs:selected_mesh_drop] Clamps zoom with .max(1e-9), forces path_only: false with minimum tolerance 5.0/zoom, and requires the hit leaf to be selected, editable, and NodeKind::Mesh.
+- [contour_bar.rs:contour_bar] Shown only when tool_id() == "contour", selection_bounds() is Some, and the selection includes at least one Path or Compound node; DragValue is clamped to -1e5..=1e5, commits only on drag_stopped()/lost_focus() when (v - shown).abs() > 1e-9, and disables Bake when standing(n) is None.
+- [cursor.rs:hover_cursor] Reuses cached app.canvas.hover_cursor when !still and (tool_id, mods) match, otherwise queries app.session.cursor only if app.hover_doc is Some.
+- [cursor.rs:hover_wait] Treats the initial ViewKey as already still (f64::NEG_INFINITY) and returns remaining wait only when elapsed time is within 0.0..HOVER_STILL_SECS (0.15s), preventing waits on backward clock jumps.
+- [cursor.rs:still_wait] Returns remaining wait only when slow is true, elapsed time for same_view is within 0.0..STILL_SECS (0.2s), and shown differs from key only in view fields (only_view_differs).
+- [cursor.rs:only_view_differs] Requires a.pixel.is_some() == b.pixel.is_some() and equality across all non-view fields of CacheKey.
+- [drag.rs:pen_pressure] Rejects non-finite touch forces, clamps force to 0.0..=1.0, and defaults to 1.0.
+- [drag.rs:frame_moves] Truncates pointer moves at a matching button-up event and downsamples moves to at most 64 entries (MAX) via step_by(moves.len().div_ceil(64)).
+- [drag.rs:tool_frame_moves] Always drains stylus.take_moves() via frame_moves even when !app.session.tool_wants_samples(), returning empty moves while retaining last_pose.
+- [drag.rs:drag_art_out] Only hands off artwork for tools "selection", "directSelection", or "groupSelection" during an active "Move" or "Copy" interaction, and only when non-selection tools have no partial or segment selection.
+- [drag.rs:space_lends_view_tools] Requires m.command || !app.session.tool_wants_text() for Space to lend view tools.
+- [drag.rs:apply_requests] Returns to the prior tool from trace_ignore_sampler.back on SwitchTool only if a preceding Dialog("imageTraceIgnoreColor", cancel: true) consumed the active sampler.
+- [fill.rs:fill_view] Clamps generated fill pixel dimensions fw and fh to 1..=u16::MAX and defaults non-positive key.ppp to 1.0.
+- [fill.rs:fill_uncovered] Clears app.canvas.fill unless app.canvas.key and app.canvas.shown exist, app.canvas.texture is Some, and the shown key differs from target key in view only; considers a fill usable only when only_view_differs(f, key) and key.zoom / f.zoom is in 0.5..=2.0.
+- [fill.rs:fill_uncovered] Submits a fill job only when uncovered gaps exist and neither the current fill nor worker.pending covers all four canvas corners within a 0.5 px margin, using kept_images_only, image_mips, dragging, !interacting, !may_copy, and !may_keep; clips gap polygons to UV 0.0..=1.0 and skips polygons with fewer than 3 vertices.
+- [fill.rs:shown_frame] Returns None when the screen affine determinant is non-finite or abs() <= 1e-12.
+- [fill.rs:uncovered] Drops uncovered screen strips whose perimeter is <= 0.0 or estimated width (2.0 * polygon_area / perimeter) is <= 0.5 pt.
+- [grid.rs:checker_tile] Caches the 2x2 nearest-repeat transparency texture in egui temp data under id and reuses it while [Color32; 2] matches.
+- [grid.rs:checker] Clamps repeat step per to at least 1e-9 to avoid division by zero.
+- [grid.rs:grid] Clamps subdiv >= 1, omits grid drawing when step * xf.zoom < 4.0 (or spacing * xf.zoom < 8.0 for dot style), and caps drawn lines per axis at 10_000.
+- [grid.rs:ruler_label] Picks 0..=7 decimal places matching step within 1e-9 (defaulting to 7), trims trailing fractional zeros, and normalizes zero/-0 strings to "0".
+- [grid.rs:ruler_input] Accepts ruler double-clicks only when the prior click on the same ruler occurred within max_double_click_delay; refuses guide creation/dragging with TRIM_VIEW_HIDES while app.ui.view.trim_view is enabled (cancelling an active drag until button release).
+- [grid.rs:ruler_input] Cancels a ruler origin drag without committing document.setRulerOrigin if the active document UID changes, trim_view toggles, window focus is lost, Escape is pressed, or release occurs off-canvas.
+- [grid.rs:rulers] Skips drawing a vertical left-ruler label if its top position is less than filled_to from the previous label.
+- [home.rs:recent] Caps displayed recent files at SHOWN = 6 and renders nothing when recent_files is empty.
+- [home.rs:recent_row] Truncates filename and folder labels to available width and exposes egui::Role::Button widget info labeled by filename.
+- [input.rs:handle_input] When a modal dialog is open (`modal`), canvas presses, finger taps, long touches, and view navigation are suppressed; in Presentation Mode (`app.ui.screen_mode == 3`) with `drag` in `None | Some(Drag::Present | Drag::Gesture)`, `present_step` handles the frame and returns before tool dispatch.
+- [input.rs:handle_input] Stylus eraser synchronization (`crate::stylus::sync_eraser_tool`) only runs when `drag.is_none()` and `ui.input(|i| i.pointer.has_pointer())`, and presses landing on an artboard name (`artboard_name_at`) defer to `name_press_id()` instead of starting a tool drag or emitting hover events while held.
+- [input.rs:wheel_view] Wheel turns active while a modal dialog is open set `canvas-wheel-muted` and stay muted until `InputState::is_scrolling` ends, zeroing `turn.glide` while muted and restricting zoom/scroll/rotation to `resp.hovered() && !muted`.
+- [input.rs:drag_held] Frame delta `unstable_dt` for `Drag::ZoomScrub` and `app.session.tool_tick` is capped at `0.25` seconds (`min(0.25)`).
+- [input.rs:edge_scroll_held] Edge scrolling during a held tool drag requires pointer movement of at least `EDGE_SCROLL_SLOP` (`3.0` pt) from press (`armed`), `!f.modal`, `pointer.has_pointer()`, and `on_canvas(ui, f.resp, p)`.
+- [input.rs:drag_released] `Drag::ZoomBox` clamps `vm.zoom` to `0.0313..=640.0` when the marquee exceeds `8.0 x 8.0` px; `Drag::Tool` only dispatches trailing drag moves before `PointerKind::Up` when `tool_drag_doc_id()` was recorded so clicks with minor jitter do not become drags.
+- [outline.rs:too_many_anchors] Enforces the `OVERLAY_MAX_ANCHORS` (`100_000`) point budget using `checked_sub` and short-circuits traversal once exceeded; clip groups count only their first child and envelopes do not traverse `editing_children()`.
+- [outline.rs:walk_drawn] Halts recursion at `NodeKind::Envelope` and visits only the first child (clipping path) of clipping nodes (`n.clips()`), excluding clipped artwork.
+- [outline.rs:to_screen_path] Flattens paths via bounded `vectorcraft_geom::flatten` at `0.25` screen px tolerance and only retains polylines with `cur.len() > 1`.
+- [outline.rs:hit_with] Computes `HitOptions::tol` as `prefs.selection_tolerance / zoom`, honors `isolation` scope and `!app.ui.view.guides_shown()`, and returns `None` if no active document exists.
+- [overlays.rs:hover_highlight] Only draws hover outlines when smart_guides and object_highlighting are enabled, snap_to_grid and pixel_preview are off, no tool is busy, the active tool is selection/directSelection/groupSelection, the hit node is unselected, and !too_many_anchors([*n]).
+- [overlays.rs:HandleLook::of] Clamps prefs.anchor_size to 1..=7 before computing grow.
+- [overlays.rs:selection_overlay] Hides anchor/dot marks while crate::dialogs::halftone::previewing(app) is true and falls back to bounding-box strokes when too_many_anchors holds.
+- [overlays.rs:dashes_from] Returns early when line.len() < 2 and defaults non-finite dash phase values to 0.0.
+- [overlays.rs:SharedPaths::mesh] Reuses a cached Arc<Mesh> only when Arc::ptr_eq matches the path and SharedKey (view, clip, stroke, dash, pixels_per_point, tessellation) is equal; keeps Arc<BezPath> alive in SharedMesh so the pointer key cannot be reused while cached.
+- [overlays.rs:draw_overlays] Replaces shared.meshes via std::mem::take so any SharedPath mesh not drawn in the current frame is dropped, and clamps the SelectionMarquee badge inside p.clip_rect().
+- [overlays.rs:overlay_hover_text] Ignores HoverText entries with non-finite or non-positive radius/center, clips interaction rects to xf.rect, and suppresses tooltips when quiet, any pointer button is down, or taken(p) is true.
+- [overlays.rs:distance_guide] Draws end ticks only when len > 0.0 && len.is_finite() and chooses black or white text based on color luma > 150.0.
+- [panes.rs:Layout::from_params] Defaults to Layout::Grid when "layout" is omitted and returns Err(String) for any unrecognized string or non-string value.
+- [panes.rs:layout_cells] Returns an empty Vec for n == 0 and clamps column count to 1..=n.
+- [panes.rs:shown_windows] Caps panes to layout.panes(docked.len()) and substitutes active into the last pane when active is docked but outside the first k windows.
+- [panes.rs:tile] Leaves tiled, tile_layout, and views unchanged when fewer than 2 windows are open (n < 2).
+- [panes.rs:tiled_area] Retains shown, pending, fits, and outlines entries only for currently live tiled/floating slots, and unfits a view only when its slot moved or its normalized layout cell changed.
+- [panes.rs:draw_pane] Bounds pane render pixel dimensions using frame_ppp against max_texture_side and clamps width and height to 1..=u16::MAX.
+- [panes.rs:Outlines::shows] Invalidates cached outline shapes unless revision, Weak::ptr_eq document identity, affine coefficients, and selection.objects all match.
+- [panes.rs:outline_shapes] Falls back to stroking the unioned geometric bounds when too_many_anchors holds for the selected nodes.
+- [quick_pen_bar.rs:quick_pen_bar] Only renders when `app.ui.quick_pen_bar` is true, `app.session.tool_id() == quickpen::ID`, a document is active, and no canvas drag (outside the bar and not on its grip handle) is in progress ([quick_pen_bar.rs:canvas_drag]).
+- [quick_pen_bar.rs:unpinned] Toolbar position is clamped inside `xf.rect.shrink(8.0)` ([quick_pen_bar.rs:keep_in]); unpinned drag offsets are keyed by `(doc, drawing)` and revert to `home` if the offset rect would cover `end`.
+- [quick_pen_bar.rs:beside] Places the toolbar `GAP` (24.0) from `end` on the arrival side of `dir`, flipping to the opposite side only when overflow outside `room` is strictly smaller.
+- [quick_pen_bar.rs:quick_pen_bar] Command errors from `app.run(...)` are stored in `app.ui.status` rather than panicking.
+- [raster.rs:color_image] Both `color_image` and `color_image_owned` ([raster.rs:color_image_owned]) check `width * height * 4 == img.pixels.len()` with `saturating_mul` and fall back to a transparent image of that size on mismatch.
+- [raster.rs:changed_pixels] Returns `None` (full render) if `opts.mask_view.is_some()`, view/options/key mismatch, texture is absent, frame came from worker, or a worker job is pending; dirty bounds are quantized to eighths via [raster.rs:in_steps] and rejected (`None`) if covering more than half the frame.
+- [raster.rs:render_job] Pan pixel reuse from `kept` occurs only when `job.may_copy`, [raster.rs:only_position_differs] holds (no `mask_view` or pixel preview, identical scale/rot/ppp/dimensions and linear transform `[..4]`), translation is within `WHOLE_PIXEL` (1e-6) of an integer `< u16::MAX` ([raster.rs:whole_pixel_pan]), [raster.rs:exposed_parts] covers at most half the frame, and no exposed part sets `r.stats.view_sized > 0` ([raster.rs:composed_frame]).
+- [raster.rs:render_job] `kept` is updated only when `job.may_keep`, `moved == 0`, `r.stats.view_sized == 0`, `img.pixels.len() <= MAX_KEPT_BYTES` (64 MiB, [raster.rs:MAX_KEPT_BYTES]), and rendered dimensions match `(job.w, job.h)`; `kept` pixels stay unconverted sRGB and are stored only if no prior frame was kept or `only_position_differs`.
+- [raster.rs:frame_ppp] Clamps `max_side` to `[1, u16::MAX]` and scales `ppp` down so `size.x.max(size.y) * ppp` does not exceed `max_side`.
+- [raster.rs:pixel_region] Returns `None` unless projected document bounds are all finite, `< 1e9` in magnitude, non-empty, and `<= max_side.min(16384)` on each axis.
+- [selection_marks.rs:ObjectMarks::current] Cached per-object marks are valid only while the `Node` `Arc` pointer matches (`Weak::as_ptr == Arc::as_ptr`), layer color and partial anchor set match, symbol-using nodes match `(st.uid, st.revision)`, and pan delta on both axes is `<= MAX_PAN` (16,384.0, [selection_marks.rs:MAX_PAN]).
+- [selection_marks.rs:SelectionMarks::paint] Any change in `MarkLook` clears all cached marks and falls back to an uncached [selection_marks.rs:draw_once] pass for that frame.
+- [selection_marks.rs:SelectionMarks::trim] Clears all cached marks when kept vertices and points exceed `MAX_KEPT` (8,000,000, [selection_marks.rs:MAX_KEPT]); template, dot, and disc caches clear upon reaching `MAX_TEMPLATES` (256, [selection_marks.rs:MAX_TEMPLATES]).
+- [selection_marks.rs:Composer::handles] Direction handles reuse cached tessellated spans only when `!line.rounded` ([selection_marks.rs:is_rounded_line]) or pan delta is whole device pixels; level/upright [selection_marks.rs:Composer::marks] `Mark::Segment` lines always re-tessellate for pixel rounding.
+- [selection_marks.rs:SelectionMarks::compose] Direction handles are emitted only when `options.all_handles` is true or at most one anchor across selected objects shows handles (`with_handles <= 1`, also enforced in [selection_marks.rs:draw_once]).
+- [task_bar.rs:bar_layout] Returns None when room < BAR_HANDLE + BAR_GAP + BAR_MORE, max_rows == 0, or 1 + chip_rows.len() > max_rows; any action wider than room or requiring a row >= action_rows (and all subsequent actions) maps to None so overflow actions preserve order in More Options.
+- [task_bar.rs:bar_max_rows] Clamps calculated row capacity with .max(0.0) before casting to usize.
+- [task_bar.rs:blank_canvas_anchor] Uses checked_sub(1) on artboard count and clamps the active artboard index with .min(last) before indexing st.doc.artboards.
+- [task_bar.rs:task_bar] Clamps the bar's screen position inside xf.rect.shrink(8.0) via keep_in, only applies task_bar_place.offset when its stored document uid matches the active document, and omits font controls when room < crate::panels::character::task_bar_min_room() or layout lacks a font row.
+- [task_bar.rs:smooth_tool_on_paths] and [task_bar.rs:images_with_other_art] Cache selection predicates in egui::Context temp storage keyed by (st.uid, st.revision) so stale results are invalidated on any document or selection change.
+- [task_bar.rs:read_hidden_task_bar_actions] Drops unknown action IDs and treats non-array JSON preference values as an empty set instead of failing deserialization.
+- [tool_overlays.rs:hidden_chars_overlay] Per-node cached hidden character marks are reused only when Arc::ptr_eq matches, cleared when FontDb generation or hyphenation exceptions change, and dropped for unvisited/invisible/off-screen nodes.
+- [tool_overlays.rs:spelling_overlay] Per-node spelling underlines are reused only when Arc::ptr_eq matches, cleared when font generation, hyphenation exceptions, custom dictionary generation, document uid, or spelling_ignored count change, and omit invisible nodes or nodes with visible effects (auto_spell_checks).
+- [tool_overlays.rs:misspelled_word_at] Returns None if the topmost visible text node at the point (with Intertwine children sorted by intertwine::tier_at) is locked (directly or via an ancestor) or has visible appearance effects.
+- [tool_overlays.rs:MAX_UNDERLINED] Auto Spell Check caps misspelled word checking per text object at 1_000 words.
+- [tool_overlays.rs:wavy_line] Skips non-finite or < 1.0 px segments and clamps step count to 1..=4_000 (at most 2,000 waves per line).
+- [tool_overlays.rs:original_path_overlay] Draws nothing when total anchor count across original paths exceeds OVERLAY_MAX_ANCHORS.
+- [tool_overlays.rs:live_paint_gap_overlays], [tool_overlays.rs:slice_overlay], [tool_overlays.rs:print_tiling_overlay] Cached geometry is keyed by (st.uid, st.revision).
+- [tool_overlays.rs:mirror_axis_overlay], [tool_overlays.rs:trace_split_overlay], [tool_overlays.rs:grid_repeat_overlay], [tool_overlays.rs:radial_repeat_overlay] Only render when active tool is "selection" and app.ui.view.bounding_box is enabled (and !app.outline_view() for trace_split_overlay), skipping non-finite coordinates; radial_repeat_overlay skips circles with screen radius outside (0.5, 20_000.0).
+- [view.rs:fit_zoom], [view.rs:zoom_about] View zoom is clamped to 0.0313..=640.0.
+- [view.rs:drag_rotation], [view.rs:rotate_about] View rotation is normalized via vectorcraft_geom::normalize_deg; drag_rotation snaps to 15.0-degree increments when snap is true.
+- [view.rs:animated_zoom] Requires both p.animated_zoom and p.gpu_performance to be true.
+- [view.rs:actual_size_zoom] Returns 96.0 / 72.0 when display_print_size is true, else 1.0.
+- [view.rs:edge_scroll] Returns None if pointer is outside rect, coordinates/dt are non-finite, or dt <= 0.0; caps dt at 0.1 s, clamps zone width/height to half canvas size, and normalizes corner vectors so total speed never exceeds EDGE_SCROLL_SPEED (900.0).
+- [view.rs:edge_scroll_pixels], [view.rs:scroll_by] Scrolls step by rounded whole device pixels while preserving sub-pixel remainder across consecutive calls; edge_scroll_pixels preserves an axis remainder when by == 0.0, and scroll_by discards remainder if (doc, vm.center, vm.zoom, vm.rotation, ppp) changed.
+- [view.rs:trackpad_turn] Ignores rotation events when multi_touch().is_some() or delta is 0.0/non-finite; withholds turning until accumulated angle reaches ROTATE_DEAD_ZONE (5.0 deg) and resets after ROTATE_GESTURE_END (0.25 s).
+- [view.rs:Span::thumb] Clamps thumb size to [MIN_THUMB.min(len), len] (MIN_THUMB = 20.0) and offset to [0.0, (len - size).max(0.0)].
+- [view.rs:wheel] Resets WheelTurn state after 1.0 s during a trackpad gesture or 0.150 s otherwise; converts Cmd/Ctrl wheel zoom (excluding pinch events) to horizontal scroll under ctrl_wheel_scrolls_sideways unless Alt, fine touchpad steps, or multi_touch() is active.
+- [view.rs:touch_gestures] Ignores contacts and clears stored Taps when modal is true; gestures only start within rect, and multi-finger tap commands only execute when app.ui.screen_mode < 3.
+
+## Side Effects
+- [alternates_bar.rs:character_quads] Caches text layout quads in egui context temp data.
+- [alternates_bar.rs:alternates_bar] Draws an egui::Area overlay and triggers glyph replacement (found.pick) or opens the Glyphs panel alternates view (glyphs::show_alternates) on click.
+- [artboards.rs:select_named_artboard] Mutates active view artboard index and updates artboard tool selection/active option.
+- [artboards.rs:begin_artboard_name_edit] Writes ArtboardNameEdit into egui temp data.
+- [artboards.rs:commit_artboard_name] Runs engine command "artboard.setProps".
+- [artboards.rs:artboard_name_editor] Reads, updates, and removes ArtboardNameEdit in egui temp data.
+- [context.rs:context_menu] Mutates app.ui.context_* state, runs "select.set", and dispatches clicked menu commands via crate::menus::invoke.
+- [context.rs:panel_drop] Renders swatch drag preview and executes engine commands ("library.use", "symbol.placeFromDocument", "symbol.addFromLibrary", "object.mesh.setPointColor", "brush.placeArt", "paint.setFill"/"paint.setStroke", "appearance.copyFrom", "graphicStyle.apply", "brush.apply", "brush.addFromLibrary"), reporting errors to app.status.
+- [contour_bar.rs:contour_bar] Reads/writes/removes temporary offset value in egui data, draws an egui::Area bar, runs "tool.setOption", "addon.contour.set", and "effect.expandAppearance", and writes errors to app.ui.status.
+- [cursor.rs:hover_cursor] Updates app.canvas.hover_cursor cache.
+- [cursor.rs:hover_wait] Mutates the passed &mut Option<(ViewKey, f64)> state.
+- [cursor.rs:still_wait] Mutates the passed &mut Option<(CacheKey, f64)> state.
+- [drag.rs:end_document_drag] Removes Drag and Pos2 entries from egui temp data.
+- [drag.rs:tool_drag_moved] Writes Point to egui temp data.
+- [drag.rs:tool_drag_mods_changed] Writes (Mods, bool) to egui temp data.
+- [drag.rs:backquote_seen] Writes bool to egui temp data.
+- [drag.rs:pen_pressure] Writes f32 to egui temp data.
+- [drag.rs:frame_moves] Consumes buffered stylus moves via StylusFeed::take_moves.
+- [drag.rs:drop_press] Calls app.session.drop_tool_press, clears egui DragAndDrop payload, and sets Drag::Gesture in temp data.
+- [drag.rs:drag_art_out] Calls craft_ui::docking::route_app_drag and widgets::drag_art.
+- [drag.rs:release_over_panel] Invokes super::release_on_noted, crate::document_drag::cleanup, updates temp data, and may call end_art_move.
+- [drag.rs:end_art_move] Cancels active session interaction, dispatches PointerKind::Up, and clears canvas drag temp data.
+- [drag.rs:dispatch] Calls app.session.pointer, notes tool use, updates active view artboard index, and calls apply_requests.
+- [drag.rs:apply_requests] Opens tool dialogs, activates panels via "window.panel.activate", switches/returns tools, sets app.status, triggers place_from_cursor or document_drag::begin, and calls after_journaled_edit.
+- [fill.rs:fill_uncovered] Polls and submits jobs to app.canvas.fill_worker (capturing ScopeHandle::capture()), updates app.canvas.fill, creates/updates GPU texture "canvas-fill" via ctx.load_texture or tex.set, and adds a textured Mesh shape to painter.
+- [grid.rs:checker_tile] Allocates a GPU texture ("transparency grid") via ctx.load_texture and reads/writes egui context temp data.
+- [grid.rs:checker] Adds a textured Mesh shape to egui::Painter.
+- [grid.rs:textured_quad] Adds a textured Mesh shape to egui::Painter.
+- [grid.rs:grid] Draws line segments or colored-rect mesh dots onto egui::Painter.
+- [grid.rs:ruler_input] Reads/mutates ui temp data (click timestamps, trim-cancel flags, OriginDrag), sets app.ui.view.guides = true on canvas guide drags/double-clicks, reports errors via app.status, invokes commands (guide.add, document.resetRulerOrigin, document.setRulerOrigin, and context-menu commands via crate::menus::invoke), and drives app.session.ruler_guide / ruler_origin_drag / end_ruler_origin_drag.
+- [grid.rs:rulers_hidden] Removes OriginDrag from ui temp data and calls app.session.end_ruler_origin_drag().
+- [grid.rs:rulers] Draws filled rects, line segments, and tick/label text onto ui.painter().
+- [home.rs:home] Paints background rect and renders scrollable child UI.
+- [home.rs:home_content] Invokes commands file.newDialog, file.open, and file.new via app.run on user clicks and renders community links.
+- [home.rs:learn] Invokes command learn.show via app.run on tutorial button clicks and writes failures to app.status.
+- [home.rs:recent] Calls crate::io::open_reporting when a recent-file row is clicked.
+- [input.rs:handle_input] Binds stylus repaint callbacks to `ui.ctx()` (`feed.bind_repaint`), stops active egui text input on primary canvas press, clears `app.ui.flyout`, mutates egui temp memory (`canvas-mods`, `canvas-hovered`, `canvas-hover-context`, `name_press_id()`, `drag_id()`), polls `app.session.tool_poll` with `apply_requests`, dispatches `PointerEvent`s to `app.session`, and requests egui repaints (`request_repaint` / `request_repaint_after(16ms)`).
+- [input.rs:begin_drag] Stores drag state in egui temp data (`drag_id()`, `drag_pos_id()`, `drag_layer_id()`, `tool_press_doc_id()`, `edge_scroll_id()`, `zoom_space_free_id()`, `ignore_sampler_primary_id()`), starts `crate::document_drag::begin`, records tool usage (`crate::shortcuts::note_tool_use`), notifies `app.session` (`tool_press_elsewhere`, `tool_hover_ended`), and dispatches `PointerKind::Down`.
+- [input.rs:drag_held] Mutates `app.view_mut()` (`center`, `zoom`, `rotation`), draws zoom marquees to `ui.painter()`, clears `egui::DragAndDrop` payload when `Drag::Art` re-enters the canvas, dispatches `PointerKind::Drag` events, and runs `app.session.tool_tick` with `apply_requests`.
+- [input.rs:drag_released] Clears drag keys from egui temp data, updates `app.view_mut()` zoom/center, sets `"suppressFitClick"` tool option for `"artboard"` double-clicks, cancels active session interaction (`app.session.cancel_interaction()`) on off-canvas `Drag::Art` release, and dispatches `PointerKind::Up`.
+- [input.rs:double_click] Triggers `begin_artboard_name_edit` or dispatches `PointerKind::DoubleClick` (and sets `"prevTool"` plus synthetic `Down`/`Up` when switching from another tool to `"type"`).
+- [input.rs:marquee_through] Appends `Shape::line` and `Shape::dashed_line` shapes to `egui::Painter`.
+- [outline.rs:stroke_path] Appends `Shape::line` shapes to `egui::Painter`.
+- [overlays.rs:selection_overlay] Mutates marks (SelectionMarks) via marks.paint(...).
+- [overlays.rs:ime_geometry] Updates app.ime_caret_rect to None or Some((r, r)) based on tool text input state and viewport visibility.
+- [overlays.rs:draw_overlays] Updates shared.meshes (evicting unused cached meshes and inserting newly tessellated ones).
+- [overlays.rs:overlay_hover_text] Registers egui hover widgets via ui.interact and displays tooltips via resp.on_hover_text.
+- [panes.rs:Panes::upload] Allocates or updates GPU textures in egui::Context (ctx.load_texture / tex.set) and mutates self.shown.
+- [panes.rs:Panes::draw] Spawns a background ThumbWorker thread ("arrange-panes") on first use, submits off-thread render jobs or initializes/runs an on-thread vectorcraft_render::Renderer, and mutates self.pending and self.worker.
+- [panes.rs:render_pane] Sets active document CMS profiles via vectorcraft_color::cms::with_active during rendering and converts pixels with crate::display_profile::convert_over.
+- [panes.rs:tile] Docks all floating windows, updates app.ui.tiled, app.ui.tile_layout, and app.ui.home, and marks all views unfitted.
+- [panes.rs:consolidate] Sets app.ui.tiled = false, docks all windows, and clears app.canvas.panes.
+- [panes.rs:tiled_area] Clears app.ui.tiled when no documents remain, mutates app.canvas.panes state and view fitted flags, sets cursor icons via ui.ctx().set_cursor_icon, activates clicked windows (show_window), and drops carried drag artwork onto panes (drop_on_pane).
+- [panes.rs:note_drop] Appends pane drop-target rectangles and layer IDs to app.canvas.windows.drops.
+- [panes.rs:release_on_noted] Consumes carried drag data via crate::document_drag::take_for_pane and drops it onto the target pane via drop_on_pane.
+- [panes.rs:noted_cursor] Updates the egui cursor icon via ctx.set_cursor_icon when hovering a noted pane during a drag.
+- [panes.rs:pane] Executes draw_pane under vectorcraft_color::cms::with_active, updating app.canvas.panes (outlines, outlines_made, shown, pending) and fitting unfitted views.
+- [quick_pen_bar.rs:quick_pen_bar] Renders a floating `egui::Area` (`Order::Middle`), reads/writes egui temporary data (`bar_id().with("handle")`), sets cursor icons (`Grab`/`Grabbing`), requests repaint on handle drag, mutates `app.ui.quick_pen_bar_place` and `app.ui.status`, and dispatches commands via `app.run`.
+- [raster.rs:upload] Creates or updates the `"canvas"` GPU/egui texture in `app.canvas.texture` via `ctx.load_texture` / `tex.set`.
+- [raster.rs:render_job] Mutates `kept: &mut Option<KeptFrame>`, invokes `vectorcraft_render::Renderer::render`, and converts output pixels in place via `crate::display_profile::convert_over`.
+- [raster.rs:changed_pixels] Calls `app.canvas.renderer.changed` to diff document/placed-document changes.
+- [selection_marks.rs:SelectionMarks::paint] Queries `egui::Context` font image size, tessellation options, and `pixels_per_point`, and appends cached `Mesh` or plain shapes to `egui::Painter` (via [selection_marks.rs:tessellated] and `p.add`).
+- [task_bar.rs:task_bar] Writes temp state ("offered", "fonts", "layout") to ui.ctx().data_mut, updates app.ui.task_bar_place (pin_at, offset, shown_at), sets cursor icon and calls ui.ctx().request_repaint() when dragged, sets app.session.fill_active and invokes app.run("window.panel.activate", ...) for Swatches on Fill/Stroke chip clicks (recording errors into app.ui.status), and dispatches commands via crate::menus::invoke or crate::panels::artboards::{duplicate_picked, open_rearrange}.
+- [task_bar.rs:smooth_tool_on_paths] and [task_bar.rs:images_with_other_art] Insert cached ((u64, u64), bool) entries into egui::Context temporary data.
+- [tool_overlays.rs:hidden_chars_overlay], [tool_overlays.rs:spelling_overlay], [tool_overlays.rs:live_paint_gap_overlays], [tool_overlays.rs:slice_overlay], [tool_overlays.rs:print_tiling_overlay] Mutate per-frame/per-revision caches on app.canvas (hidden_chars, spelling, live_paint_gaps, slices, print_tiling).
+- [tool_overlays.rs:misspelled_word_at] Executes "text.spelling.suggest" via app.session.execute on the active session.
+- [tool_overlays.rs:hidden_chars_overlay], [tool_overlays.rs:spelling_overlay], [tool_overlays.rs:original_path_overlay], [tool_overlays.rs:nine_slice_overlay], [tool_overlays.rs:slice_overlay], [tool_overlays.rs:print_tiling_overlay], [tool_overlays.rs:shaper_widget_overlay], [tool_overlays.rs:mirror_axis_overlay], [tool_overlays.rs:trace_split_overlay], [tool_overlays.rs:grid_repeat_overlay], [tool_overlays.rs:radial_repeat_overlay], [tool_overlays.rs:rotate_view_dial] Emit shapes and text to egui::Painter.
+- [view.rs:fit], [view.rs:zoom_about], [view.rs:rotate_about], [view.rs:pan_pixels] Mutate View state (center, zoom, rotation, fitted).
+- [view.rs:scroll_view], [view.rs:trackpad_turn], [view.rs:scroll_bars] Read and mutate egui temporary UI data (ScrollRest, TrackpadTurn, ThumbDrag), mutate active View, and [view.rs:scroll_bars] paints scroll bars via ui.painter().
+- [view.rs:touch_gestures] Reads/mutates/removes egui temporary Taps and Drag::Gesture state, calls drop_press to roll back tool interactions on cancel/multi-finger gestures, and executes multi-finger tap commands via crate::menus::invoke.
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

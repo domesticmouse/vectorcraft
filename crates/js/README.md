@@ -1,0 +1,7 @@
+# crates/js
+
+## Overview
+All implementation modules are grouped under `./src`, spanning front-end lexing and parsing (`lib`, `token`, `lexer`, `chars`, `regexp`, `ast`, `parser`, `error`), bytecode compilation (`compiler`), and runtime execution (`realm`, `interp`, `number`, `date_builtins`, `file_classes`, `host`, and `builtins::extensions`). The front end tokenizes and parses UTF-8 and UTF-16 inputs into flat `u32`-indexed `Ast` arenas while enforcing strict-mode rules, ECMA-262 5.1 regex syntax checks, and configurable source-unit and nesting-depth limits (`DEFAULT_MAX_DEPTH = 200`, `max_source_units = 64 << 20`) without native recursion on deep chains. At runtime, `Realm` and the `Interp` bytecode VM compile and execute resumable slices over a mark-sweep GC heap bounded by fuel, heap, frame, reentry, and `Arc<AtomicBool>` `Interrupt` limits, delegating ExtendScript `File`/`Folder` I/O, pausable dialogs, code observation, and custom objects/functions to host callbacks alongside `SystemTime` wall-clock reads and `getrandom` entropy seeding.
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `crates/js/src` (`vectorcraft-js`) implements a `#![forbid(unsafe_code)]` ECMAScript 5.1 (plus Annex B/C, optional E4X + XPath 1.0, and ExtendScript `File`/`Folder`/script extensions) parser, bytecode compiler/verifier, mark-sweep GC heap, and fuel/heap/frame/reentry/interrupt-bounded bytecode VM.

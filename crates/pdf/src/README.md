@@ -1,0 +1,95 @@
+# crates/pdf/src
+
+## Overview
+`crates/pdf/src` implements the `vectorcraft-pdf` crate (`lib.rs`) for safe, standards-compliant PDF export, printing, metadata inspection, and bounded PDF import:
+
+- **Top-Level API & Configuration (`lib.rs`, `settings.rs`, `presets.rs`)**: Defines option/report/error types (`PdfOptions`, `ImportOptions`, `ImportReport`, `ExportReport`, `PdfError`), re-exports public entry points, validates serde-serializable export/print settings (`PdfSettings`, `Standard`, `Compatibility`, `choice!`), and provides 7 built-in export presets (`PdfPreset`).
+- **Export & Print Pipeline (`export/`, `export.rs`, `surface.rs`, `output.rs`, `images.rs`, `marks.rs`, `forms.rs`, `lab_spot.rs`, `print.rs`)**: Manages document export (`Exporter`, `export/`) via `krilla` and a page-space-preserving `Surface` wrapper, handling page-size/`UserUnit` validation, scene-graph rendering, ICC profile tagging, LUT pixel/CMYK color conversion (`ColorOut`), image decoding/downsampling/re-encoding, bleed/trim/media boxes, printer's marks, form XObject post-processing (OCG layers, overprint, invisible text), Lab spot alternates, and composite or separation print jobs with tiling, copy layout, and layer filtering.
+- **Post-Processing, Standards, Security & Low-Level Patching (`post.rs`, `pdfx.rs`, `file_info.rs`, `piece_info.rs`, `editing.rs`, `linearize.rs`, `encrypt.rs`, `encrypt/lexer.rs`, `patch.rs`, `syntax.rs`)**: Runs ordered post-processing (thumbnails, Illustrator `PieceInfo` private data, `Preserve Editing` embedded native document attachment and FNV-1a page-hash sealing/inspection, ISO 32000-1 Annex F linearization/hint tables, and standard security handler encryption/password recovery); validates PDF/X compliance; reads/writes Info dictionaries and ISO 16684-1 XMP packets; and performs span-aware indirect object lexing/parsing (`Lexer`, `Tok`, `Obj`) and incremental cross-reference patching.
+- **Bounded PDF Import & Safety Checks (`pages.rs`, `streams.rs`, `import/`, `import.rs`, `import_scan.rs`, `import_color.rs`, `import_image.rs`, `import_mask.rs`, `import_shading.rs`, `import_text.rs`, `import_lines.rs`)**: Enforces pre-open stream/file budgets and hostile-object/nesting/decryption checks (`Opened`, `open_pdf`); extracts page geometry and bounded Illustrator `PieceInfo`; performs bounded pre-interpretation scanning of OCGs, content/form streams, overprint state, ink assignments, and font/Type 3/vertical CID metrics; and reconstructs native colors, images, soft masks, budgeted shadings/gradients/meshes, Type 3/ActualText runs, `TextLine` blocks, and stroked-text/area-type blocks under strict object, recursion, memory, and replay budgets.
+
+## Interface
+- [lib.rs:PdfOptions] pub struct holding export settings, artboards, title, display_doc_title, timestamps, native bytes, private_data, and thumbnails; includes PdfOptions::uncompressed
+- [lib.rs:ImportOptions] pub struct configuring max_pages, artboard_gap, pages, crop, password, text_as, layers, and uncalibrated_rgb; implements Default
+- [lib.rs:ImportReport] pub struct returning document, warnings, native, only_text, and user_unit
+- [lib.rs:ExportReport] pub struct returning bytes, warnings, and setting_notes
+- [lib.rs:PdfError] pub enum deriving thiserror::Error and PartialEq with variants NoArtboards, BadArtboard, Unsupported, Write, Cancelled, Parse, NoPages, BadSetting, NeedsPassword, WrongPassword, BadPage, PostScript, PlaceholderOnly and From<craft_pdf::write::WriteError>
+- [lib.rs:export] pub re-exports check_page_sizes, export, export_with_report, page_areas from export.rs (implemented in [entry.rs:export], [entry.rs:export_with_report], [entry.rs:page_areas], [entry.rs:check_page_sizes])
+- [export.rs:Exporter] pub(crate) struct<'a> holding PDF export state, caches, color/text/layer flags, and symbol node budgets (with [exporter.rs:Exporter::new], [exporter.rs:Exporter::shows_transparency])
+- [import.rs:import] pub fn re-exported from entry module along with import_opened, import_with_report, holds_outlines, is_glyph_outlines, is_outlines_note
+- [pages.rs:Opened] pub struct holding pub(crate) pdf: Pdf and exposing pub methods info, editing, has_editing_file, editing_search_cut, illustrator_data, has_illustrator_data, file_info, page_count, trim_pages, page_bleed
+- [pages.rs:open_pdf] pub fn open_pdf(bytes: &[u8], password: Option<&str>) -> Result<Opened, PdfError>
+- [pages.rs:illustrator_data_without_pdf_part] pub fn illustrator_data_without_pdf_part(bytes: &[u8], password: Option<&str>) -> Option<IllustratorData>
+- [settings.rs:PdfSettings] pub struct PdfSettings (camelCase serde) with methods check, check_values, writes_layers, pdf13, clear_passwords, and warnings
+- [settings.rs:Standard] pub enum Standard (None, PdfA2b, PdfX1a, PdfX3, PdfX4) with methods allows and version
+- [settings.rs:Compatibility] pub enum Compatibility (Pdf13, Pdf14, Pdf15, Pdf16, Pdf17, Pdf20) with methods has_layers and has_user_unit
+- [presets.rs:builtin_presets] Public function returning the 7 built-in PdfPreset definitions
+- [print.rs:print] pub fn print(doc: &Document, opts: &PrintOptions) -> Result<PrintReport, PdfError>
+- [print.rs:preview] pub fn preview(doc: &Document, set: &PrintSettings) -> Result<PrintPreview, PdfError>
+- [editing.rs:editing_with] pub fn editing_with(bytes: &[u8], password: Option<&str>) -> Option<Editing>
+- [file_info.rs:FileInfo] pub struct holding optional title, author, author_title, description, keywords, rating, copyright_notice, copyright_url, copyrighted, created, and modified metadata fields
+- [file_info.rs:file_info] pub fn file_info(bytes: &[u8], password: Option<&str>) -> Option<FileInfo>
+- [encrypt.rs:protect_keeping] pub(crate) fn protect_keeping(pdf: Vec<u8>, set: &PdfSettings) -> Result<(Vec<u8>, Option<Cipher>), PdfError>
+- [lexer.rs:Lexer] Crate-visible Cloneable byte-slice PDF lexer alongside [lexer.rs:Tok] and span-retaining [lexer.rs:Obj] (with Obj::get, Obj::name, Obj::int, Obj::string, Obj::first_string, Obj::strings)
+- [output.rs:ColorOut] pub(crate) struct managing PDF export color conversion, ICC profile inclusion, and output intent/catalog writing with methods new, device_cmyk, blends_cmyk, cmyk_icc, cmyk_profile, color, cmyk, pixels, image_srgb_intent, converts_grey_images, converts_tagged_pixels, tagged_pixels, cmyk_image_icc, cmyk_tag, source_profiles, cmyk_pixels, write_catalog
+- [images.rs:recode] pub(crate) fn resampling, color-converting, profile-handling, and re-encoding gray/RGB/mono images per CompressionSettings and output options
+- [forms.rs:finish] pub(crate) fn finish(pdf: Vec<u8>, doc: &Document, set: &PdfSettings, layers: bool, overprint: bool, invisible: bool) -> Result<Vec<u8>, PdfError>
+- [pdfx.rs:verify] Crate-visible PDF/X compliance checker for transparency, color spaces, and embedded fonts
+- [post.rs:finish] Crate-visible post-processing pipeline applying thumbnails, PieceInfo, editing seal, fast-web-view linearization, and encryption
+- [linearize.rs:write] pub(crate) fn write(pdf: &[u8], plan: &Plan, cipher: Option<&mut Cipher>) -> Result<Vec<u8>, PdfError>
+- [streams.rs:unsafe_file_streams] pub(crate) fn unsafe_file_streams(pdf: &[u8]) -> bool
+- [import_scan.rs:scan_page] pub(crate) fn scan_page(page: &Page<'_>, ocgs: &mut Ocgs, all_on: bool, fonts: &mut FontNames, max_form_bytes: usize) -> Result<Scan, PdfError>
+- [import_text.rs:TextLine] pub(crate) struct accumulating glyphs on one baseline with public fields ink: Vec<Rect>, held: Vec<Node>, and has_type3: bool
+- [actual_text.rs:ActualText] pub(super) struct tracking outermost ActualText span depth, ownership, pending replacement string, and empty-text status; paired with [actual_text.rs:Builder::actual_glyph] and [actual_text.rs:Builder::actual_type3_glyph]
+- [builder.rs:Builder::new] pub(super) constructor initializing page/document import state, node allocation ([builder.rs:Builder::id]), warnings ([builder.rs:Builder::warn]), and page/OCG/overprint traversal ([builder.rs:Builder::begin_page], [builder.rs:Builder::end_page], [builder.rs:Builder::path_overprint], [builder.rs:Builder::walked], [builder.rs:Builder::glyph_overprint], [builder.rs:Builder::current_group])
+
+### Subdirectories
+- [encrypt](./encrypt/README.md) — `crates/pdf/src/encrypt/lexer.rs` implements a crate-internal, non-panicking PDF lexer and shallow span-retaining object parser (`Lexer`, `Tok`, `Obj`) designed to extract dictionaries, strings with byte spans, integers, and indirect object headers/references from raw PDF bytes.
+- [export](./export/README.md) — `crates/pdf/src/export` implements VectorCraft's `krilla`-based PDF export pipeline, handling page-size/UserUnit validation, scene-graph rendering, paint/gradient/pattern/text/image/link conversion, and PDF byte post-processing for CMYK blending, Lab spot alternates, and PDF/X compliance.
+- [import](./import/README.md) — Implements bounded PDF import into VectorCraft documents and diagnostic ImportReport structures by interpreting PDF graphics, text, Type 3 fonts, ActualText spans, images, masks, shadings, patterns, optional content groups, and overprint state under strict object, recursion, memory, and replay budgets.
+- [print](./print/README.md) — Implements print settings validation, page/tile/copy-grid layout calculation, color-plate separation, and document-space print-tiling geometry for PDF/PostScript print jobs.
+
+## Invariants
+- [lib.rs:#![forbid(unsafe_code)]] Forbids all unsafe code across the vectorcraft-pdf crate.
+- [streams.rs:unsafe_file_streams] Pre-open file scan bounds total extra read/decode work to pdf.len().saturating_mul(4).saturating_add(1 << 20) bytes, caps tracked open << delimiters at MAX_OPEN (1024) and skipped dictionary lookahead at MAX_SKIPPED_DICT (1 << 16), rejects files where StringEnds::of exceeds pdf.len() / 16 + 1024 entries, and rejects ObjStm/XRef streams with indirect DecodeParms/DP, bad_predictor, or TooBig output.
+- [streams.rs:budget] Non-image streams have decode budget MAX_DECODED (256 MiB); Image XObjects compute declared bytes from Width, Height, color components, and BitsPerComponent (capped at 16, or 1 bit/channel for ImageMask) plus 1 predictor byte per row, clamped to [MAX_DECODED, image_limits(LARGE_IMAGES).0] (4 GiB on 64-bit non-wasm, 1 GiB otherwise).
+- [pages.rs:hostile] Runs up to two passes in [pages.rs:open_with_options] (for one-time XRef repair) and rejects files with refused streams, excessive function/color space/procedure nesting, or unreadable arrays (!readable(a)).
+- [pages.rs:MAX_PRIVATE] read_private_data reads at most 100,000 numbered AIPrivateData/AIPDFPrivateData streams capped at 256 MB (256 << 20) total; [pages.rs:inflated] only decodes uncompressed or single-FlateDecode streams without DecodeParms/DP and enforces the byte cap via .take(limit).
+- [import_scan.rs:Walker::walk_ops] and [import_scan.rs:Walker::page] enforce per-page bounds: form XObject recursion depth < [import_scan.rs:MAX_DEPTH] (50), operator count <= max_ops() (default [import_scan.rs:MAX_OPS] = 64_000_000), tags.len() < [import_scan.rs:MAX_TAGS] (4_000_000), cumulative decoded form bytes <= [import_scan.rs:MAX_FORM_CONTENT] (2 << 30), filtered form stream length < max_form_bytes, streaming window <= max_window() (default [import_scan.rs:MAX_WINDOW] = 256 << 20 with try_reserve), and only blank/comment trailing bytes ([import_scan.rs:blank_tail]).
+- [actual_text.rs:ActualText::set], [actual_text.rs:ActualText::begin], [actual_text.rs:ActualText::end], [actual_text.rs:ActualText::textless], [actual_text.rs:Builder::actual_glyph], and [actual_text.rs:Builder::actual_type3_glyph] Retain only the outermost active owner, reject replacements if depth == 0, depth > 128, or bytes.len() > 64 * 1024, keep empty-replacement spans as outlines, and restore pending text on placement failure (falling back to at.size * 0.5 for non-finite advances).
+- [builder.rs:MAX_PARKED], [builder.rs:MAX_HELD], and [builder.rs:MAX_REPLAY_WORK] Bound parked TextLines for a text-showing operator's stroke pass to 64, held strokes to 4096, and glyph-to-stroke replay comparisons on hostile input to 1 << 20; [builder.rs:is_colour_face] returns false if skrifa::FontRef::new(face.file_data()) returns Err.
+- [entry.rs:leaving_out_undecodable], [entry.rs:pages], [entry.rs:for_long_pages], [entry.rs:user_unit], [entry.rs:writer_error], and [entry.rs:export_with_report_inner] Retries export up to MAX_RETRIES (16) times leaving out undecodable images, validates artboard selection, upgrades PDF 1.5/PDF/A-2b to PDF 1.6 for UserUnit on pages > MAX_PAGE_SIDE (14,400.0) while rejecting PDF 1.3/1.4 non-integer sides > MAX_PDF14_REAL (32,767.0), probes at most MAX_PROBES (8) long pages on TooLargeFloat, suppresses links in PDF/X, and disables layers when doc.page_knockout is true.
+- [settings.rs:PdfSettings::check_values] Enforces security checks, standard/version compatibility, forbids preserve_editing when standard != Standard::None, forbids create_layers when !standard.allows_layers(), and bounds numeric settings (compression ppi in 9.0..=2400.0, marks.weight in 0.05..=2.0, marks.offset and bleed in 0.0..=72.0, font_subset_percent in 0.0..=100.0, rejecting NaN).
+- [encrypt.rs:SecuritySettings::check] Rejects encryption when standard != Standard::None, when revision 2 is paired with Printing::Low and a permissions password, when open_password == permissions_password, when revision < 6 has non-ASCII or > MAX_LEGACY_PASSWORD (32) bytes, or when revision >= 6 exceeds MAX_PASSWORD (127) bytes.
+- [lexer.rs:MAX_DEPTH], [lexer.rs:Lexer::next], [lexer.rs:Lexer::object], [lexer.rs:Lexer::header], [lexer.rs:Lexer::hex], and [lexer.rs:Lexer::literal] Enforce depth <= 64 and non-panicking checked indexing/integer parsing without EOF or overflow panics.
+- [pdfx.rs:verify] Rejects PdfX1a/PdfX3 files containing /SMask (other than /None), /Transparency, /CA or /ca < 1.0, or /BM (other than /Normal or /Compatible); rejects PdfX1a files containing /DeviceRGB, /CalRGB, /CalGray, /Lab, or /ICCBased; and rejects any PDF/X /Type/FontDescriptor without /FontFile.
+- [post.rs:finish] Executes post-processing strictly in order: thumbnails, piece_info::add, editing::seal (if editing), then linearization and encryption; falls back to non-linearized encryption with a warning if linearization fails, or warns if set.thumbnails is true without opts.thumbnails.
+- [editing.rs:seal] Overwrites the 16-byte PLACEHOLDER ("0000000000000000") inside PDF bytes with the 16-hex-digit page_hash so byte offsets do not change; returns Err(PdfError::Write) on readback or slot lookup failure.
+- [patch.rs:Patch::apply] Sorts edits by (start, end) and rejects overlapping edits, start > end, edits past xref.at, isize shift overflow, or object offsets >= 10_000_000_000 with Err(PdfError::Write(...)).
+- [linearize.rs:write] Enforces 32-bit hint table values (u32_of), total file size < 10^10 bytes (WIDTH = 10), exact object partition matching against Plan, and invariant byte lengths (out.len() == total), returning Err(PdfError::Write) on violation.
+- [images.rs:valid_icc] Rejects profiles > MAX_ICC (16 MiB), with mismatched header length, missing b"acsp" signature at 36..40, mismatched color space at 16..20, invalid device class, or out-of-bounds tag table/tag entries.
+- [output.rs:ColorOut::new] Standard::PdfA2b, PdfX3, and PdfX4 always tag colors; cmyk_only() standards never tag colors or CMYK images; PDF/X-3/PDF/X-4 with a 4-channel CMYK output intent switches CMYK colors to DeviceCMYK when profiles == None without a CMYK destination or when cmyk_profile matches the intent profile bytes.
+
+## Side Effects
+- [entry.rs:export_with_report] Lends doc.composite_fonts to global vectorcraft_text::FontDb::global() for the export scope and runs inside write::guard.
+- [entry.rs:export_with_report_inner] Reads current time via vectorcraft_doc::metadata::output_time(), checks cancellation via vectorcraft_doc::cancel::check(), and emits progress via vectorcraft_doc::cancel::progress().
+- [exporter.rs:Exporter::new] Reads active rendering intent from global vectorcraft_color::cms::active().settings().intent.
+- [images.rs:Exporter::load_image] Mutates Exporter caches/state (self.images, self.rgb_in_cmyk.images, self.warnings) when loading/converting images.
+- [links.rs:Exporter::measure_for_links] and [nodes.rs:MEASURES] Under #[cfg(test)], increment the thread-local std::cell::Cell<usize> counter MEASURES.
+- [encrypt.rs:Entropy::new] Reads 32 bytes from the OS CSPRNG via getrandom::fill and reads the current Unix timestamp via vectorcraft_doc::metadata::now_unix().
+- [import_lines.rs:laid_out] Reads the global font database via vectorcraft_text::FontDb::global() to verify area-type line wrapping.
+- [import_scan.rs:TEST_MAX_OPS], [import_scan.rs:TEST_MAX_WINDOW], and [import_scan.rs:TEST_CHARPROC_DECODES] Read or increment #[cfg(test)] thread-local std::cell::Cell<usize> values in max_ops(), max_window(), and [import_scan.rs:sets_glyph_colors].
+- [import_scan.rs:scan_page], [import_scan.rs:walk_page], and [import_scan.rs:hides_forms] Mutate caller-supplied &mut Ocgs and &mut FontNames caches via [import_scan.rs:Walker].
+- [import_shading.rs:EVALUATIONS] Under #[cfg(test)], FunctionBudget::take increments the global atomic counter EVALUATIONS with Ordering::Relaxed.
+- [import_text.rs:Families::available] and [import_text.rs:Families::resolve] Query global font state via vectorcraft_text::FontDb::global().families() and vectorcraft_text::FontDb::global().by_postscript_name(name).
+- [output.rs:ColorOut::default] Reads global color management state via vectorcraft_color::cms::active() (also read in [output.rs:document_cms], [output.rs:check], [output.rs:warnings], [output.rs:ColorOut::new], [output.rs:ColorOut::cmyk_icc], [output.rs:ColorOut::write_catalog], and [output.rs:catalog] via cms::profile / cms::icc_bytes / cms::canonical_name).
+- [pages.rs:READS] Under #[cfg(any(test, feature = "read-count"))], [pages.rs:open_structural_with_options] locks global READS mutex and increments the read count keyed by buffer pointer address, read by [pages.rs:reads_of].
+- [pdfx.rs:check] and [pdfx.rs:cmyk_destination] Read the global color profile registry via vectorcraft_color::cms::profile().
+- [post.rs:finish] Reads wall-clock time via vectorcraft_doc::metadata::output_time() when opts.private_data is Some and both opts.modified and opts.created are None.
+- [print.rs:plan] Reads the current UTC timestamp via vectorcraft_doc::metadata::output_time() when opts.created is None.
+- [print.rs:Job::new] Queries vectorcraft_color::cms::profile() to emit a setting note when a non-CMYK printer profile is specified for separations.
+- [print.rs:print] Executes inside craft_pdf::write::guard and export::leaving_out_undecodable, which may mutate the undecodable-image exclusion set across retries in [print.rs:print_inner] via Writer::finish.
+- [surface.rs:Surface::pop] Emits log::error! when pop is called without a matching push.
+
+## Verification
+- Run: `cargo test -p vectorcraft-pdf`

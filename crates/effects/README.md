@@ -1,0 +1,7 @@
+# crates/effects
+
+## Overview
+As defined in `crates/effects/Cargo.toml`, the `vectorcraft-effects` package builds on `vectorcraft-geom`, `vectorcraft-three-d`, `vectorcraft-doc`, `vectorcraft-pathops`, `vectorcraft-text`, `vectorcraft-plugins`, `vectorcraft-trace`, `kurbo`, `craft-svg`, `svgtypes`, `image`, `craft-image-codecs`, and `serde_json` to evaluate live effects without `unsafe` code (`#![forbid(unsafe_code)]`). Its `src/` subdirectory groups the effect catalog and parameter migration/scaling, non-destructive color adjustments and document image recoloring, geometry/distortion/warp/stylize/stroke/trap evaluators, Pathfinder and compound container evaluation, live appearance and type/symbol baking, clipping and knockout silhouettes, 3D Revolve/Extrude/Inflate/Rotate surfaces and lighting, and 56 premultiplied RGBA8 raster filters (55 built-in effects plus sanitized SVG `<filter>` rendering) enforced by explicit anchor, line, node, overlap, and recursion budgets.
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `crates/effects/src` (`vectorcraft-effects`) implements VectorCraft's `#![forbid(unsafe_code)]` live-effect engine, evaluating color adjustments, path/geometry/distortion/warp/stylize/stroke/trap effects, Pathfinder/compound containers, live baking, SVG `<filter>` sanitization and rendering, 56 premultiplied RGBA8 raster filters, and 3D Revolve/Extrude/Inflate/Rotate surfaces and meshes under strict resource budgets.

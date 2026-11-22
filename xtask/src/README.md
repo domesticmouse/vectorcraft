@@ -1,0 +1,166 @@
+# xtask/src
+
+## Overview
+The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation and verification CLI (`cargo xtask`), depending only on `serde_json` and standard-library tooling. `main.rs` dispatches subcommands for CI workflows, sharded testing, WASM builds, and repository metadata queries. Static and architectural checks enforce asset attribution (`assets.rs`), brand-name scanning (`brands.rs`), cursor enum/manifest alignment (`cursors.rs`), crate dependency layering (`layers.rs`), pinned PDF crate provenance (`pdf_deps.rs`), CI shard feature parity (`shards.rs`), and synchronization of the MCP UI command catalog (`ui_commands.rs`). Corpus and benchmark modules provide std-only SHA-256 hashing (`sha256.rs`) plus bounded HTTPS downloading, digest verification, and execution harnesses for the Affinity (`affinity_corpus.rs`), PngSuite (`pngsuite.rs`), public script (`script_corpus.rs`), and test262/json2 (`test262.rs`) corpora. Packaging, release, and inspection utilities assemble the macOS `.app` bundle (`bundle.rs`), pack Windows `.ico` icons (`ico.rs`), stage web fonts for Trunk (`web_fonts.rs`), manage the workspace semver (`version.rs`), and report per-crate code/test counts (`stats.rs`).
+
+## Interface
+- [main.rs:main] CLI entry point supporting subcommands: assets, brands, cursors, i18n-report, ui-commands (--check), layers, pdf-deps, wasm, test, ci, ci shard, ci warm, shards, corpus (--download | --affinity | --scripts), scripts, bundle, ico, version, stats (--exact), test262, web-fonts, and -h/--help/help
+- [main.rs:root] pub fn root() -> PathBuf
+- [main.rs:repo_files] pub fn repo_files(root: &Path) -> Result<Vec<String>, String>
+- [main.rs:cargo] pub fn cargo() -> Command
+- [main.rs:metadata] pub fn metadata() -> Result<serde_json::Value, String>
+- [affinity_corpus.rs:fetch] pub fn fetch() -> Result<(), String>
+- [assets.rs:is_asset] pub fn is_asset(path: &str) -> bool
+- [assets.rs:missing] pub fn missing(files: &[String], assets_md: &str) -> Vec<String>
+- [assets.rs:run] pub fn run(root: &Path) -> Result<(), String>
+- [brands.rs:Hit] pub struct Hit { pub path: String, pub line: usize, pub term: &'static str, pub context: String }
+- [brands.rs:run] pub fn run(root: &Path) -> Result<(), String>
+- [brands.rs:scan] pub fn scan(root: &Path, files: &[String]) -> Vec<Hit>
+- [bundle.rs:run] pub fn run(root: &Path) -> Result<(), String>
+- [cursors.rs:ENUM_FILE] pub const ENUM_FILE: &str = "crates/tools/src/cursor.rs"
+- [cursors.rs:MANIFEST] pub const MANIFEST: &str = "crates/tools/src/cursors.toml"
+- [cursors.rs:run] pub fn run(root: &Path) -> Result<(), String>
+- [cursors.rs:check] pub fn check(enum_src: &str, manifest: &str) -> Vec<String>
+- [cursors.rs:Variant] pub struct Variant { pub name: String }
+- [cursors.rs:variants] pub fn variants(src: &str) -> Vec<Variant>
+- [cursors.rs:Entry] pub struct Entry { pub id: Option<String>, pub designer: bool }
+- [cursors.rs:entries] pub fn entries(manifest: &str) -> Vec<Entry>
+- [ico.rs:pack] pub fn pack(pngs: &[Vec<u8>]) -> Result<Vec<u8>, String>
+- [ico.rs:run] pub fn run(args: &[&str]) -> Result<(), String>
+- [layers.rs:Class] Public enum classifying workspace crates as Layer(u8), Standalone, Testkit, or Exempt
+- [layers.rs:TABLE] Public constant mapping workspace crate short names to their Class
+- [layers.rs:INTRA_LAYER_ORDER] Public constant defining permitted same-layer dependency chains
+- [layers.rs:UI_CRATES] Public constant listing UI/windowing crate names and prefixes (e.g. bevy*)
+- [layers.rs:UI_MIN_LAYER] Public constant u8 = 6 defining the minimum layer allowed to depend on UI_CRATES
+- [layers.rs:short_name] Public function stripping the "vectorcraft-" prefix from a package name
+- [layers.rs:classify] Public function looking up a package's Class in TABLE
+- [layers.rs:DepKind] Public enum representing Normal, Dev, or Build dependencies
+- [layers.rs:Dep] Public struct describing a crate dependency (name, kind, workspace)
+- [layers.rs:Crate] Public struct representing a workspace crate and its dependencies
+- [layers.rs:Violation] Public enum of layering violations (Unregistered, Upward, StandaloneHasWorkspaceDep, TestkitAsNormalDep, UiBelowL6) implementing Display
+- [layers.rs:check] Public function validating dependency rules across crates and returning sorted, deduplicated Violations
+- [layers.rs:from_metadata] Public function parsing `cargo metadata --format-version 1 --no-deps` JSON into sorted Crate models
+- [layers.rs:describe] Public function formatting Option<Class> as a human-readable layer label
+- [pdf_deps.rs:run] Public entry point verifying that PDF crates resolve to the single pinned storytold/craft-libs revision
+- [pngsuite.rs:fetch] Public entry point fetching and verifying PngSuite corpus files into corpus/pngsuite
+- [script_corpus.rs:MANIFEST] Public constant "xtask/script-corpus.txt"
+- [script_corpus.rs:MAX_SCRIPT_BYTES] Public constant 1 MiB byte cap per script or include file
+- [script_corpus.rs:MAX_LICENSE_BYTES] Public constant 1 MiB byte cap per license file
+- [script_corpus.rs:MAX_SCRIPTS_TOTAL] Public constant 64 MiB cap on total script and include bytes in the manifest
+- [script_corpus.rs:MAX_TRANSFER] Public constant 128 MiB cap on total downloaded bytes per fetch
+- [script_corpus.rs:FUEL] Public constant 5,000,000 instruction fuel limit per script run
+- [script_corpus.rs:TIMEOUT] Public constant 10-second per-script process timeout
+- [script_corpus.rs:SCRIPTS_USAGE] Public usage string for `cargo xtask scripts --pass-rate [--report <path>]`
+- [script_corpus.rs:Kind] Public enum for manifest entry kinds (License, Script, Include, Excluded)
+- [script_corpus.rs:Entry] Public struct describing a manifest entry (kind, bytes, sha256, path)
+- [script_corpus.rs:Source] Public struct describing a pinned GitHub repository source and its entries, with method [script_corpus.rs:Source::dir]
+- [script_corpus.rs:parse] Public function parsing and validating script corpus manifest text
+- [script_corpus.rs:fetch] Public entry point for `cargo xtask corpus --scripts`
+- [script_corpus.rs:scripts] Public entry point for `cargo xtask scripts --pass-rate [--report <path>]`
+- [script_corpus.rs:Row] Public struct holding a single script's execution outcome and redacted detail JSON
+- [script_corpus.rs:Outcome] Public enum of 10 script execution outcomes with [script_corpus.rs:Outcome::ALL] and [script_corpus.rs:Outcome::id]
+- [script_corpus.rs:classify] Public function mapping script runner JSON output to an Outcome
+- [script_corpus.rs:rate] Public function formatting pass rates or "0/0; rate unavailable" when total is zero
+- [script_corpus.rs:build_report] Public function assembling the sorted JSON pass-rate report from metadata, sources, and rows
+- [sha256.rs:hex] Public pure-Rust SHA-256 function returning a 64-character lowercase hex digest
+- [shards.rs:Group] enum (Crates, Rest, Checks) representing CI test/check shard definitions
+- [shards.rs:GROUPS] constant slice defining the ordered workspace test and check shards
+- [shards.rs:Member] struct (name, id, version) representing a cargo metadata workspace member
+- [shards.rs:Shard] enum (Tests(Vec<Member>), Checks) representing a resolved shard
+- [shards.rs:members] fn(&Value) -> Result<Vec<Member>, String> extracting workspace members from cargo metadata JSON
+- [shards.rs:assign] fn(&[Group], &[Member]) -> Result<Vec<Shard>, String> mapping groups to workspace members
+- [shards.rs:tree_features] fn(&str, &[Member]) -> BTreeMap<String, BTreeSet<String>> parsing cargo tree feature output
+- [shards.rs:feature_differences] fn(usize, &[Member], &BTreeMap<String, BTreeSet<String>>, &BTreeMap<String, BTreeSet<String>>) -> Vec<String> reporting per-crate feature mismatches between a shard and the full workspace
+- [shards.rs:select] fn(&[Member]) -> Vec<String> building -p <id> cargo arguments
+- [shards.rs:names] fn(&[Member]) -> String formatting comma-separated member names
+- [shards.rs:check] fn() -> Result<Vec<Shard>, String> validating shard assignments and workspace feature parity
+- [shards.rs:run] fn() -> Result<Vec<Shard>, String> running check() and printing shard summaries
+- [stats.rs:run] fn(&Path, bool) -> Result<(), String> printing per-crate Rust file, line, #[test], proptest!, and optional --exact harness counts
+- [test262.rs:run_suite] fn() -> Result<(), String> fetching pinned test262 and json2.js corpora and running vectorcraft-js test262 and json2 integration tests
+- [ui_commands.rs:SOURCE] constant path to crates/ui-egui/src/menus/ui_commands.rs
+- [ui_commands.rs:MIRROR] constant path to crates/mcp/src/ui_catalog.rs
+- [ui_commands.rs:run] fn(&Path, bool) -> Result<(), String> regenerating or checking (--check mode) the MCP UI_COMMANDS mirror
+- [ui_commands.rs:generate] fn(&Path) -> Result<String, String> parsing UI_COMMANDS, resolving crate:: paths, and formatting the mirror Rust source
+- [version.rs:read] fn(&str) -> Result<String, String> reading [workspace.package] version from a Cargo.toml string
+- [version.rs:replace] fn(&str, &str) -> Result<String, String> replacing [workspace.package] version after validation
+- [version.rs:validate] fn(&str) -> Result<(), String> validating MAJOR.MINOR.PATCH[-pre] semver strings without build metadata
+- [version.rs:run] fn(&Path, &[&str]) -> Result<(), String> printing or setting the root Cargo.toml workspace version and updating Cargo.lock
+- [web_fonts.rs:run] fn(&Path) -> Result<(), String> Trunk post_build hook copying listed craft-fonts faces and licences into TRUNK_STAGING_DIR
+
+## Invariants
+- [main.rs:without_bundled_fonts] Requires vectorcraft-ui-egui and vectorcraft-mcp to expose `vectorcraft-text feature "bundled-fonts"` in `cargo tree --target all` with default features enabled and omit it with `--no-default-features`
+- [main.rs:cmd_ci_shard] Requires GATE_SHARD and GATE_SHARDS env vars to parse as numbers with GATE_SHARDS == shards::GROUPS.len() and 1 <= GATE_SHARD <= GATE_SHARDS
+- [main.rs:run_steps] Executes CI steps sequentially and aborts at the first Err step
+- [main.rs:cmd_corpus_args] Accepts at most one of --download, --affinity, or --scripts for `corpus`
+- [main.rs:wasm_set] Selects L0–L5, Standalone, `ui-egui`, and `web` crates by cargo metadata package ID rather than bare crate name to avoid ambiguity with git dependency copies
+- [affinity_corpus.rs:fetch] Requires every file in SOURCES to appear in `xtask/affinity-corpus.sha256` and match its expected SHA-256 digest; deletes mismatched downloads and returns Err
+- [assets.rs:run] Fails with Err if any file under `assets/`, `docs/images/`, `examples/`, or with an extension in ASSET_EXT (case-insensitive) is not backtick-quoted in `ASSETS.md`
+- [brands.rs:scan] Matches DENY terms case-insensitively as whole words across non-test Rust string literals (skipping comments, test files/dirs, and `#[cfg(test)]` items), Cargo.toml `description` lines, `crates/tools/src/cursors.toml`, `packaging/`, and non-`.md` files under `docs/`, unless suppressed by `brand-ok` (or a `#` line above for MARK_ABOVE)
+- [bundle.rs:run] Requires `cargo build --release -p vectorcraft -p vectorcraft-cli` to succeed before assembling `dist/VectorCraft.app/Contents`
+- [cursors.rs:run] Emits warnings for cursor enum/manifest mismatches via check() but never returns Err for missing or mismatched entries (only file I/O errors fail)
+- [ico.rs:pack] Requires image count to fit in u16, each input to start with PNG signature + `IHDR` chunk (>= 24 bytes), and image dimensions <= 256 px (encoding 256 as 0 in the ICO directory)
+- [ico.rs:run] Requires `<out.ico>` and at least one `<png>` argument
+- [layers.rs:check] Every workspace crate not in TABLE produces Violation::Unregistered; Exempt crates are skipped; self-dependencies are ignored
+- [layers.rs:check] Standalone crates must have zero workspace dependencies; Testkit may only appear as DepKind::Dev; non-workspace UI_CRATES dependencies are forbidden below UI_MIN_LAYER (6)
+- [layers.rs:check] Workspace dependencies must target strictly lower layers unless permitted by [layers.rs:intra_layer_allowed] via INTRA_LAYER_ORDER; results are sorted by Display and deduplicated
+- [layers.rs:from_metadata] Requires "packages" to be an array with string "name" fields and sorts returned Crates by name
+- [pdf_deps.rs:validate] Requires craft-pdf, krilla, hayro-syntax, hayro-interpret, hayro-jbig2, hayro-cmap, and hayro-postscript to each resolve exactly once to the pinned version and git+https://github.com/storytold/craft-libs?rev=<REV>#<REV> source in [pdf_deps.rs:REV] and [pdf_deps.rs:PACKAGES]
+- [pngsuite.rs:entries] Enforces manifest syntax, lowercase alphanumeric .png / LICENSE / PngSuite.README names, 64-char lowercase hex SHA-256, 1..=MAX_FILE (1 MiB) per file, <= MAX_TOTAL (16 MiB) total, <= MAX_FILES (256) entries, no duplicate names, and at least one .png
+- [pngsuite.rs:verified] Checks via symlink_metadata that targets are regular files of exact byte length (reading at most entry.bytes + 1 bytes) matching sha256::hex
+- [pngsuite.rs:fetch_into] Rejects non-directory destinations, creates temp files with OpenOptions::create_new(true), cleans up via Download Drop guard, and verifies size and SHA-256 before atomic fs::rename
+- [pngsuite.rs:fetch] Requires curl >= 8.4 via [pngsuite.rs:supported_curl] and restricts curl to HTTPS-only (--proto =https --proto-redir =https) with bounded --max-filesize and timeouts
+- [script_corpus.rs:load] Enforces manifest file size <= 1 MiB (MAX_MANIFEST_BYTES) and valid UTF-8
+- [script_corpus.rs:parse] Requires valid owner/repo names, 40-char lowercase hex commits, MIT or Apache-2.0 SPDX license, valid relative cross-platform paths without Windows reserved device names or forbidden chars via [script_corpus.rs:check_path], and .js/.jsx extensions for Script entries via [script_corpus.rs:parse_entry]
+- [script_corpus.rs:check_whole] Enforces case-insensitive uniqueness of source dirs and file paths, no file/folder collisions, exactly 1 License and >= 1 Script per source, <= MAX_SCRIPTS_TOTAL (64 MiB), and <= MAX_TRANSFER (128 MiB)
+- [script_corpus.rs:Lock] Enforces single-writer fetch concurrency via atomic create_new on corpus/scripts/.fetch.lock and removes the lock on Drop
+- [script_corpus.rs:fetch_into] Enforces download byte budget limit, verifies downloaded file length and SHA-256 in staging before [script_corpus.rs:place], and rejects symlinks or non-directory/non-regular path components via symlink_metadata
+- [script_corpus.rs:download] Restricts curl to HTTPS (--proto =https), zero redirects (--max-redirs 0), --retry 3, and --max-filesize
+- [script_corpus.rs:scripts] Requires --pass-rate via [script_corpus.rs:parse_args]; requires --report targets to have an existing parent directory and non-existent file via [script_corpus.rs:create_report], removing the empty report file on run error; validates all fetched files via [script_corpus.rs:check_corpus] when corpus/scripts exists
+- [script_corpus.rs:wait_bounded] Kills child script runner processes if elapsed time reaches TIMEOUT (10s) and caps captured stdout at 1 MiB (MAX_ROW_OUTPUT); [script_corpus.rs:Redact] strips corpus, work, and home paths from reported messages
+- [script_corpus.rs:classify] Precedence order: ok==true -> Passed; missingAnswer==true or NO_PICKER -> Headless; DENIED substrings -> Denied; started!=true -> Syntax; kind dispatch -> Syntax/Thrown/Limit/Internal
+- [sha256.rs:hex] Pure FIPS 180-4 SHA-256 digest using wrapping 32-bit arithmetic without panics on arbitrary byte slices
+- [shards.rs:members] rejects cargo metadata output with missing name/id/version fields or zero workspace members
+- [shards.rs:assign] enforces non-empty Group::Crates, every named crate is a workspace member assigned to at most one shard, exactly one Group::Rest exists, and the Rest shard is non-empty
+- [shards.rs:check] fails if any crate's resolved features in its shard's cargo tree differ from its features in cargo tree --workspace
+- [shards.rs:tree] passes --color never so CARGO_TERM_COLOR=always does not corrupt (*) markers during parsing
+- [stats.rs:walk] excludes target, fuzz, and dot-prefixed directories and counts only .rs files
+- [stats.rs:count_tests] ignores lines starting with // when counting #[test] and proptest! occurrences
+- [test262.rs:fetch_json2] enforces JSON2_MAX_BYTES (1 << 20 bytes) and SHA-256 match against JSON2_SHA256, deleting the file on mismatch
+- [test262.rs:verified] enforces MAX_BYTES (64 << 20 bytes) and SHA-256 match against SHA256 for the test262 archive
+- [test262.rs:fetch] deletes the downloaded archive on SHA-256 mismatch, requires test/language directory to exist after unpacking, and writes .vectorcraft-sha256 only after verification and extraction succeed
+- [ui_commands.rs:parse_ui_commands] requires pub const UI_COMMANDS = &[...] with balanced brackets and at least one entry; [ui_commands.rs:parse_tuple] requires exactly 4 fields per tuple with string literal or crate:: path ids
+- [ui_commands.rs:run] fails in check_only mode when the existing MIRROR file differs from generate(root)
+- [version.rs:validate] rejects build metadata, non-3-part cores, leading zeros on multi-digit core or numeric prerelease identifiers, and characters outside [A-Za-z0-9-] in prerelease tags
+- [version.rs:find_line] matches version = ... only inside [workspace.package]; [version.rs:read] rejects empty values; [version.rs:replace] preserves all other lines and line endings byte-for-byte
+- [web_fonts.rs:run_with] returns Ok(()) as a no-op when CRAFT_FONTS_DIR is unset or empty, and errors if CRAFT_FONTS_DIR is set while TRUNK_STAGING_DIR is unset or empty
+- [web_fonts.rs:copy] requires manifest rows with >= 7 fields and errors if a font file's SHA-256 does not match the manifest (while skipping missing faces with a warning)
+- [web_fonts.rs:inside] canonicalizes paths and requires every copied font and licence to be a regular file inside the canonical CRAFT_FONTS_DIR of at most MAX_FILE (64 << 20) bytes
+
+## Side Effects
+- [main.rs:main] Reads CLI args and prints usage/errors to stdout/stderr
+- [main.rs:repo_files] Spawns `git ls-files --cached --others --exclude-standard` in `root`
+- [main.rs:cargo] Reads the `CARGO` and compile-time `CARGO_MANIFEST_DIR` env vars
+- [main.rs:metadata] Spawns `cargo metadata --format-version 1 --no-deps`
+- [main.rs:run] Spawns configured `cargo` subprocesses (`fmt`, `clippy`, `test`, `nextest`, `check`, `tree`) and prints command lines/summaries to stdout/stderr
+- [main.rs:cmd_ci_shard] Reads `GATE_SHARD` and `GATE_SHARDS` env vars
+- [affinity_corpus.rs:fetch] Reads `xtask/affinity-corpus.sha256`, creates `corpus/affinity/`, downloads files via `curl` from `raw.githubusercontent.com`, deletes unverified downloads, and writes `corpus/affinity/SOURCES.md`
+- [assets.rs:run] Invokes `repo_files`, reads `ASSETS.md`, and prints summary to stdout
+- [brands.rs:run] Invokes `repo_files`, reads matching files from disk in `scan`, and prints status to stdout
+- [bundle.rs:run] Reads `CARGO`, `CARGO_TARGET_DIR`, `VECTORCRAFT_BUILD_SHA`, and compile-time `CARGO_PKG_VERSION`; runs `cargo build --release`; deletes and recreates `dist/VectorCraft.app`; copies binaries and `assets/app-icon/vectorcraft.icns`; writes `Info.plist`
+- [cursors.rs:run] Reads `crates/tools/src/cursor.rs` and `crates/tools/src/cursors.toml`, prints status to stdout or warnings to stderr
+- [ico.rs:run] Reads input PNG files and writes the packed `.ico` file to disk
+- [pdf_deps.rs:run] Reads CARGO environment variable, executes `cargo metadata --locked --format-version 1` in root, and prints status to stdout
+- [pngsuite.rs:fetch] Spawns `curl --version` and `curl` HTTPS downloads from raw.githubusercontent.com/lunapaint/pngsuite, creates/reads/renames/deletes files in corpus/pngsuite, and prints summary to stdout
+- [script_corpus.rs:fetch] Creates and removes corpus/scripts/.fetch.lock and .staging-<pid> directories, downloads files from raw.githubusercontent.com via `curl`, writes corpus files and corpus/scripts/SOURCES.md, and prints summary to stdout
+- [script_corpus.rs:scripts] Spawns `cargo test -p vectorcraft-engine --release --test script_corpus --no-run --message-format=json` via [script_corpus.rs:build_runner], spawns `git rev-parse HEAD` via [script_corpus.rs:run_corpus], creates/removes per-row working dirs under target/script-corpus/, spawns child `script_corpus` test processes with VECTORCRAFT_SCRIPT_CORPUS_* and TMPDIR/TMP/TEMP env vars via [script_corpus.rs:run_child], reads HOME/USERPROFILE via [script_corpus.rs:home], writes JSON report file, and prints progress/summary to stderr and stdout
+- [shards.rs:tree] spawns cargo tree subprocesses; [shards.rs:check] calls crate::metadata() (cargo metadata); [shards.rs:run] prints shard status to stdout
+- [stats.rs:walk] traverses directories and reads .rs files; [stats.rs:exact_tests] spawns cargo test -q -p <pkg> -- --list per package when exact is true; [stats.rs:run] calls crate::metadata() and prints table output to stdout
+- [test262.rs:fetch_json2] creates corpus/json2/<commit>, downloads json2.js via curl, removes mismatched files, and prints status to stdout
+- [test262.rs:fetch] creates corpus/test262, downloads test262 tar.gz via curl, deletes existing unpacked directory, runs tar -xzf, writes .vectorcraft-sha256, and prints status to stdout
+- [test262.rs:run_suite] spawns cargo test -p vectorcraft-js --release for test262 and json2 with VECTORCRAFT_TEST262_DIR and VECTORCRAFT_JSON2 env vars set
+- [ui_commands.rs:generate] reads SOURCE and crates/ui-egui/src files; [ui_commands.rs:rustfmt_source] writes and deletes a temp file in std::env::temp_dir() and spawns rustfmt; [ui_commands.rs:run] reads or writes MIRROR and prints status to stdout
+- [version.rs:run] reads <root>/Cargo.toml; on set, creates <root>/target, writes <root>/target/Cargo.toml.xtask-version, renames it over <root>/Cargo.toml, spawns cargo update --workspace --offline (or without --offline on failure), and prints to stdout
+- [web_fonts.rs:run] reads CRAFT_FONTS_DIR and TRUNK_STAGING_DIR env vars; [web_fonts.rs:copy] reads web-fonts.txt, manifest.txt, font files, and licence files, creates directories under TRUNK_STAGING_DIR, writes fonts, and copies licences as .txt; [web_fonts.rs:run_with] logs warnings to stderr and copy summary to stdout
+
+## Verification
+- Run: `cargo test -p xtask`

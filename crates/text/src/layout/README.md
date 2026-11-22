@@ -1,0 +1,197 @@
+# crates/text/src/layout
+
+## Overview
+`crates/text/src/layout` implements the full text layout subsystem for `vectorcraft-text`, organized across ten modules:
+- `driver.rs` (`[driver.rs:layout]`, `[driver.rs:layout_with]`) provides the top-level layout entry points, orchestrating font-height resolution, composite-font splitting, point/area/path flow, vertical transforms, ruby placement, text fitting (`[driver.rs:fit_first_line]`, `[driver.rs:fit_source_lines]`, shrink-to-fit, dynamic path fitting), decorations (`[driver.rs:decorations]`), and envelope ink bounds (`[driver.rs:envelope_ink]`).
+- `bidi.rs` handles UAX #9 bidirectional paragraph resolution (including explicit character-direction embeddings) and visual glyph reordering per line.
+- `breaking.rs` computes line vertical metrics (`[breaking.rs:Metrics]`), region-aware baseline placement (`[breaking.rs:Pen]`), tab/leader measurement, kinsoku/burasagari/optical-margin rules, push-in compression, greedy line breaking, and every-line break candidate generation.
+- `flow.rs` (`[flow.rs:flow]`, `[flow.rs:emit_flow_line]`) coordinates paragraph preparation, multi-region line placement and justification, repeat-mark (Kurikaeshi Moji Shori) substitution, and glyph/marker/line emission under shared step budgets.
+- `shaped.rs` (`[shaped.rs:Shaped]`, `[shaped.rs:Budget]`) provides budgeted, memoized every-line width measurement (`Measure`) for non-rectangular and wrapped area frames.
+- `region.rs` (`[region.rs:Region]`) builds grid cells from frame paths and wrap shapes, flattening polygons, subtracting wrap intervals, checking exact collinearity, and subdividing invert-wrap bands within bounded work budgets.
+- `on_path.rs` (`[on_path.rs:on_path]`) lays out paragraphs along vector paths with arc-length stepping, segment-tree RTL prefix reach queries, hanging punctuation, path effects, and cursive outline bending.
+- `vertical.rs` and `warichu.rs` handle vertical typography, Mojikumi punctuation and Japanese/Latin (wakan) spacing, tate-chu-yoko, vertical frame alignment, and warichu inline multi-line stacking.
+- `ruby.rs` (`[ruby.rs:ruby_layout]`) lays out ruby (furigana) annotations, expands line ascent/descent, shifts subsequent lines/glyphs, and appends outline-only ruby glyphs.
+
+## Interface
+- [bidi.rs:para_bidi] pub(crate) fn para_bidi(text: &str, direction: Option<ParaDirection>) -> Option<BidiInfo<'_>>
+- [bidi.rs:starts_bidi] pub(crate) fn starts_bidi(c: char) -> bool
+- [bidi.rs:para_bidi_with] pub(crate) fn para_bidi_with<'a>(text: &'a str, direction: Option<ParaDirection>, set: &[(Range<usize>, ParaDirection)]) -> Option<BidiInfo<'a>>
+- [bidi.rs:is_rtl] pub(crate) fn is_rtl(bidi: Option<&BidiInfo<'_>>) -> bool
+- [bidi.rs:visual_order] pub(super) fn visual_order(bidi: Option<&BidiInfo<'_>>, paragraph_start: usize, line: Range<usize>, glyphs: &[SGlyph]) -> Vec<usize>
+- [breaking.rs:KinsokuRules] pub(crate) enum KinsokuRules<'a> (with of, is_none, cannot_start, cannot_end, hangs, From<Kinsoku>)
+- [breaking.rs:is_hanging_punctuation] pub(crate) fn is_hanging_punctuation(c: char) -> bool
+- [breaking.rs:Metrics] pub(super) struct Metrics (with of, max, union, first_baseline)
+- [breaking.rs:Above] pub(super) struct Above
+- [breaking.rs:Pen] pub(super) struct Pen<'r> (with place, bottom, clears_above, settled)
+- [breaking.rs:MAX_TOTAL_STEPS] pub(super) const MAX_TOTAL_STEPS: usize = 10_000_000
+- [breaking.rs:tab_advance] pub(super) fn tab_advance(...) -> (f64, &'t str)
+- [breaking.rs:drawn_after_tab] pub(super) fn drawn_after_tab(...) -> impl Iterator<Item = &'g SGlyph>
+- [breaking.rs:drawn_width] pub(super) fn drawn_width(...) -> f64
+- [breaking.rs:leader_outline] pub(super) fn leader_outline(...) -> BezPath
+- [breaking.rs:word_width] pub(super) fn word_width(...) -> f64
+- [breaking.rs:break_line] pub(super) fn break_line(...) -> (usize, bool)
+- [breaking.rs:hangs] pub(super) fn hangs(g: &SGlyph, kinsoku: KinsokuRules<'_>) -> bool
+- [breaking.rs:optical_share] pub(super) fn optical_share(g: &SGlyph) -> f64
+- [breaking.rs:roman_share] pub(super) fn roman_share(g: &SGlyph) -> f64
+- [breaking.rs:optical_punct] pub(super) fn optical_punct(g: &SGlyph) -> bool
+- [breaking.rs:optical_hangs] pub(super) fn optical_hangs(...) -> (f64, f64, usize, usize)
+- [breaking.rs:optical_hangs_rtl] pub(super) fn optical_hangs_rtl(...) -> (f64, f64, usize, usize)
+- [breaking.rs:PUSH_IN_SQUEEZE] pub(super) const PUSH_IN_SQUEEZE: f64 = 0.1
+- [breaking.rs:squeeze_em] pub(super) fn squeeze_em(g: &SGlyph, vertical: bool) -> f64
+- [breaking.rs:candidates] pub(super) fn candidates(...) -> Vec<Breakpoint>
+- [driver.rs:layout] pub fn layout(db: &FontDb, t: &TextObject) -> TextLayout
+- [driver.rs:layout_with] pub fn layout_with(db: &FontDb, t: &TextObject, opts: &LayoutOptions) -> TextLayout
+- [driver.rs:fit_first_line] pub fn fit_first_line(db: &FontDb, t: &mut TextObject) -> bool
+- [driver.rs:fit_source_lines] pub fn fit_source_lines(db: &FontDb, t: &mut TextObject, lines: usize) -> bool
+- [driver.rs:decorations] pub fn decorations(layout: &TextLayout, db: &FontDb, t: &TextObject) -> Vec<(usize, BezPath)>
+- [driver.rs:envelope_ink] pub fn envelope_ink(t: &TextObject, m: Affine, projection: Option<(vectorcraft_geom::Homography, Affine)>) -> Option<Rect>
+- [driver.rs:register_envelope_ink] pub fn register_envelope_ink()
+- [driver.rs:layout_inputs] pub fn layout_inputs() -> u64
+- [driver.rs:scaled] pub fn scaled(t: &TextObject, f: f64) -> TextObject
+- [driver.rs:drawn] pub fn drawn(t: &TextObject) -> std::borrow::Cow<'_, TextObject>
+- [driver.rs:fit_passes] #[cfg(test)] pub(crate) fn fit_passes() -> usize
+- [driver.rs:layout_faces_per_call] #[cfg(test)] pub(crate) fn layout_faces_per_call(db: &FontDb, t: &TextObject) -> TextLayout
+- [flow.rs:may_push_in] pub(super) fn may_push_in(para: &ParaStyle, sg: &[SGlyph]) -> bool
+- [flow.rs:list_markers] pub(super) fn list_markers(t: &TextObject, paras: &[Range<usize>]) -> Vec<Option<String>>
+- [flow.rs:line_indents] pub(super) fn line_indents(para: &ParaStyle, first: bool, mirror: bool) -> (f64, f64)
+- [flow.rs:flow] pub(super) fn flow(cx: &mut Ctx<'_>, paras: &[Range<usize>], t: &TextObject, regions: Option<&[Region]>)
+- [flow.rs:line_end_trim] pub(super) fn line_end_trim(sg: &[SGlyph], compressed: &[bool], wakan: &[f64], rules: MojikumiRules, k: usize) -> f64
+- [flow.rs:is_cjk_gap] pub(super) fn is_cjk_gap(glyph: usize, held: &[usize], (after, begun): (&[Option<usize>], &[bool]), index: usize, sg: &[SGlyph]) -> bool
+- [flow.rs:is_letter_gap] pub(super) fn is_letter_gap(glyph: usize, held: &[usize], (after, begun): (&[Option<usize>], &[bool]), index: usize, sg: &[SGlyph], hyphen: bool) -> bool
+- [flow.rs:repeat_mark_glyph] pub(super) fn repeat_mark_glyph(cx: &Ctx<'_>, g: &SGlyph, next: Option<&SGlyph>, base: impl FnOnce() -> Option<Option<char>>) -> Option<(SGlyph, char)>
+- [on_path.rs:on_path] pub(super) fn on_path(cx: &mut Ctx<'_>, paras: &[Range<usize>], t: &TextObject, path: &PathData) — lays out paragraphs along a vector path between span brackets with alignment, spacing, hanging punctuation, bidi overflow trimming, and path effects/cursive bending
+- [on_path.rs:path_arrangements] #[cfg(test)] pub(crate) fn path_arrangements() -> usize — returns the test-only thread-local count of type-on-path arrangement passes
+- [on_path.rs:layout_trying_each_start] #[cfg(test)] pub(crate) fn layout_trying_each_start(db: &crate::fontdb::FontDb, t: &TextObject) -> crate::TextLayout — test-only reference layout enabling exhaustive start checking for overflowing RTL path text
+- [region.rs:FlatWrap] pub(super) type alias (Vec<Vec<Point>>, f64, bool) representing flattened wrap polygons, offset, and invert flag
+- [region.rs:Region] pub(super) struct representing a frame or grid cell with fields cell (Rect), polys (Arc<[Vec<Point>]>), rect (bool), wraps (Arc<[FlatWrap]>), shift (f64), gap (f64)
+- [region.rs:in_range] pub(super) fn(&BezPath) -> bool checking that all path coordinates and control points are finite and within MAX_COORD
+- [region.rs:Region::cells] pub(super) fn(&BezPath, &LayoutOptions, &[WrapShape]) -> Vec<Region> building grid cells with shared polygons and wrap shapes
+- [region.rs:Region::top] pub(super) fn(&self) -> f64 returning cell.y0 + inset
+- [region.rs:Region::bottom] pub(super) fn(&self) -> f64 returning cell.y1 - inset
+- [region.rs:Region::span] pub(super) fn(&self, f64, f64) -> Option<(f64, f64)> returning the widest horizontal span inside the cell/frame over top..bottom
+- [region.rs:Region::spans] pub(super) fn(&self, f64, f64) -> Vec<(f64, f64)> returning all disjoint horizontal spans left-to-right over top..bottom
+- [ruby.rs:ruby_layout] pub(super) fn ruby_layout(cx: &mut Ctx<'_>, t: &TextObject) — lays out ruby (furigana) annotations above/below base text, expands line ascent/descent, shifts subsequent lines/glyphs, and appends ruby glyphs to cx.out.ruby
+- [shaped.rs:Budget] pub(super) struct Budget — shared per-frame search budget tracking remaining probe lines (probes) and baseline steps (steps), with pub(super) fn new(probes: usize, steps: usize) -> Self, #[cfg(test)] pub(super) fn left(&self) -> (usize, usize), and Default (MAX_LAYOUT_PROBES = 2_000_000, MAX_LAYOUT_STEPS = 4_000_000)
+- [shaped.rs:Shaped] pub(super) struct Shaped<'a, 'r> — implements crate::composer::Measure<State = usize> and Drop for every-line composition in non-rectangular or text-wrapped area frames, constructed via pub(super) fn new(...) -> Self
+- [vertical.rs:whole_character_widths] pub(super) fn whole_character_widths(glyphs: &mut [SGlyph])
+- [vertical.rs:tate_chu_yoko] pub(super) fn tate_chu_yoko(g: &mut [SGlyph], whole: bool, style: impl Fn(&SGlyph) -> TcyStyle)
+- [vertical.rs:TcyStyle] pub(super) struct TcyStyle { pub size: f64, pub marked: bool, pub up: f64, pub right: f64, pub warichu: bool }
+- [vertical.rs:punct_half] pub(super) fn punct_half(g: &SGlyph, kind: Punct) -> Option<f64>
+- [vertical.rs:dot_quarter] pub(super) fn dot_quarter(g: &SGlyph) -> Option<f64>
+- [vertical.rs:MojikumiRules] pub(super) struct MojikumiRules { pub share: bool, pub half: bool, pub flush_start: bool, pub half_end: bool, pub dot_end: bool, pub wakan: bool } with pub(super) methods of, at_line_end, trims_line_end
+- [vertical.rs:halve_punctuation] pub(super) fn halve_punctuation(sg: &mut [SGlyph]) -> Vec<bool>
+- [vertical.rs:compress_punctuation] pub(super) fn compress_punctuation(sg: &mut [SGlyph]) -> Vec<bool>
+- [vertical.rs:TextLayout::mojikumi_applies] pub fn mojikumi_applies(&self, text: &str) -> bool
+- [vertical.rs:space_japanese_and_latin] pub(super) fn space_japanese_and_latin(sg: &mut [SGlyph]) -> Vec<f64>
+- [vertical.rs:glyph_em] pub(super) fn glyph_em(g: &SGlyph) -> f64
+- [vertical.rs:align_shift] pub(super) fn align_shift(g: &SGlyph, a: vectorcraft_doc::CharAlign, line_em: f64, vertical: bool) -> f64
+- [vertical.rs:upright_cell] pub(super) fn upright_cell(g: &SGlyph) -> f64
+- [vertical.rs:upright_extent] pub(super) fn upright_extent(g: &SGlyph) -> (f64, f64)
+- [vertical.rs:upright_centre] pub(super) fn upright_centre(g: &SGlyph, cell: f64, em: f64) -> f64
+- [vertical.rs:EM_CENTER] pub(super) const EM_CENTER: f64 = 0.38
+- [vertical.rs:QUARTER_TURN] pub(super) const QUARTER_TURN: Affine
+- [vertical.rs:stands_upright] pub(super) fn stands_upright(g: &SGlyph) -> bool
+- [vertical.rs:finish_bounds] pub(super) fn finish_bounds(out: &mut TextLayout)
+- [vertical.rs:align_vertically] pub(super) fn align_vertically(cx: &mut Ctx<'_>, paras: &[Range<usize>], t: &TextObject, regions: &mut [Region])
+- [warichu.rs:WariStyle] pub(super) struct WariStyle with pub(super) methods of and parent_size
+- [warichu.rs:stacked] pub(super) fn stacked(st: &CharStyle, vertical: bool) -> bool
+- [warichu.rs:warichu_sizes] pub(super) fn warichu_sizes(t: &TextObject) -> std::borrow::Cow<'_, TextObject>
+- [warichu.rs:line_size] pub(super) fn line_size(st: &CharStyle, vertical: bool) -> f64
+- [warichu.rs:warichu] pub(super) fn warichu(g: &mut [SGlyph], (vertical, whole): (bool, bool), style: impl Fn(&SGlyph) -> WariStyle)
+
+## Invariants
+- [bidi.rs:para_bidi] Returns None when direction is not RightToLeft and no character satisfies starts_bidi, skipping UAX #9 resolution.
+- [bidi.rs:para_bidi_with] Clamps embedding byte ranges to text bounds and non-overlapping order (a >= b skipped), and returns plain when set is empty or only LeftToRight in an LTR paragraph.
+- [bidi.rs:visual_order] Returns identity order when bidi is None or has no RTL, returns empty vec for empty glyphs, and saturates line start/end subtraction by paragraph_start.
+- [breaking.rs:Pen::place_at_least] Caps downward search at MAX_STEPS (100_000) per cell, halts and returns None when shared steps_left (budgeted up to MAX_TOTAL_STEPS = 10_000_000) reaches 0, and stops a cell on NaN or non-advancing baselines.
+- [breaking.rs:Pen::place] Caches no_room_for so words as wide or wider than a previously failing word skip re-searching narrower spans.
+- [breaking.rs:leader_outline] Returns an empty BezPath if leader width <= EPS or non-finite or from/to are non-finite, and clamps repeated copies to MAX_LEADER_COPIES (4096.0).
+- [breaking.rs:word_width] Bounds per-word lookahead to MAX_GLYPHS (1024) glyphs and never splits shaping clusters or No Break / keeps_next sequences (except at U+2028).
+- [breaking.rs:break_line] Preserves shaping cluster boundaries and No Break / Bunri-Kinshi pairs; caps linear visual-fit checks at MAX_DRAWN_CHECKS (256) or MAX_DRAWN_CHECKS_STEPPING_BACK (1024) when negative-advance glyphs exist, and stops reading breaks past MAX_DRAWN_CHECKS_STEPPING_BACK after overflow with negative advances.
+- [breaking.rs:kinsoku_allows] Looks back at most KINSOKU_SPACES_BACK (64) spaces to find the preceding non-space character for kinsoku checks.
+- [breaking.rs:push_in] Caps push-in lookahead at PUSH_IN_RUN (16) glyphs, rejects lines with text tabs (len > 0) or RTL glyphs or No Break splits, and bounds CJK gap compression to PUSH_IN_SQUEEZE (0.1) em per eligible gap.
+- [breaking.rs:optical_hangs] Returns (0.0, 0.0, 0, 0) if line.len() < 2 and prevents right-end hanging from overlapping glyphs already taken by the left end.
+- [breaking.rs:candidates] Returns breakpoints sorted and deduplicated by end index, excluding breaks inside clusters, inside No Break/keeps_next sequences, before spaces, or adjacent to Hangul in hyphen_breaks.
+- [driver.rs:SHRINK_PASSES] Shrink-to-fit bisection is bounded to at most SHRINK_PASSES (11) passes past the initial layout.
+- [driver.rs:shrink_to_fit] Shrink-to-fit operates on area text when first-pass overflow occurs, requires finite min < 1.0 and first-run document size >= 0.1 pt, searches tenth-of-a-point candidates in [lo, hi] with lo = (tenths * min).ceil().max(1.0), clamps scale f to min..=1.0, and maintains that hi overflows while lo fits or is the floor.
+- [driver.rs:DYNAMIC_PASSES] Dynamic text path-fitting is bounded to at most DYNAMIC_PASSES (11) passes past the initial layout.
+- [driver.rs:DYNAMIC_TENTHS] Dynamic text path-fitting clamps the first run's document size within DYNAMIC_TENTHS = (1.0, 12_960.0) tenths of a point (0.1 to 1,296 pt).
+- [driver.rs:fill_path] Dynamic text path-fitting requires finite positive path_fill lengths (> 1e-9) and a usable first_size_tenths, terminates once hi - lo <= 1.0, and returns the largest fitting layout or the smallest overflowing layout tried.
+- [driver.rs:fit_first_line] Only expands TextKind::Area frames with across-dimension > 1e-6 when initial layout yields 0 lines and finite scale factor by > 1.0; rolls back t.kind if the resized frame still produces 0 lines.
+- [driver.rs:fit_source_lines] Only expands horizontal TextKind::Area frames (height > 1e-6) when laid.overflow is true, 0 < have < lines, finite descent > 0.0, and finite by > 1.0; rolls back t.kind unless the new line count satisfies have < now <= lines.
+- [driver.rs:decorations] Returns no bars for on_path or vertical layouts, skips list marker glyphs, and only emits underline/strikethrough Rect paths with finite width > 0.0 and height > 0.0.
+- [driver.rs:envelope_ink] Projected path flattening uses tolerance (size.width().max(size.height()) / 1000.0).max(1e-6), and points where Homography::apply returns None fall back to the unprojected m * p before applying after.
+- [driver.rs:layout_runs] Only treats run inline graphics as valid when crate::edit::is_inline_text(&r.text) holds; sets OtFeatures::vertical when t.vertical is true; runs ruby_layout only for non-on_path text with non-empty ruby before applying QUARTER_TURN-based line_xf to glyphs, ruby, and inlines; always runs keep_lone_ligature_carets and finish_bounds.
+- [flow.rs:MAX_COMPOSE_GLYPHS] Whole-paragraph composition in [flow.rs:compose_para] is skipped (returning None to fall back to line-by-line breaking) when sg.len() < 2, sg.len() > MAX_COMPOSE_GLYPHS (200_000), single-line composer is active, pen.regions is None, burasagari may hang, kinsoku may push in, or any non-marker tab or U+2028 soft break is present.
+- [flow.rs:flow] Initializes the shared step budget Pen::steps_left to super::breaking::MAX_TOTAL_STEPS and stops flowing remaining paragraphs if flow_paragraph returns false.
+- [flow.rs:REFIT_STEPS] Line placement refitting in [flow.rs:place_flow_line] performs at most REFIT_STEPS (24) binary-search iterations when refitting a line in non-constant-width regions, and records cx.out.overflow if pen.place returns None with remaining text.
+- [flow.rs:run_paragraph_lines] Guards line iteration with emitted_empty_continuation so a trailing U+2028 soft line break emits at most one trailing empty line and always terminates when index >= n.
+- [flow.rs:line_end_trim] Clamps the computed line-end trim to [0.0, g.adv] and returns 0.0 when either the trim or g.adv is non-finite.
+- [flow.rs:prepare_line_geometry] Substitutes 0.0 for trailing glyph tracking unless g.tracking.is_finite().
+- [flow.rs:visible_after] Bounds skipping of zero-width format control glyphs to at most after.len() steps.
+- [flow.rs:ParagraphData::repeat_base_before] Monotonically advances repeat_scan (restarting from (pr.start, lead) if at < from) and returns None if text.get(from..at) is out of bounds or not on UTF-8 character boundaries.
+- [flow.rs:justify_flow_line] Caps push-in CJK squeeze at -PUSH_IN_SQUEEZE, checks ems > EPS / gaps > 0 / rest > EPS before dividing, and keeps glyphs drawn up to the last non-marker tab at their natural advances.
+- [flow.rs:repeat_mark_glyph] Rejects glyphs with tcy/wari/inline attachments, shared-byte clusters, non-repeat-mark clusters, invalid UTF-8 slices, or re-shaped results that do not produce a single non-zero gid matching the original face.id().
+- [flow.rs:emit_flow_line] Non-finite glyph.aki_shift values are guarded (is_finite()) when adjusting scaled glyphs, kashida widths are added only to the last glyph of a byte cluster, and forced line breaks (\u{2028}) clear pen.queued while soft breaks update queued baselines to the settled baseline.
+- [on_path.rs:path_steps] Curvature-based spacing adjustment clamps (1.0 + curvature * spacing) to [0.25, 4.0] when spacing != 0.0 and g.adv > 1e-9.
+- [on_path.rs:bend_outline] Returns None if the outline is empty, advance <= 1e-9, step <= 0.0, inputs/determinant/turn are non-finite, turn <= 1e-9, |pre.determinant()| <= 1e-12, output elements exceed BEND_MAX_ELEMENTS (8192), or any mapped point is non-finite; subdivides segments into [1, BEND_PIECES] (32) pieces within BEND_TOLERANCE (0.01).
+- [on_path.rs:on_path] Paths failing region::in_range are replaced with an empty ArcPath, emitting one empty LineInfo and setting overflow = !sg.is_empty(); non-finite path_spacing defaults to 0.0.
+- [on_path.rs:on_path] Iterative spacing/alignment convergence when spacing != 0.0 and s0 != s_start is bounded to at most 8 iterations, stopping early when (moved - s0).abs() < 1e-9.
+- [on_path.rs:longest_start_tried] Overflowing RTL path text with negative-advance glyphs tests at most PATH_START_TRIES (32) longest candidate starts linearly before binary searching remaining candidates.
+- [on_path.rs:on_path] PathEffect::Gravity clamps the glyph up vector so up.dot(n) >= 0.3 and falls back to the path normal n when (p - centre).hypot() < 1e-9; cursive outline bending is restricted to PathEffect::Rainbow non-vertical non-inline non-hidden glyphs without raster images or color layers.
+- [on_path.rs:hide_before_open_path] On open paths with lead == true, glyphs whose midpoint falls before the path start (mid < 0.0) retain their glyph slot with off_path = true, zeroed advance/width/outline/caret stops, and have matching cx.out.inlines entries removed.
+- [region.rs:MAX_COORD] Coordinate magnitude bound of 1e9; in_range rejects non-finite or out-of-range control/end points, and polygons returns None if !in_range(path) and keeps only polygons with >= 3 points ([region.rs:in_range], [region.rs:polygons]).
+- [region.rs:MAX_WRAP_OFFSET] Wrap offset bound of 1000.0; wrap_offset maps NaN to 0.0 and clamps offsets to [-1000.0, 1000.0] ([region.rs:wrap_offset]).
+- [region.rs:Region::cells] Clamps rows and columns to 1..=AreaOptions::MAX_ROWS_COLUMNS and clamps gutter, row_gutter, cell width/height, and inset to >= 0.0.
+- [region.rs:MAX_EDGE_PAIRS] Caps edge-pair comparisons in boundary_segments and slant_boundaries at 1 << 14 (16384), stopping early if exceeded ([region.rs:boundary_segments], [region.rs:slant_boundaries]).
+- [region.rs:on_line_exactly] Uses exact two_sum/two_product floating-point expansion arithmetic for collinearity checks so edges apart by 1 ULP are not merged.
+- [region.rs:MAX_INVERT_WRAP_WORK] Caps step count in trapezoids, chain_crossings, and grown_band at 1 << 20 via spend, returning None on exhaustion so Region::wrapped falls back to INVERT_WRAP_PIECES (64.0) band subdivision ([region.rs:INVERT_WRAP_PIECES], [region.rs:spend], [region.rs:grown_band], [region.rs:Region::wrapped]).
+- [region.rs:Region::spans] Returns empty Vec when top or bottom is NaN, avoids clamp panics on frames shorter than 2e-4 via .max().min(), and filters spans to b > a.
+- [region.rs:intersect_intervals] Advances at least one index per iteration (and both on Equal or NaN partial_cmp) so the scan always terminates in <= a.len() + b.len() steps.
+- [ruby.rs:ruby_layout] Returns early without modifying output if cx.out.lines or cx.out.glyphs is empty.
+- [ruby.rs:ruby_pieces] Clamps ruby span start/end to cx.text.len(), skips spans with start >= end or empty trimmed text, and excludes list-marker glyphs (cx.out.marker_of(i).is_none()).
+- [ruby.rs:collect_ruby_pieces_for_span] Splits a ruby span's reading across multiple lines using cumulative proportional fractions (reading.len() * done / total).min(reading.len()) so each character is assigned at most once in order.
+- [ruby.rs:ruby_piece_for_line] Requires finite x0/x1 bounds and base_size > 0.0; clears leading, baseline_shift, tracking, and kerning on the derived ruby CharStyle.
+- [ruby.rs:ruby_width] When overhang is false and reading_width > base_width + EPS (with reading_width > EPS), clamps ruby width to base_width and scales horizontally by base_width / reading_width.
+- [ruby.rs:grow_ruby_lines] Grows line ascent/descent monotonically via max, and shifts line 0 in the block direction only for TextKind::Area (preserving point-text's first baseline anchor).
+- [ruby.rs:ruby_glyph] Marks emitted ruby glyphs as outline-only non-text glyphs (advance: 0.0, len: 0, image: None, colour: None, bend: None, warichu: None).
+- [shaped.rs:Shaped::new] Caps per-paragraph search limits at MAX_PROBES (1_000_000) and MAX_STEPS (2_000_000) bounded by the layout's Budget and Pen::steps_left, leaving Pen::steps_left untouched for the main line loop.
+- [shaped.rs:Shaped::line] Enforces the probe limit by returning Err(Exhausted) when self.probes >= self.max_probes, and deduplicates Start states by bit-exact Key (f64::to_bits).
+- [shaped.rs:Shaped::may_widen] Returns false once start.past is true; otherwise returns true only if suffix glyphs in rest[end] strictly expand the current line's Metrics.
+- [shaped.rs:Shaped::drop] Deducts spent steps and probes from the shared Rc<Budget> using saturating_sub.
+- [shaped.rs:line] Returns Ok(None) when start.pos != pos, end <= pos, or Metrics::max yields None, and caches placement per Metrics on Start::placed.
+- [shaped.rs:place] Advances to the next region cell (pen.ri += 1) if baseline + m.desc > pen.bottom() + 0.01, returns Ok(None) on non-finite baseline or span width, returns Err(Exhausted) when pen.place returns None with p.steps.get() == 0, and otherwise falls back to past_end using the previous finite span width.
+- [vertical.rs:whole_character_widths] Finite positive base advances `(adv - aki)` are rounded to whole points >= 1.0, while zero/non-finite advances remain unchanged and `aki`/`aki_shift` round to finite whole points (non-finite becomes 0.0).
+- [vertical.rs:tate_chu_yoko] Manual tate-chu-yoko excludes `'\\u{2028}'` and takes precedence over automatic digit runs; automatic tate-chu-yoko applies only to contiguous runs of 2 or 3 ASCII digits without `inline` or `warichu` set.
+- [vertical.rs:place_tcy_block] Block squeeze is `em / width` only when `width > em && width > 0.0` (otherwise 1.0); the first glyph carries `em` plus any `aki`, and subsequent glyphs have base advance 0.0.
+- [vertical.rs:punct_half] Returns `None` if `tcy`, `wari`, or `proportional` is set, or if font glyph advance differs from `units_per_em` by more than `0.1 * em`.
+- [vertical.rs:dot_quarter] Returns `None` unless `ch == '・'`, `tcy` is `None`, `proportional` is false, and font advance is within `0.1 * em` of `units_per_em`.
+- [vertical.rs:MojikumiRules::at_line_end] Forces `half_end = false` and `dot_end = false` on RTL lines.
+- [vertical.rs:space_japanese_and_latin] Never inserts `WAKAN_AKI` (0.25 em) spacing next to `tcy` or `wari` glyphs.
+- [vertical.rs:upright_cell] Without font vertical metrics, upright cell length is clamped to at least one em (`advance.max(em)`).
+- [vertical.rs:stands_upright] `vertical_roman` forces upright orientation only when not in `tcy` or `inline` and not whitespace/control; glyphs needing a vertical form stand upright only when shaped `gid != face.glyph_for(ch)`.
+- [vertical.rs:align_vertically] Cell space (`above`/`below`) is clamped >= 0.0; non-plain region reflow runs at most 8 iterations, clamps `shift` and `gap` to `[0.0, r.cell.height().max(0.0)]`, restores the prior layout if laid-out end offset shrinks, and aborts when `step < 0.1`.
+- [warichu.rs:scale_factor] Uses 0.5 when `warichu_scale` is `NaN`; otherwise clamps to `vectorcraft_doc::text::WARICHU_SCALE` / 100.0.
+- [warichu.rs:warichu_sizes] Leaves `TextKind::OnPath` and glyphs with `vertical && st.tate_chu_yoko` unscaled.
+- [warichu.rs:warichu] Terminates blocks on `'\\u{2028}'`, `'\\t'`, `tcy.is_some()`, or any mismatch in `lines`, `gap`, `scale`, `align`, `size`, or `auto_leading`.
+- [warichu.rs:place_block] Clamps line count to `WARICHU_LINES` capped at `clusters.len()` (>= 1) and `gap` to `[0.0, vectorcraft_doc::MAX_COORD]` (0.0 if non-finite); rounds finite positive block length to `>= 1.0` when `whole` is true; assigns total advance and `aki` only to the first glyph, 0.0 advance/aki to the rest, and `keeps_next = true` on all non-final glyphs.
+
+## Side Effects
+- [driver.rs:register_envelope_ink] Registers envelope_ink and layout_inputs globally via vectorcraft_doc::live::set_type_ink.
+- [driver.rs:envelope_ink] Reads global font state via FontDb::global().
+- [driver.rs:layout_inputs] Reads global font and hyphenation exception generations via FontDb::global().generation() and crate::hyphen::exceptions_generation().
+- [driver.rs:drawn] Reads FontDb::global() when Shrink Text to Fit or Dynamic Text is enabled.
+- [driver.rs:layout_with] Increments the test layout counter via crate::test_fonts::count_layout() under #[cfg(any(test, feature = "test-fonts"))].
+- [driver.rs:FIT_PASSES] Mutates and reads thread-local Cell<usize> FIT_PASSES during Dynamic Text passes in #[cfg(test)] builds.
+- [driver.rs:FACES_PER_CALL] Mutates and reads thread-local Cell<bool> FACES_PER_CALL in #[cfg(test)] builds to disable per-run face caching in layout_runs.
+- [driver.rs:fit_first_line] Mutates t.kind in place when frame expansion succeeds.
+- [driver.rs:fit_source_lines] Mutates t.kind in place when horizontal frame expansion succeeds.
+- [flow.rs:emit_flow_line] Mutates layout output buffers (cx.out.glyphs, cx.out.markers, cx.out.lines) and pen state (pen.settled, pen.queued).
+- [on_path.rs:on_path] Mutates layout output buffers (cx.out.on_path, overflow, path_fill, glyphs, markers, inlines, repeat_marks, lines).
+- [on_path.rs:ARRANGEMENTS] #[cfg(test)] thread-local Cell<usize> incremented by arrange in on_path and read by path_arrangements.
+- [on_path.rs:EACH_START] #[cfg(test)] thread-local Cell<bool> toggled by layout_trying_each_start to alter RTL overflow search behavior in on_path.
+- [region.rs:INTERSECT_PAIRS] #[cfg(test)] thread_local! Cell<usize> incremented in intersect_intervals.
+- [region.rs:GROWN_BAND_WORK] #[cfg(test)] thread_local! Cell<usize> incremented in spend.
+
+## Verification
+- Run: `cargo test -p vectorcraft-text`

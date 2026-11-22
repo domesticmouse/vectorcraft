@@ -1,0 +1,171 @@
+# crates/effects/src/solids
+
+## Overview
+`crates/effects/src/solids` provides shared geometry, parameter validation, mapping, shadowing, and rendering pipelines for 3D solid effects in `vectorcraft-effects`, operating purely on in-memory parameters, documents, and scene nodes under strict work and element budgets.
+
+- **Source preprocessing (`source.rs`)**: Resolves symbol instances, blends, and clipping groups into plain groups prior to solid generation (`resolve`, `resolve_for`) while enforcing recursion depth (`MAX_DEPTH`), work (`MAX_WORK`), member, and image-visibility clipping (`MAX_IMAGE_CUTS`) limits.
+- **Classic 3D solids (`classic.rs`)**: Implements parameter validation (`validate`, `validate_rotate`, `validate_classic`), shading/extrude option extraction (`classic_shading`, `classic_extrude_options`), and shaded/wireframe/mapped face node generation (`surface`, `stroke_width`) for Classic 3D Extrude & Bevel (`CLASSIC_EXTRUDE`) and Rotate (`CLASSIC_ROTATE`).
+- **Graphic & Map Art mapping (`graphics.rs`, `map_art.rs`)**: Defines and validates `MappedGraphic` and `SurfaceMap` parameters (`validate`, `validate_symbols`, `validate_unrolled_symbols`, `validate_surface_symbols`), renders planar, perspective, and unrolled surface artwork (`face_art`, `mesh_graphics_art`, `surface_parts`, `MapArt::parts`), tracks spatial handle/offset lookups (`GraphicFrame`, `SideFrame`, `MembraneFrame`), and queries or renames graphic symbol references across nodes and appearances.
+- **Shadows & wireframes (`shadow.rs`, `wireframe.rs`)**: Validates and generates 3D shadow nodes with consecutive-ink/scope merging (`options`, `validate`, `art`, `scoped_art`), and validates wireframe render settings while extracting, reshaping, deduplicating, and chaining 3D facet outlines into wireframe paths (`validate_render`, `wire_art`, `wire_surfaces`, `three_d_wireframe_in`, `facet_paths`, `edges`).
+
+## Interface
+- [classic.rs:CLASSIC_EXTRUDE] public effect ID constant ("threeD.classicExtrude")
+- [classic.rs:CLASSIC_ROTATE] public effect ID constant ("threeD.classicRotate")
+- [classic.rs:ROTATE_SURFACES] public allowed surface list for Rotate (Classic) (["none", "diffuse"])
+- [classic.rs:SHADING_COLORS] public shading color choices (["black", "custom", "none", "blackOverprint"])
+- [classic.rs:classic_shading] public fn classic_shading(p: &Value) -> ClassicShading
+- [classic.rs:classic_extrude_options] public fn classic_extrude_options(p: &Value) -> Extrude
+- [classic.rs:Mapped] pub(crate) struct holding MapArt, SolidLayout, and mutable MapBudget/copy counter
+- [classic.rs:validate] public fn validate(p: &Value) -> Result<(), String> for Extrude & Bevel (Classic) parameters
+- [classic.rs:validate_rotate] public fn validate_rotate(p: &Value) -> Result<(), String> for Rotate (Classic) parameters
+- [classic.rs:validate_classic] pub(crate) fn validate_classic(id: &str, p: &Value, ranges: &[(&str, f64, f64, bool)], flags: &[&str]) -> Result<(), String>
+- [classic.rs:stroke_width] pub(crate) fn stroke_width(face: &Facet, p: &Value) -> f64
+- [classic.rs:surface] pub(crate) fn surface(...) -> (Node, bool, bool) building shaded/wireframe/mapped solid face nodes
+- [graphics.rs:GRAPHICS] pub const GRAPHICS: &str = "graphics"
+- [graphics.rs:MAX_GRAPHICS] pub const MAX_GRAPHICS: usize = 64
+- [graphics.rs:NOT_TAKEN] pub const NOT_TAKEN: &str
+- [graphics.rs:SCALE_RANGE] pub const SCALE_RANGE: (f64, f64) = (1.0, 10_000.0)
+- [graphics.rs:MAX_OFFSET] pub const MAX_OFFSET: f64 = 1e6
+- [graphics.rs:MappedGraphic] pub struct MappedGraphic { symbol: String, face: PlanarFace, x: f64, y: f64, scale: f64, rotation: f64 } with pub fn to_value(&self) -> Value and pub fn from_value(v: &Value) -> Result<Self, String>
+- [graphics.rs:takes_graphics] pub fn takes_graphics(id: &str) -> bool
+- [graphics.rs:mapped_graphics] pub fn mapped_graphics(p: &Value) -> Vec<MappedGraphic>
+- [graphics.rs:validate] pub fn validate(id: &str, p: &Value) -> Result<(), String>
+- [graphics.rs:missing_symbol] pub fn missing_symbol(doc: &Document, p: &Value, old: Option<&Value>) -> Option<String>
+- [graphics.rs:validate_symbols] pub fn validate_symbols(doc: &Document, p: &Value) -> Result<(), String>
+- [graphics.rs:validate_unrolled_symbols] pub fn validate_unrolled_symbols(doc: &Document, p: &Value, unrolled: &dyn Fn(usize) -> Option<Point>) -> Result<(), String>
+- [graphics.rs:face_art] pub(super) fn face_art(...) -> Option<Node>
+- [graphics.rs:MeshGraphics] pub struct MeshGraphics { face: PlanarFace, graphics: Vec<MappedGraphic>, center: Point, art: Vec<Point>, opacity: f32, object: f32 } with pub fn art_bounds(&self) -> Option<Rect>
+- [graphics.rs:mesh_graphics_art] pub fn mesh_graphics_art(doc: &Document, id: NodeId, graphics: &MeshGraphics) -> Result<Option<Node>, String>
+- [graphics.rs:validate_surface_symbols] pub(crate) fn validate_surface_symbols(doc: &Document, p: &Value, face: PlanarFace) -> Result<(), String>
+- [graphics.rs:SurfaceFace] pub(crate) trait SurfaceFace (impls for vectorcraft_three_d::Face, Facet, OnFace<'_>)
+- [graphics.rs:OnFace] pub(crate) struct OnFace<'a> { pub(crate) facet: &'a Facet, pub(crate) face: PlanarFace }
+- [graphics.rs:surface_parts] pub(crate) fn surface_parts<F: SurfaceFace>(...) -> Option<Vec<Vec<Arc<Node>>>>
+- [graphics.rs:art_bounds] pub(super) fn art_bounds(doc: &Document, name: &str) -> Option<Rect>
+- [graphics.rs:GraphicFrame] pub struct GraphicFrame { pub bounds: Rect, ... }
+- [graphics.rs:SideFrame] pub struct SideFrame with pub(super) fn of(facets: &[Facet]) -> Self
+- [graphics.rs:MembraneFrame] pub struct MembraneFrame with pub(super) fn of<'a>(facets: impl IntoIterator<Item = &'a Facet>) -> Self
+- [graphics.rs:GraphicFrame::new] pub(super) fn new(bounds: Rect, front: Option<FaceMap>, back: Option<FaceMap>) -> Self
+- [graphics.rs:GraphicFrame::with_side] pub(super) fn with_side(self, side: SideFrame) -> Self
+- [graphics.rs:GraphicFrame::inflated] pub(super) fn inflated(bounds: Rect, membrane: MembraneFrame) -> Self
+- [graphics.rs:GraphicFrame::map] pub fn map(&self, face: PlanarFace) -> Option<&FaceMap>
+- [graphics.rs:GraphicFrame::handle]` pub fn handle(&self, g: &MappedGraphic) -> Option<(Point, bool)>
+- [graphics.rs:GraphicFrame::offset_at] pub fn offset_at(&self, face: PlanarFace, page: Point) -> Option<(f64, f64)>
+- [graphics.rs:GraphicFrame::fitting_scale] pub fn fitting_scale(&self, art: Rect) -> f64
+- [graphics.rs:fitting] pub fn fitting(width: f64, height: f64, art: Rect) -> f64
+- [graphics.rs:graphic_symbols] pub fn graphic_symbols(n: &Node) -> Vec<String>
+- [graphics.rs:appearance_graphic_symbols] pub fn appearance_graphic_symbols(appearance: &Appearance) -> Vec<String>
+- [graphics.rs:rename_graphic_symbol] pub fn rename_graphic_symbol(n: &mut Node, from: &str, to: &str) -> bool
+- [graphics.rs:rename_appearance_graphic_symbol] pub fn rename_appearance_graphic_symbol(appearance: &mut Appearance, from: &str, to: &str) -> bool
+- [graphics.rs:names_graphic_symbol] pub fn names_graphic_symbol(n: &Node, from: &str) -> bool
+- [graphics.rs:rename_graphic_symbol_in] pub fn rename_graphic_symbol_in(n: &mut Node, from: &str, to: &str) -> bool
+- [graphics.rs:with_graphic] pub fn with_graphic(p: &Value, g: &MappedGraphic) -> Value
+- [graphics.rs:map_art] pub(crate) mod map_art
+- [map_art.rs:MAP_ART] pub const MAP_ART: &str = "mapArt"
+- [map_art.rs:MAP_SHADE] pub const MAP_SHADE: &str = "mapShade"
+- [map_art.rs:MAP_INVISIBLE] pub const MAP_INVISIBLE: &str = "mapInvisible"
+- [map_art.rs:MAX_MAPS] pub const MAX_MAPS: usize = 64
+- [map_art.rs:MAX_MAP_SURFACE] pub const MAX_MAP_SURFACE: usize = 100_000
+- [map_art.rs:MAP_ART_NOT_TAKEN] pub const MAP_ART_NOT_TAKEN: &str
+- [map_art.rs:SurfaceMap] pub struct SurfaceMap { pub surface: usize, pub symbol: String, pub x: f64, pub y: f64, pub scale_x: f64, pub scale_y: f64, pub rotation: f64 }
+- [map_art.rs:SurfaceMap::to_value] pub fn to_value(&self) -> Value
+- [map_art.rs:SurfaceMap::from_value] pub fn from_value(v: &Value) -> Result<Self, String>
+- [map_art.rs:SurfaceMap::placement] pub fn placement(&self, art: Rect, center: Point, mirrored: bool) -> Affine
+- [map_art.rs:SurfaceMap::fitting_scales] pub fn fitting_scales(&self, art: Rect, (width, height): (f64, f64)) -> Option<(f64, f64)>
+- [map_art.rs:takes_map_art] pub fn takes_map_art(id: &str) -> bool
+- [map_art.rs:surface_maps] pub fn surface_maps(p: &Value) -> Vec<SurfaceMap>
+- [map_art.rs:validate] pub fn validate(id: &str, p: &Value) -> Result<(), String>
+- [map_art.rs:with_surface_map] pub fn with_surface_map(p: &Value, surface: usize, map: Option<&SurfaceMap>) -> Value
+- [map_art.rs:SolidLayout] pub(crate) struct SolidLayout
+- [map_art.rs:MapBudget] pub(crate) struct MapBudget
+- [map_art.rs:MapArt] pub(crate) struct MapArt<'a> { pub(crate) shade: bool, pub(crate) invisible: bool }
+- [map_art.rs:MapArt::of] pub(crate) fn of(doc: Option<&'a Document>, id: &str, p: &Value) -> Option<Self>
+- [map_art.rs:MapArt::parts] pub(crate) fn parts(&self, id: NodeId, facets: &[Facet], layout: &SolidLayout, shade: &dyn Fn(&Facet, Color) -> Color, budget: &mut MapBudget, copies: &mut usize) -> Option<Vec<Vec<Arc<Node>>>>
+- [map_art.rs:flat_center] pub fn flat_center(surface: &SolidSurface) -> Point
+- [shadow.rs:options] pub(crate) fn options(p: &Value) -> Option<Shadow>
+- [shadow.rs:validate] pub(crate) fn validate(p: &Value) -> Result<(), String>
+- [shadow.rs:Ink] pub(crate) struct Ink { pub(crate) opacity: f32, pub(crate) blend: BlendMode }
+- [shadow.rs:Ink::casts] pub(crate) fn casts(self) -> bool
+- [shadow.rs:casts] pub(crate) fn casts(opacity: f32) -> bool
+- [shadow.rs:art] pub(crate) fn art(id: NodeId, caster: &ShadowCaster, shadow: Shadow, ink: Ink) -> Option<Node>
+- [shadow.rs:Cast] pub(crate) type Cast<'a> = (&'a [Scope], Ink, Range<usize>)
+- [shadow.rs:scoped_art] pub(crate) fn scoped_art(id: NodeId, caster: &ShadowCaster, shadow: Shadow, cast: Vec<Cast<'_>>, masks: bool) -> Vec<Arc<Node>>
+- [source.rs:MAX_WORK] pub(super) const MAX_WORK: usize = 1 << 18
+- [source.rs:MAX_IMAGE_CUTS] pub(super) const MAX_IMAGE_CUTS: usize = 1024
+- [source.rs:image_refusal] pub(crate) fn image_refusal(label: &str) -> String
+- [source.rs:resolves] pub(crate) fn resolves(n: &Node) -> bool
+- [source.rs:resolve] pub(crate) fn resolve<'a>(doc: Option<&Document>, n: &'a Node, label: &str) -> Result<Cow<'a, Node>, String>
+- [source.rs:resolve_for] pub(crate) fn resolve_for<'a>(doc: Option<&Document>, n: &'a Node, label: &str, every_fill: bool) -> Result<Cow<'a, Node>, String>
+- [source.rs:WORK] #[cfg(test)] pub(super) static WORK: std::cell::Cell<usize> (thread_local)
+- [wireframe.rs:MAX_WIRE_EDGES] pub(crate) const MAX_WIRE_EDGES: usize = 1_000_000
+- [wireframe.rs:RENDER] pub const RENDER: &str = "render"
+- [wireframe.rs:RENDER_MODES] pub const RENDER_MODES: [&str; 2] = ["shaded", "wireframe"]
+- [wireframe.rs:WIRE_WEIGHT] pub(crate) const WIRE_WEIGHT: f64 = 0.5
+- [wireframe.rs:renders_wireframe] pub fn renders_wireframe(fx: &Effect) -> bool
+- [wireframe.rs:wireframe_params] pub(crate) fn wireframe_params(id: &str, p: &Value) -> bool
+- [wireframe.rs:validate_render] pub(crate) fn validate_render(id: &str, p: &Value) -> Result<(), String>
+- [wireframe.rs:wire_art] pub(crate) fn wire_art(id: NodeId, faces: &[PathData]) -> Option<Arc<Node>>
+- [wireframe.rs:wire_surfaces] pub(crate) fn wire_surfaces(id: NodeId, fx: &Effect, shapes: &[Profile]) -> Option<Vec<Arc<Node>>>
+- [wireframe.rs:three_d_wireframe_in] pub fn three_d_wireframe_in(doc: Option<&Document>, n: &Node) -> Result<Vec<PathData>, String>
+- [wireframe.rs:WireFace] pub(crate) struct WireFace { pub(crate) path: PathData, pub(crate) stroke: f64 }
+- [wireframe.rs:reshaped] pub(crate) fn reshaped(faces: Vec<WireFace>, later: &[Effect], ctx: &GeomContext) -> Vec<WireFace>
+- [wireframe.rs:FacesAndShadow] pub(crate) type FacesAndShadow = (Vec<WireFace>, Vec<Arc<Node>>)
+- [wireframe.rs:facet_paths] pub(crate) fn facet_paths(fx: &Effect, shapes: &[Profile]) -> Result<Vec<WireFace>, String>
+- [wireframe.rs:edges] pub(crate) fn edges(faces: &[PathData]) -> Result<Vec<PathData>, String>
+
+## Invariants
+- [classic.rs:classic_shading] rounds and clamps blendSteps to 1.0..=256.0 and scales ambient, highlightIntensity, and highlightSize by 1/100.
+- [classic.rs:classic_extrude_options] sets bevel width equal to height (bevelHeight, default 4.0), sets hidden when drawHiddenFaces is true or surface is Wireframe, and sets map_surfaces only when surface_maps(p) is non-empty.
+- [classic.rs:validate] strips BEVEL_NAME and BEVEL_PROFILE before calling validate_classic and delegates mapArt validation to map_art::validate.
+- [classic.rs:validate_rotate] restricts surface to ROTATE_SURFACES (["none", "diffuse"]) in addition to validate_classic bounds.
+- [classic.rs:validate_classic] rejects unknown keys not present in default_params(id), checks numeric bounds in ranges (requiring whole numbers when flagged), checks boolean flags, validates surface against ClassicSurface::ALL and shadingColor against SHADING_COLORS, and requires shadingCustom to be a 7-character #rrggbb hex string via [classic.rs:parse_hex].
+- [classic.rs:preserves_spot_colors] and [classic.rs:shaded_face] preserve spot color swatch links only when preserveSpotColors is true, shadingColor != "custom", and !paint.is_registration().
+- [classic.rs:shaded] clamps mixed RGB channel values to 0.0..=1.0.
+- [classic.rs:surface] ignores mapped art and invisible-face hiding on ClassicSurface::Wireframe, and leaves *m.copies and *m.budget unchanged when mapped art exceeds limits (m.art.parts returns None).
+- [classic.rs:surface] attaches a coverage OpacityMask inflated by (1.0, 1.0) when opaque_surface_paint returns a gradient transparency mask.
+- [classic.rs:stroke_width] returns 0.5 (WIRE) for ClassicSurface::Wireframe and super::seam_width(face) otherwise.
+- [graphics.rs:MappedGraphic::from_value] Rejects non-object JSON, unknown keys outside {symbol, face, x, y, scale, rotation}, empty/whitespace-only symbol names, invalid face strings, non-finite numbers, and out-of-range x/y ([-MAX_OFFSET, MAX_OFFSET]), scale (SCALE_RANGE), or rotation ([-360.0, 360.0]).
+- [graphics.rs:validate] Calls map_art::validate first; allows at most MAX_GRAPHICS (64) entries; restricts graphics to takes_graphics(id) (EXTRUDE, ROTATE, REVOLVE, INFLATE), restricts ROTATE and REVOLVE to PlanarFace::Front, and forbids PlanarFace::Side on INFLATE.
+- [graphics.rs:mapped_graphics] Silently drops invalid entries and caps parsed graphics at MAX_GRAPHICS (64).
+- [graphics.rs:pieces_of] Enforces MAX_NESTING (8) for symbol instances, MAX_LEVELS (4 * vectorcraft_doc::MAX_DEPTH) for tree depth, and MAX_PIECES (4096) fill/stroke pieces per symbol; skips invisible nodes, guides, clipping paths, zero/non-finite-width strokes, Paint::None, and empty-bounds paths.
+- [graphics.rs:validate_symbols] Caps total path elements across graphics and surface maps at MAX_ELEMENTS (400_000), counting each curve as PERSPECTIVE_PIECES (8) when perspective > 0.0.
+- [graphics.rs:validate_unrolled_symbols] Caps total flattened points across unrolled Map Art surfaces at MAX_ELEMENTS (400_000) and coordinates within SURFACE_REACH (1e8).
+- [graphics.rs:cubic_to] Subdivides each cubic curve into PERSPECTIVE_PIECES (8) and halves pieces with behind-eye control points at most MAX_SPLITS (4) times in piece_to before falling back to line segments; returns None if any point lacks a page projection.
+- [graphics.rs:face_art] Aborts and returns None if cumulative elements exceed MAX_ELEMENTS (400_000); clips partially behind-eye paths against mapped_part using BoolOp::Intersect and clips all drawn graphics to cap contours wound to positive area.
+- [graphics.rs:straight_pieces] Returns None if any coordinate exceeds SURFACE_REACH (1e8) in absolute value or if flattened points exceed MAX_ELEMENTS (400_000).
+- [graphics.rs:surface_parts] Enforces MAX_ELEMENTS (400_000) before clipping, MAX_SURFACE_CUTS (32 * MAX_SURFACE_POINTS) bounds/vertex cut tests, MAX_SURFACE_POINTS (2_000_000) clipped points, and crate::revolve::paint_copies_add paint-copy limits; returns None if any limit is exceeded.
+- [graphics.rs:takes_seam] Applies the SURFACE_SEAM (0.3) stroke only when piece opacity >= 1.0, blend == BlendMode::Normal, and paint is neither a Pattern nor a Gradient with stop/freeform opacity < 1.0.
+- [graphics.rs:triangle_map] Returns None for degenerate triangles (det.abs() <= 1e-12 * (a.hypot2() + b.hypot2()).max(1e-300)) or non-finite affine coefficients.
+- [graphics.rs:MembraneFrame::map] Orders f64::MAX depth facets last by facet index and hides points covered by another piece or non-away Cover whose depth at the page point exceeds depth + 1e-6 * depth.abs().max(1.0) (or f64::MAX with higher index).
+- [graphics.rs:GraphicFrame::offset_at] Offsets are only returned when |x| <= MAX_OFFSET and |y| <= MAX_OFFSET.
+- [graphics.rs:fitting] Art dimensions are clamped with .max(1e-9) and the resulting percentage is clamped to (SCALE_RANGE.0, 100.0).
+- [graphics.rs:rename_graphic_symbol_in] Checks names_graphic_symbol before calling Arc::make_mut on child nodes or opacity masks so unreferenced subtrees are not cloned.
+- [map_art.rs:SurfaceMap::from_value] Rejects non-objects and unknown keys; requires 1 <= surface <= MAX_MAP_SURFACE (100,000), non-empty trimmed symbol name, finite x/y in [-MAX_OFFSET, MAX_OFFSET], finite scaleX/scaleY in SCALE_RANGE, and finite rotation in [-360.0, 360.0].
+- [map_art.rs:takes_map_art] Map Art is only accepted by CLASSIC_EXTRUDE and crate::CLASSIC_REVOLVE.
+- [map_art.rs:surface_maps] Filters out invalid entries, keeps only the first entry per surface index, and caps the list at MAX_MAPS (64).
+- [map_art.rs:validate] If mapArt is non-empty, requires takes_map_art(id), length <= MAX_MAPS (64), valid SurfaceMap entries, and unique surface numbers.
+- [map_art.rs:with_surface_map] Replaces or removes a surface's map while keeping entries unique per surface and sorted by surface index.
+- [map_art.rs:MapArt::parts] Only facets not facing away (!f.away) receive mapped art; exceeding MapBudget limits (MAX_ELEMENTS on elements/input, MAX_SURFACE_POINTS on points, MAX_SURFACE_CUTS on cuts) or paint_copies_add allowance returns None so the solid renders without mapped art.
+- [map_art.rs:quad_mapper] Only constructs a projective Mapper::Quad for upright 4-corner rectangles (size > 1e-9) with non-degenerate determinant and positive corner weights (g + 1 > 1e-6, h + 1 > 1e-6, g + h + 1 > 1e-6) and finite coefficients.
+- [map_art.rs:reaching_outline] Caps outline expansion at 4.0 * uv.width().hypot(uv.height()) and reverts expansion if any grown corner causes a Quad mapper denominator (rows[6]*u + rows[7]*v + 1.0) <= 1e-6.
+- [map_art.rs:cell_art] Ignores cells unless uv.len() == page.len() and len is 3 or 4, and drops output paths containing non-finite PathEl coordinates (el_is_finite).
+- [shadow.rs:options] Returns None unless shade is enabled (default true), first light intensity (or lightIntensity, default 80.0) > 0.0, and shadow is true (default false).
+- [shadow.rs:validate] Requires boolean shadow, shadowPosition accepted by ShadowPosition::parse, finite shadowDistance in [0.0, 100.0], and finite shadowBounds in [10.0, 400.0].
+- [shadow.rs:casts] Only finite positive opacity values (opacity.is_finite() && opacity > 0.0) cast a shadow.
+- [shadow.rs:piece] Shadow fill opacity is SHADOW_OPACITY (0.5) * ink.opacity.clamp(0.0, 1.0), and blur.gaussian effect is attached only when plane.blur() >= MIN_BLUR (0.01).
+- [shadow.rs:scoped_art] Merges only consecutive solids sharing Ink (and matching Scope keys via same_scopes when masks is true), preserving solid order.
+- [source.rs:MAX_DEPTH] Traversal and resolution depth for symbol instances, blends, clipping groups, and containers is capped at MAX_DEPTH (64); exceeding it returns Err in [source.rs:Resolver::content], [source.rs:Resolver::list], and [source.rs:Resolver::clipped], and container/clip subtrees are pre-checked via [source.rs:nested_past] and [source.rs:clip_nested_past] using iterative stacks.
+- [source.rs:MAX_WORK] Total visited/created object work is bounded by MAX_WORK (1 << 18) via saturating_add in [source.rs:Resolver::spend]; symbol instances and blends pre-check estimated counts (count_with_masks/most_placed and blend_steps) before expanding.
+- [source.rs:MAX_IMAGE_CUTS] Plain image visibility testing in [source.rs:Resolver::hidden] caps boolean intersections against enclosing clips at MAX_IMAGE_CUTS (1024), uses CUT_PRECISION (1e-6) and SHOWN_AREA (1e-9), rejects non-finite corners with image_refusal, and returns Err on po::try_boolean failure.
+- [source.rs:Resolver::list] Kept leaf objects and clipped paint pieces are bounded by super::MAX_MEMBERS; hidden nodes and guides are skipped, non-hidden or non-plain images return Err(image_refusal), and containers with visible effects reset shown clip tracking in [source.rs:Resolver::inside].
+- [source.rs:resolve_for] Returns Cow::Borrowed(n) unmodified when [source.rs:needs] is false; otherwise replaces the resolved root node with a non-clipping Group preserving id/appearance/transparency, cutting fills once at top_fill unless every_fill is true (as set in [source.rs:resolve] when the solid effect is a plane).
+- [wireframe.rs:validate_render] For effects in TAKES_RENDER ([EXTRUDE, crate::REVOLVE, INFLATE, ROTATE]), if "render" is present it must be an object containing only "mode" in RENDER_MODES ("shaded" | "wireframe"); otherwise returns Err.
+- [wireframe.rs:edges] Deduplicates cubic/line face segments snapped to GRID (1.0 / 1024.0) ignoring non-finite or zero-extent segments and matching reversed segments; returns Err if distinct edges reach MAX_WIRE_EDGES (1_000_000).
+- [wireframe.rs:chain] Joins deduplicated segments at matching snapped endpoints into PathData subpaths; [wireframe.rs:subpath] marks a subpath closed only when run.len() > 1 and snapped front.p0 == back.p3.
+- [wireframe.rs:wire_art] Builds a Group of 0.5pt (WIRE_WEIGHT) round-joined black-stroked paths with no fill, returning None if [wireframe.rs:edges] (or [wireframe.rs:facet_paths] in [wireframe.rs:wire_surfaces]) fails.
+- [wireframe.rs:three_d_wireframe_in] Returns Err when the node has no Revolve or solid 3D effect, when the active effect falls back to source art, when [wireframe.rs:facet_paths] lacks union_bounds or exceeds vectorcraft_three_d::MAX_OBJECT_FACES, when a container only has 3D effects on fills/strokes ([wireframe.rs:solid_face_paths]), or when the resulting wireframe is empty; applies post-effect geometry modifiers alongside shadow nodes via [wireframe.rs:reshaped_beside].
+
+## Side Effects
+- [source.rs:WORK] Under #[cfg(test)], [source.rs:resolve_for] updates the thread-local std::cell::Cell<usize> WORK with the Resolver's work count.
+
+## Verification
+- Run: `cargo test -p vectorcraft-effects`

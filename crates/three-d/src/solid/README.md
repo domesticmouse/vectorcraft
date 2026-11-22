@@ -1,0 +1,163 @@
+# crates/three-d/src/solid
+
+## Overview
+The `crates/three-d/src/solid` directory implements 3D solid geometry generation, inflation, coordinate mapping, outline curve fitting, and profile preparation for VectorCraft's 3D effects (extrude and bevel, inflate, and rotate/plane):
+
+- **Core Mesh & Facet Building (`build.rs`)**: Provides `Camera`, `Builder`, `Placing`, `Turn`, and entry points (`extrude`, `extrude_faces`, `extrude_surfaces`, `extrude_side_size`, `plane`, `plane_faces`) with complexity budgets and back-to-front depth sorting.
+- **Planar & Mesh Coordinate Mapping (`face_map.rs`)**: Provides projective/affine 2D-to-page (`FaceMap`) and 3D-mesh-to-art (`MeshFace`) coordinate mappings for planar caps and rotated planes.
+- **Shape Inflation & Membrane Solver (`inflate.rs`, `membrane.rs`)**: `inflate.rs` exposes `inflate`, `inflate_together`, `inflate_each`, and lazy `inflate_faces` (`Solids`) backed by `membrane.rs`'s 64x64 spatial edge grid (`Edges`), Shortley-Weller Poisson height-field solver (`Membrane`), scanline fill helpers, polygon clipping (`clip`), ear-clipping (`cell_triangles`), and boolean cell intersection (`material` via `vectorcraft_pathops::try_boolean`).
+- **Curved Outline Fitting (`outline.rs`)**: Adaptively fits cubic Bezier outlines for solid faces (`face`) and wall quads (`wall`) within `MAX_OUTLINE_CURVES` via `Budget`.
+- **Profile Sampling & Side Unrolling (`rings.rs`, `side.rs`)**: `rings.rs` handles adaptive curve sampling, complexity budgeting, self-intersection detection, optional boolean union via `vectorcraft_pathops`, winding/hole orientation, and miter-limited corner insetting (`inset`, `square_corners`). `side.rs` computes unrolled flat UV-like coordinates and dimensions along the longest contour and extrusion steps (`longest`, `along_ring`, `across_steps`, `size`) for graphics mapped onto Extrude & Bevel side walls.
+
+All modules enforce strict point, segment, curve, face, and grid-work budgets to reject overly complex geometry without panicking.
+
+## Interface
+- [build.rs:extrude]
+- [build.rs:extrude_faces]
+- [build.rs:extrude_surfaces]
+- [build.rs:extrude_side_size]
+- [build.rs:plane]
+- [build.rs:plane_faces]
+- [build.rs:Keep]
+- [build.rs:Face3]
+- [build.rs:Built]
+- [build.rs:Camera]
+- [build.rs:Builder]
+- [build.rs:BandCells]
+- [build.rs:Order]
+- [build.rs:WallCurves]
+- [build.rs:SideBand]
+- [build.rs:Placing]
+- [build.rs:Turn]
+- [build.rs:cuts]
+- [build.rs:fit]
+- [build.rs:newell]
+- [build.rs:check_bounds]
+- [build.rs:outward]
+- [build.rs:section]
+- [build.rs:segment_distance]
+- [build.rs:edge_distance]
+- [build.rs:EXTRUDED]
+- [build.rs:PLANES]
+- [face_map.rs:FaceMap]
+- [face_map.rs:MeshFace]
+- [face_map.rs:extrude_face_map]
+- [face_map.rs:plane_face_map]
+- [face_map.rs:extrude_mesh_face]
+- [face_map.rs:plane_mesh_face]
+- [inflate.rs:inflate] Public function inflating a single path into projected 3D facets.
+- [inflate.rs:inflate_together] Public function inflating multiple shapes together under a shared camera reach.
+- [inflate.rs:inflate_each] Public function returning a lazy iterator of inflated facet results per shape.
+- [inflate.rs:inflate_faces] Crate-internal function returning a lazy `Solids` iterator keeping facets, unprojected faces, or both (`Keep`).
+- [inflate.rs:Solids] Crate-internal iterator over `Result<Built, String>` with `pass(&mut self)` to skip shapes without solving/building.
+- [inflate.rs:might_fit] Module-internal helper estimating whether a path's contour and anchor counts fit within solid point limits.
+- [inflate.rs:MAX_FLAT_WORK] Module-internal constant (`1 << 26`) capping work spent triangulating holed cells for mapped surfaces.
+- [inflate.rs:MAX_FLAT_CORNERS] Module-internal constant (`4096`) capping total corners in a holed cell triangulated for mapped surfaces.
+- [inflate.rs:PUFFED] Test-only crate-internal thread-local counter of solved puffs.
+- [inflate.rs:SOLVE_FIRST] Test-only crate-internal thread-local flag forcing eager puff solving even when volume is zero.
+- [inflate.rs:INFLATED] Test-only crate-internal thread-local counter of built inflated solids.
+- [inflate.rs:GRID_WORK] Test-only module-internal thread-local recording grid work of the last inflated solid.
+- [inflate.rs:FLAT_WORK] Test-only module-internal thread-local recording flat-triangulation work of the last inflated solid.
+- [inflate.rs:FLAT_BUDGET] Test-only module-internal thread-local overriding `MAX_FLAT_WORK`.
+- [membrane.rs:MAX_EDGE_ENTRIES] Module-internal constant (`1 << 24`) capping total bucket entries in `Edges`.
+- [membrane.rs:MAX_GRID_WORK] Module-internal constant (`1 << 28`) capping total edge/grid query work.
+- [membrane.rs:MAX_MATERIAL_SEGMENTS] Module-internal constant (`4_000_000`) capping total outline segments processed by `material` booleans.
+- [membrane.rs:GRID_BUDGET] Test-only module-internal thread-local overriding `MAX_GRID_WORK`.
+- [membrane.rs:Edges] Module-internal 64x64 spatial edge grid with `new`, `spent`, `work` (test-only), `charge`, `near`, `touch`, `distance`, and `closest`.
+- [membrane.rs:Membrane] Module-internal Poisson/Shortley-Weller membrane solver (`solve`, `at`, `gradient`, and `pub(super) peak`).
+- [membrane.rs:crossings] Module-internal function computing sorted horizontal scanline edge crossings.
+- [membrane.rs:filled] Module-internal function testing nonzero odd-parity fill from sorted `crossings`.
+- [membrane.rs:clip] Module-internal Sutherland-Hodgman polygon-to-`Rect` clipper.
+- [membrane.rs:cell_triangles] Module-internal bounded ear-clipping triangulator for simple cell contours.
+- [membrane.rs:material] Module-internal function intersecting nearby outline subpaths with a cell `Rect` via `vectorcraft_pathops::try_boolean`.
+- [outline.rs:CURVE_TOLERANCE] Module-internal constant (`0.001`) defining default cubic fitting tolerance in points.
+- [outline.rs:MAX_OUTLINE_CURVES] Module-internal constant (`1 << 20`) capping total fitted cubics per solid.
+- [outline.rs:Budget] Module-internal `Default` counter tracking fitted cubics against `MAX_OUTLINE_CURVES`.
+- [outline.rs:Along] Module-internal descriptor holding outline evaluation/mapping callbacks (`at`, `map`, `affine`, `tolerance`).
+- [outline.rs:face] Module-internal function building curved `PathData` outlines for a face's rings, or `None` if no edge is curved.
+- [outline.rs:wall] Module-internal function building curved `PathData` outlines for a 4-point wall quad, or `None` if neither profile edge is curved.
+- [rings.rs:TOO_COMPLEX_SURFACE] pub const TOO_COMPLEX_SURFACE: &str
+- [rings.rs:MAX_SOLID_POINTS] pub(super) const MAX_SOLID_POINTS: usize = 65536
+- [rings.rs:MAX_PLANE_POINTS] pub(super) const MAX_PLANE_POINTS: usize = 65536
+- [rings.rs:MAX_PIECES] pub(super) const MAX_PIECES: usize = 64
+- [rings.rs:CURVE_PIECES] pub(super) const CURVE_PIECES: u32 = 32
+- [rings.rs:MIN_CURVE_PIECES] pub(super) const MIN_CURVE_PIECES: u32 = 4
+- [rings.rs:DEBRIS] pub(super) const DEBRIS: f64 = 1e-6
+- [rings.rs:Span] pub(super) struct Span { curve: CubicBez, t0: f64, t1: f64 }
+- [rings.rs:Ring] pub(super) struct Ring { points: Vec<Point>, spans: Vec<Option<Span>> }
+- [rings.rs:Turnable] pub(super) trait Turnable { fn points(&self) -> &[Point]; fn turn_around(&mut self); } (impls for Vec<Point>, Ring)
+- [rings.rs:curve_pieces] pub(super) fn curve_pieces(path: &PathData, size: f64, per_edge: usize, fixed: usize) -> Result<u32, String>
+- [rings.rs:solid_rings] pub(super) fn solid_rings(path: &PathData, rule: FillRule, size: f64, limit: usize, most: u32) -> Result<Vec<Vec<Point>>, String>
+- [rings.rs:solid_rings_traced] pub(super) fn solid_rings_traced(path: &PathData, rule: FillRule, size: f64, limit: usize, most: u32) -> Result<Vec<Ring>, String>
+- [rings.rs:meets] pub(super) fn meets(sampled: &[Vec<Point>], closed: &PathData) -> bool
+- [rings.rs:closed_straight] pub(super) fn closed_straight(path: &PathData) -> Cow<'_, PathData>
+- [rings.rs:wound] pub(super) fn wound<R: Turnable>(mut rings: Vec<R>) -> Vec<R>
+- [rings.rs:touch] pub(super) fn touch(path: &PathData) -> f64
+- [rings.rs:edges_meet] pub(super) fn edges_meet(rings: &[Vec<Point>], touch: f64) -> bool
+- [rings.rs:rings] pub(super) fn rings(path: &PathData, rule: FillRule, size: f64, limit: usize) -> Result<Vec<Vec<Point>>, String>
+- [rings.rs:sample] pub(super) fn sample(path: &PathData, size: f64, limit: usize, most: u32) -> Result<Vec<Vec<Point>>, String>
+- [rings.rs:signed_area] pub(super) fn signed_area(r: &[Point]) -> f64
+- [rings.rs:contains] pub(super) fn contains(r: &[Point], p: Point) -> bool
+- [rings.rs:left] pub(super) fn left(a: Point, b: Point) -> (f64, f64)
+- [rings.rs:inset] pub(super) fn inset(ring: &[Point], w: f64) -> Vec<Point>
+- [rings.rs:square_corners] pub(super) fn square_corners(ring: &Ring, side: f64) -> Ring
+- [side.rs:longest] pub(super) fn longest(rings: &[&[Point]]) -> Option<usize>
+- [side.rs:along_ring] pub(super) fn along_ring(ring: &[Point]) -> Option<Vec<[f64; 2]>>
+- [side.rs:across_steps] pub(super) fn across_steps(steps: &[(f64, f64)], depth: f64) -> Vec<f64>
+- [side.rs:size] pub(super) fn size(rings: &[&[Point]], steps: &[(f64, f64)], depth: f64) -> Option<(f64, f64, f64)>
+
+## Invariants
+- [build.rs:check_bounds] requires all rect bounds to be finite and within 1e8 in magnitude, otherwise returning Err.
+- [build.rs:Builder::face] skips faces with fewer than 3 total vertices and enforces MAX_SOLID_FACES on collected mesh faces (returning Err(TOO_COMPLEX_SURFACE) when draw is false, or dropping the mesh via lose_mesh when facets are also built).
+- [build.rs:Builder::facet] culls closed-solid back faces with facing <= -0.02 (unless hidden is set), rejects non-finite projections with Err, drops facets with total signed_area.abs() < 1e-10, and enforces self.facets.len() <= MAX_SOLID_FACES.
+- [build.rs:Builder::finish] sorts facets back-to-front by depth via total_cmp and returns Err(TOO_COMPLEX_SURFACE) for faces if mesh faces overflowed (self.lost).
+- [build.rs:cuts] clamps per-edge subdivision pieces to 1..=MAX_PIECES, and [build.rs:fit] scales subdivisions proportionally so total quads across bands do not exceed room.max(edges).
+- [build.rs:steps] clamps bevel height to o.depth (or o.depth / 2.0 when both_sides is true) and refines twisted bevel/wall steps to at most 6 degrees per slice (1..=64 for bevels, 8..=64 for twisted walls).
+- [build.rs:extrude_faces] and [build.rs:extrude_surfaces] return Err(TOO_COMPLEX_SURFACE) if edges * bands + caps > MAX_SOLID_FACES; [build.rs:extrude_side_size] returns None for invalid bounds, depth <= 0.0, or exceeding MAX_SOLID_FACES.
+- [face_map.rs:FaceMap::to_page] and [face_map.rs:FaceMap::to_art] reject points at or behind the eye threshold (w <= e * NEAREST where NEAREST = 1e-3, or <= 0.0 without perspective) and non-finite results; to_art also requires |det| > 1e-12 * scale^2.
+- [face_map.rs:FaceMap::mapped_part] clips rectangles to homogeneous depth >= 2.0 * e * NEAREST under perspective and returns None if fewer than 3 finite vertices remain.
+- [face_map.rs:MeshFace::art_point] requires normal alignment > 1.0 - 1e-6 (using abs when either_side is true), non-degenerate basis (xx > 1e-24, yy > 1e-24, det >= 1e-12 * xx * yy), and off-plane distance <= 1e-6 * (1.0 + ||d||).
+- [face_map.rs:extrude_face_map] and [face_map.rs:extrude_mesh_face] return None for invalid bounds, PlanarFace::Side, uncapped solids (!o.cap), or PlanarFace::Back when depth <= 0.0.
+- [inflate.rs:might_fit] returns `false` if contour index reaches `MAX_SOLID_POINTS` or cumulative anchor count exceeds `MAX_SOLID_POINTS.saturating_mul(3)`.
+- [inflate.rs:puff] returns `Ok(None)` for empty rings, `size <= 0.0`, or non-normal cell size (`size / 48.0`); grid dimensions `nx`/`ny` are clamped to `1..=49`; returns `Err(TOO_COMPLEX_SURFACE)` if `edges.spent()`.
+- [inflate.rs:inflate_faces] sanitizes `Inflate` options and validates `bounds` via `check_bounds`; when `o.volume == 0.0` (unless `SOLVE_FIRST`), defers `puff` solving until iterator consumption while eagerly rejecting paths failing `might_fit` and `outline_pieces`.
+- [inflate.rs:inflated] caps mixed-cell boolean segments at `MAX_MATERIAL_SEGMENTS` (falling back to clipped pieces), bounds the scanline crossing cache to 8 rows, rejects mapped-surface holed cells exceeding `MAX_FLAT_CORNERS` or `flat_budget()` (`MAX_FLAT_WORK`) with `Err(TOO_COMPLEX_SURFACE)`, rejects solids exceeding `MAX_SOLID_FACES` (or drops kept mesh via `lose_mesh`), and errors with `TOO_COMPLEX_SURFACE` if `edges.spent()`.
+- [membrane.rs:Edges::new] uses a fixed 64x64 bucket grid and rejects rings whose total bucket entries exceed `MAX_EDGE_ENTRIES` with `Err(TOO_COMPLEX_SURFACE)` before filling buckets.
+- [membrane.rs:Edges::charge] returns `false` and `bucket` returns `&[]` once `work > budget` (`spent()`) so queries stop gracefully.
+- [membrane.rs:Edges::closest] returns `(p, Vec2::ZERO, f64::INFINITY)` for non-finite coordinates and terminates ring expansion when `spent()` or `best <= outside.hypot(r as f64 * self.size)`.
+- [membrane.rs:clip] deduplicates consecutive vertices within `1e-9` and returns an empty `Vec` if fewer than 3 points remain or `signed_area(&pts).abs() <= 1e-12`.
+- [membrane.rs:Membrane::solve] runs at most 2000 SOR iterations (factor `1.8`) until max node delta is below `1e-9 * step * step * (nx * ny) as f64`.
+- [membrane.rs:cell_triangles] rejects contours with more than 128 vertices, non-positive `signed_area`, or no valid ear, returning `None`.
+- [outline.rs:fit] subdivides at most `MAX_DEPTH` (`8`) times and returns `false` if step `h == 0.0`, any evaluated/control point is non-finite, or sample error exceeds `tolerance` at `MAX_DEPTH`.
+- [outline.rs:piece] returns `None` if fitting fails or cumulative `budget.0` exceeds `MAX_OUTLINE_CURVES`.
+- [outline.rs:face] requires `rings.len() == points.len()` (and `[outline.rs:contour]` requires `ring.spans.len() == points.len()`) and returns `None` when no edge produces a curved segment.
+- [outline.rs:wall] requires `quad.len() == 4` and returns `None` when neither `near` nor `far` yields fitted curves.
+- [rings.rs:curve_pieces] rejects >= MAX_SOLID_POINTS (65536) contours, non-finite coordinates, or > MAX_SOLID_POINTS segments; selects largest `most` in MIN_CURVE_PIECES..=CURVE_PIECES (4..=32) fitting MAX_SOLID_POINTS and MAX_SOLID_FACES or returns Err(TOO_COMPLEX_SHAPE) / Err(TOO_COMPLEX_SURFACE).
+- [rings.rs:sample_traced] skips subpaths with < 2 anchors, enforces <= limit segments and <= limit sampled points, rejects non-finite or |coord| > 1e8 points, deduplicates consecutive points within 1e-9, drops < 3-point or collinear (flat within 1e-9) rings, and maintains points.len() == spans.len().
+- [rings.rs:orient] drops rings with |signed_area| <= 1e-9; aborts with Err(TOO_COMPLEX_SHAPE) if containment work exceeds MAX_CONTAINMENT_EDGES (50_000_000); under FillRule::NonZero removes contours that do not transition between zero and non-zero winding; orients outer rings to positive area and odd-nested holes to negative area.
+- [rings.rs:wound] drops rings with |signed_area| <= 1e-9 and flips all rings via Turnable::turn_around if their summed signed area is < 0.0.
+- [rings.rs:Ring::turn_around] reverses ring orientation while keeping points[0] fixed (reverse + rotate_right(1)) and swaps t0/t1 on every Some(Span).
+- [rings.rs:touch] computes sweep tolerance bounded below by 1e-6 as (max_abs_coord * f64::EPSILON * 64.0).max(1e-6) over subpaths with >= 2 anchors.
+- [rings.rs:edges_meet] sweeps edges sorted by x0 and conservatively returns true if tested edge pairs exceed MAX_EDGE_PAIRS (1 << 22); adjacent ring edges only match when folding back within touch.
+- [rings.rs:solid_rings_traced] invokes vectorcraft_pathops::try_unite_all_with with DEBRIS (1e-6) only when meets(&points, &closed) holds (2.0 * touch(closed)), falling back to orient(sampled, rule) on boolean error.
+- [rings.rs:closed_straight] borrows input when every subpath is closed, has < 2 anchors, or has a straight closing segment; otherwise clones and snaps open endpoints' closing handles (last.h_out = last.p, first.h_in = first.p) before closing.
+- [rings.rs:inset] clamps corner miter cosine to >= 1.0 / MITER_LIMIT (1.0 / 4.0) so inset distance never exceeds MITER_LIMIT * w.
+- [rings.rs:square_corners] duplicates a corner vertex with a None span when side != 0.0, n >= 3, spans.len() == n, cos < 1.0 / MITER_LIMIT, and turn * side < 0.0.
+- [side.rs:longest] returns the first ring index with maximum finite perimeter > 0.0, or None if none exists.
+- [side.rs:along_ring] requires ring.len() >= 2, finite perimeter > 0.0, and at least one crossing of bounds.center().x; places x = 0 at the topmost midline crossing, cuts at the vertex nearest opposite half-perimeter, and signs x positively for clockwise (signed_area >= 0.0) rings.
+- [side.rs:across_steps] accumulates Euclidean step lengths (inset - i0).hypot(depth * (t - t0)) and shifts all y values so 0 is at half total length.
+- [side.rs:size] returns None unless longest and along_ring succeed and both width and height are finite and > 0.0; clamps the uncut span 2.0 * (-lo).min(hi) to 0.0..=width.
+
+## Side Effects
+- [build.rs:EXTRUDED] and [build.rs:PLANES] are #[cfg(test)] thread_local! Cell<usize> counters incremented by [build.rs:extrude_faces] and [build.rs:plane_faces] respectively; no production I/O, network, or global state mutations occur.
+- [inflate.rs:PUFFED] Test-only thread-local `Cell<usize>` incremented in `[inflate.rs:puff]`.
+- [inflate.rs:INFLATED] Test-only thread-local `Cell<usize>` incremented in `[inflate.rs:inflated]`.
+- [inflate.rs:GRID_WORK] Test-only thread-local `Cell<usize>` updated in `[inflate.rs:inflated]`.
+- [inflate.rs:FLAT_WORK] Test-only thread-local `Cell<usize>` updated in `[inflate.rs:inflated]`.
+- [inflate.rs:SOLVE_FIRST] Test-only thread-local `Cell<bool>` read in `[inflate.rs:inflate_faces]`.
+- [inflate.rs:FLAT_BUDGET] Test-only thread-local `Cell<usize>` read in `[inflate.rs:flat_budget]`.
+- [membrane.rs:GRID_BUDGET] Test-only thread-local `Cell<usize>` read in `[membrane.rs:grid_budget]`.
+- [membrane.rs:Edges] Internal `Cell<usize>` (`work`) mutated across spatial queries (`charge`, `bucket`, `near`, `touch`, `closest`, and `Membrane::solve`).
+
+## Verification
+- Run: `cargo test -p vectorcraft-three-d`

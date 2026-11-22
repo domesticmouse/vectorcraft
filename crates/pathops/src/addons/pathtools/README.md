@@ -1,0 +1,157 @@
+# crates/pathops/src/addons/pathtools
+
+## Overview
+`crates/pathops/src/addons/pathtools` (in package `vectorcraft-pathops`) provides pure geometric path manipulation and solver utilities organized across ten modules and one child module (`tangent_circle/on_segments.rs`):
+
+- **Circle bridging (`bridge.rs`)**: Recognizes circle-like closed subpaths (`circle_of`), builds concave smooth bridges between circle pairs (`smooth_bridge`), and clusters/unites multiple circles (`bridge_many`, `bridges_any`).
+- **Crossings & splitting (`crossings.rs`, `trim.rs`, `dashes.rs`)**: Finds bounded Bézier intersections across paths (`crossings`, `crossings_on`, `crossings_on_within`) and inserts anchors (`insert_at`); splits subpaths into stretches (`spans`, `span_at`), extracts slices (`slice`), and removes marked stretches (`without_spans`); subdivides subpaths into dash/gap/rest pieces (`divide_dashes`).
+- **Path editing (`extend.rs`, `slide.rs`, `shared_edge.rs`)**: Extends or trims open subpaths via straight, Bézier, or arc modes (`extend_open`, `extend_length_to`); slides anchors along adjacent segments while preserving shape (`slide_anchor`, `slide_t_at`, `slide_stops`); plans, previews, and applies shared-edge or endpoint merges between two paths (`stretches_at`, `ends_at`, `merge_preview`, `apply_merge`).
+- **Parametric shapes (`shapes.rs`)**: Generates, validates, recovers, fingerprints, and recognizes parametric shapes (`ParametricShape`, `ShapeKind`, `fingerprint`, `recognise`).
+- **Tangent circles & common tangents (`tangent_circle.rs`, `tangent_circle/on_segments.rs`, `tangents.rs`)**: Solves circles tangent to two paths at a fixed radius or three paths via Apollonius and grid-subdivision+Newton refinement (`tangent_circles`), re-exporting cubic-segment tangent circle solvers (`circles_through`, `circles_of_radius`); computes external and internal common tangents between ellipses, convex closed Bézier outlines, and points (`common_tangents`).
+
+## Interface
+- [bridge.rs:BridgeError] Public enum (`Inside`, `TooFar`, `Bad`) describing why circle bridging fails.
+- [bridge.rs:circle_of] Public function `(path: &PathData) -> Option<Circle>` recognizing a single closed subpath approximating a circle within `ROUND` (`1e-3`).
+- [bridge.rs:smooth_bridge] Public function `(a: Circle, b: Circle, radius: f64) -> Result<SubPath, BridgeError>` building a smooth closed outline joining two circles with two concave arcs.
+- [bridge.rs:MAX_BRIDGED_CIRCLES] Public constant `usize = 2000` capping circle count in `bridge_many`.
+- [bridge.rs:MAX_BRIDGES] Public constant `usize = 8000` capping bridge count in `bridge_many`.
+- [bridge.rs:ArcRadius] Public enum (`Share(f64)`, `Gap(f64)`) with `pub fn between(self, a: Circle, b: Circle) -> f64`.
+- [bridge.rs:Joined] Public struct with `pub members: Vec<usize>` and `pub outline: PathData`.
+- [bridge.rs:Bridged] Public struct with `pub joined: Vec<Joined>` and `pub alone: Vec<usize>`.
+- [bridge.rs:ManyError] Public enum (`TooManyCircles`, `TooManyBridges`, `NoneInReach`, `Pair(usize, usize, BridgeError)`, `Bad`, `TooComplex`).
+- [bridge.rs:bridge_many] Public function `(circles: &[Circle], arc: ArcRadius, reach: f64) -> Result<Bridged, ManyError>` uniting bridged circle clusters.
+- [bridge.rs:bridges_any] Public function `(circles: &[Circle], arc: ArcRadius, reach: f64) -> bool` checking whether any pair would be bridged.
+- [crossings.rs:MAX_CROSSING_SEGMENTS] Public constant `usize = 10_000`.
+- [crossings.rs:MAX_CROSSED_BY_SEGMENTS] Public constant `usize = 200_000`.
+- [crossings.rs:Place] Public type alias `(usize, usize, f64)` representing `(subpath, segment, t)`.
+- [crossings.rs:control_box] Crate-boundary (`pub(super)`) function `(c: &CubicBez) -> Rect` returning the control-point bounding box.
+- [crossings.rs:Work] Public struct (`Default`, `share`, `spent_since`, `draw`) tracking pair and subdivision-step budgets.
+- [crossings.rs:crossings] Public function `(paths: &[&PathData], self_crossings: bool) -> Option<Vec<Vec<Place>>>` finding intersections across paths.
+- [crossings.rs:crossings_on] Public function `(path: &PathData, others: &[&PathData]) -> Option<Vec<Place>>` finding intersections on one path using `Work::default()`.
+- [crossings.rs:crossings_on_within] Public function `(path: &PathData, others: &[&PathData], work: &mut Work) -> Option<Vec<Place>>` finding intersections on one path bounded by `work`.
+- [crossings.rs:insert_at] Public function `(sp: &SubPath, places: &[(usize, f64)]) -> (SubPath, BTreeSet<usize>)` inserting anchors at `(segment, t)` locations and returning their anchor indices.
+- [dashes.rs:Piece] Public enum (`Dash`, `Gap`, `Rest`) classifying split pieces.
+- [dashes.rs:DashSpec] Public struct with `pub dash: f64`, `pub gap: f64`, `pub fit: bool`.
+- [dashes.rs:divide_dashes] Public function `(sp: &SubPath, segments: Option<&BTreeSet<usize>>, spec: DashSpec, room: usize) -> Option<Vec<(SubPath, Piece)>>` splitting a subpath into open dash/gap/rest pieces.
+- [extend.rs:ExtendMode] Public enum (`Straight`, `Bezier`, `Arc`) with `ALL`, `id`, and `parse`.
+- [extend.rs:finite] Crate-boundary (`pub(super)`) function `(sp: &SubPath) -> bool` checking all anchors and handles are finite.
+- [extend.rs:extend_open] Public function `(sp: &SubPath, at_start: bool, length: f64, mode: ExtendMode) -> Option<SubPath>` lengthening or trimming an open subpath.
+- [extend.rs:extend_length_to] Public function `(sp: &SubPath, at_start: bool, to: Point, mode: ExtendMode) -> Option<f64>` finding the extension/trim length nearest to `to`.
+- [shapes.rs:MIN_COUNT] Public constant `u32 = 3`, minimum sides, points, or teeth for parametric shapes.
+- [shapes.rs:MAX_COUNT] Public constant `u32 = 1000`, maximum sides, points, or teeth for parametric shapes.
+- [shapes.rs:MIN_SIZE] Public constant `f64 = 0.01`, minimum width or height in points.
+- [shapes.rs:MAX_SIZE] Public constant `f64 = 16384.0`, maximum width, height, or corner radius in points.
+- [shapes.rs:MAX_CENTER] Public constant `f64 = 1e7`, maximum center coordinate magnitude in points.
+- [shapes.rs:ShapeKind] Public enum (`Rectangle`, `Ellipse`, `Polygon`, `Star`, `Ring`, `Arrow`, `Cross`, `Heart`, `Gear`, `Bubble`) with `ALL`, `id`, `parse`, `counted`, `default_count`, `rounds`, and `values`.
+- [shapes.rs:ValueRange] Public struct `{ pub min: f64, pub max: f64, pub default: f64 }` describing bounds and default for a shape-specific parameter.
+- [shapes.rs:ParametricShape] Public struct `{ pub kind: ShapeKind, pub center: Point, pub width: f64, pub height: f64, pub rotation: f64, pub count: u32, pub a: f64, pub b: f64, pub radius: f64 }` with `new`, `with_kind`, `check`, `frame`, `path`, and `recover`.
+- [shapes.rs:OutOfRange] Public type alias `(&'static str, f64, f64)` representing `(param, min, max)` validation failures.
+- [shapes.rs:fingerprint] Public function `(path: &PathData) -> u64` computing a deterministic FNV-1a geometry hash of subpaths, anchors, and handles.
+- [shapes.rs:recognise] Public function `(path: &PathData) -> Option<ParametricShape>` recognizing a single closed path as a `Rectangle`, `Ellipse`, or `Polygon`.
+- [shared_edge.rs:COINCIDENCE] Public constant `f64 = 0.002`, default anchor coincidence tolerance in points.
+- [shared_edge.rs:MAX_COINCIDENCE] Public constant `f64 = 3.0`, maximum anchor coincidence tolerance in points.
+- [shared_edge.rs:Follow] Public enum (`Average`, `First`, `Second`) with `ALL`, `id`, and `parse` controlling which outline a merge keeps.
+- [shared_edge.rs:Stretch] Public struct `{ pub subpath: usize, pub start: usize, pub segments: usize, pub reversed: bool }` identifying a segment run on a subpath.
+- [shared_edge.rs:EndSide] Public enum (`Anchor { subpath: usize, anchor: usize }`, `Insert { subpath: usize, segment: usize, t: f64 }`) representing one path's endpoint in an end-merge.
+- [shared_edge.rs:MergePlan] Public enum (`Edge { a: Stretch, b: Stretch }`, `Ends { a: EndSide, b: EndSide }`) describing a planned edge or endpoint merge.
+- [shared_edge.rs:MergePreview] Public enum (`Edge { a: Vec<CubicBez>, b: Vec<CubicBez>, merged: Vec<CubicBez>, done: bool }`, `Ends { a: Point, b: Point, to: Point }`) describing the preview geometry of a `MergePlan`.
+- [shared_edge.rs:stretches_at] Public function `(a: &PathData, b: &PathData, at: Point, radius: f64, tol: f64) -> Option<MergePlan>` finding the nearest mergeable stretch pair within `radius` of `at` and endpoint coincidence `tol`.
+- [shared_edge.rs:ends_at] Public function `(a: &PathData, b: &PathData, at: Point, radius: f64) -> Option<MergePlan>` finding two anchors or an anchor and insertion point to join within `radius` of `at`.
+- [shared_edge.rs:merge_preview] Public function `(a: &PathData, b: &PathData, plan: &MergePlan, follow: Follow) -> Option<MergePreview>` computing the preview curves or meeting point for a `MergePlan`.
+- [shared_edge.rs:apply_merge] Public function `(a: &PathData, b: &PathData, plan: &MergePlan, follow: Follow) -> Option<(PathData, PathData)>` applying a `MergePlan` to return updated paths.
+- [slide.rs:MAX_SLIDE] Public constant `f64 = 0.98`, maximum parameter magnitude along a neighbouring segment when sliding an anchor.
+- [slide.rs:slide_anchor] Public function `(sp: &SubPath, index: usize, t: f64) -> Option<(SubPath, f64)>` sliding anchor `index` along an adjacent segment by `t` and returning the updated subpath and deviation in points.
+- [slide.rs:slide_t_at] Public function `(sp: &SubPath, index: usize, p: Point) -> Option<f64>` finding the clamped slide parameter `t` bringing anchor `index` nearest to `p`.
+- [slide.rs:slide_stops] Public function `(sp: &SubPath, index: usize, base: f64) -> Vec<f64>` finding slide parameters where the path tangent hits multiples of 45 degrees from `base`.
+- [tangent_circle.rs:on_segments] Re-exports `SegmentCircle`, `circles_of_radius`, and `circles_through` from `on_segments`.
+- [tangent_circle.rs:MAX_TANGENT_CIRCLE_SEGMENTS] Public `usize` constant (`2_000`) capping total segments across input shapes.
+- [tangent_circle.rs:tangent_circle_segments] Public function `(p: &PathData) -> usize` counting segments per subpath (a lone anchor counts as 1).
+- [tangent_circle.rs:MAX_TANGENT_CIRCLES] Public `usize` constant (`64`) capping returned circles.
+- [tangent_circle.rs:Circle] Public `Copy` struct `{ pub center: Point, pub radius: f64 }`.
+- [tangent_circle.rs:TangentCircleError] Public enum `{ BadInput, TooComplex, TooMany }`.
+- [tangent_circle.rs:tangent_circles] Public function `(shapes: &[&PathData], radius: Option<f64>) -> Result<Vec<Circle>, TangentCircleError>` computing circles tangent to two shapes at a given radius or three shapes without a fixed radius.
+- [on_segments.rs:SegmentCircle] Public struct holding `pub circle: Circle`, `pub first: Point`, and `pub second: Point`, representing a tangent circle and its contact points on the first and second segment sets.
+- [on_segments.rs:circles_through] Public function `(first: CubicBez, t: f64, second: &[CubicBez]) -> Vec<SegmentCircle>` finding circles tangent to `first` at parameter `t` that also touch `second`.
+- [on_segments.rs:circles_of_radius] Public function `(first: CubicBez, second: &[CubicBez], radius: f64) -> Vec<SegmentCircle>` finding circles of fixed `radius` tangent to `first` that also touch `second`.
+- [tangents.rs:MAX_TANGENT_SEGMENTS] Public `usize` constant (`10_000`) capping segments in `Outline::convex`.
+- [tangents.rs:TangentKind] Public enum `{ External, Internal }`.
+- [tangents.rs:Tangent] Public `Copy` struct `{ pub kind: TangentKind, pub from: Point, pub to: Point }`.
+- [tangents.rs:OutlineError] Public enum `{ Open, NotConvex, Empty, TooComplex }`.
+- [tangents.rs:Coincide] Public unit struct error indicating coincident outlines.
+- [tangents.rs:Outline] Public enum `{ Ellipse { center: Point, m: [f64; 4] }, Convex { segments: Vec<CubicBez>, center: Point, size: f64, ccw: bool }, Point { at: Point } }`.
+- [tangents.rs:Outline::point] Public constructor `(at: Point) -> Result<Self, OutlineError>`.
+- [tangents.rs:Outline::ellipse] Public constructor `(unit: Affine) -> Result<Self, OutlineError>`.
+- [tangents.rs:Outline::convex] Public constructor `(sp: &SubPath) -> Result<Self, OutlineError>`.
+- [tangents.rs:Outline::center] Public method `(&self) -> Point`.
+- [tangents.rs:Outline::is_point] Public method `(&self) -> bool`.
+- [tangents.rs:Outline::size] Public method `(&self) -> f64`.
+- [tangents.rs:common_tangents] Public function `(&Outline, &Outline) -> Result<Vec<Tangent>, Coincide>` finding external then internal common tangents.
+- [trim.rs:Span] Public type alias `(f64, f64)` representing a subpath stretch start and end position as `(segment_index + t)`.
+- [trim.rs:spans] Public function `(&SubPath, &[(usize, f64)]) -> Vec<Span>` dividing a subpath into ordered stretches between crossing places.
+- [trim.rs:span_at] Public function `(&SubPath, &[Span], usize, f64) -> Option<usize>` finding the index of the stretch containing `(seg, t)`.
+- [trim.rs:slice] Public function `(&SubPath, Span) -> SubPath` extracting a stretch `(from, to)` as an open `SubPath`.
+- [trim.rs:without_spans] Public function `(&SubPath, &[Span], &[bool]) -> Option<Vec<SubPath>>` returning open `SubPath` pieces remaining after removing marked stretches.
+
+### Subdirectories
+- [tangent_circle](./tangent_circle/README.md) — Implements tangent circle solvers between cubic Bézier segments in `on_segments.rs`, providing fixed-point (`circles_through`) and fixed-radius (`circles_of_radius`) circle finding via sampled 1D root search and geometric filtering.
+
+## Invariants
+- [bridge.rs:circle_of] Requires a single closed `SubPath` with `>= 2` anchors, finite positive square-ish bounds (`(w - h).abs() <= ROUND * w.max(h)` where `ROUND = 1e-3`), `SAMPLES` (9) points per segment within `ROUND * radius` of `center`, and area within `4.0 * ROUND * area` of `PI * radius * radius`.
+- [bridge.rs:touches] Rejects non-finite centers or non-finite/`<= 0.0` radii (`BridgeError::Bad`), nested circles with `d + min_r <= max_r * (1.0 + 1e-9)` (`BridgeError::Inside`), and unreachable or crossing arcs (`d / 2.0 > half` or `along > 0.0 && along < d && across <= radius * (1.0 + 1e-9)`) (`BridgeError::TooFar`).
+- [bridge.rs:closed] Returns `Err(BridgeError::Bad)` if any resulting anchor point or handle is non-finite.
+- [bridge.rs:bridgeable] Enforces `circles.len() <= MAX_BRIDGED_CIRCLES` (2000), `reach.is_finite() && reach >= 0.0`, finite positive circle radii, iterative removal of necks with `waist < 2.0 * precision[roots[i]]` (`precision = DEFAULT_PRECISION.min(c.radius * 1e-3)`), and `pairs.len() <= MAX_BRIDGES` (8000); `pairs_within` also aborts if raw candidate pairs exceed `9 * MAX_BRIDGES`.
+- [bridge.rs:bridge_many] Drops output subpaths with area `< SPECK * PI * smallest * smallest` (`SPECK = 0.01`), sorts/deduplicates `Joined.members` ascending, and returns `alone` indices ascending.
+- [crossings.rs:crossings] Returns `None` on non-finite control points, `> MAX_CROSSING_SEGMENTS` (10,000) segments, or exhaustion of `MAX_STEPS` (4,000,000); filters out intersections within `SAME` (1e-3) of shared anchors and sorts/deduplicates per-path results by `(subpath, seg, t)` within `END` (1e-6).
+- [crossings.rs:segment_crossings] Bounds curve subdivision depth to `MAX_DEPTH` (96) with flatness threshold `FLAT` (1e-4), decrements `budget` per pop, refines crossings in `refined` with up to 8 Newton steps, and deduplicates crossings within `SAME` (1e-3) on both curves.
+- [crossings.rs:Work] `Work::default()` sets `pairs = MAX_PAIRS` (60,000,000) and `steps = MAX_STEPS` (4,000,000); `Work::share(0)` divides by 1; `Work::draw` leaves `self` untouched on underflow and returns `None`.
+- [crossings.rs:crossings_on_within] Returns `None` if `path` has non-finite control points or `> MAX_CROSSING_SEGMENTS` segments, if `others` have `> MAX_CROSSED_BY_SEGMENTS` (200,000) finite segments overlapping `path`'s inflated box, or if `work.pairs` or `work.steps` is exhausted; skips non-finite segments in `others`.
+- [crossings.rs:insert_at] Filters out invalid segment indices and non-finite `t`, snaps `t <= END` or `t >= 1.0 - END` to existing anchors, and sorts/deduplicates interior `t` values within `END`.
+- [dashes.rs:divide_dashes] Returns `None` if `dash` or `gap` is non-finite, `dash <= TINY`, `gap < 0.0`, or piece count exceeds `room`; when `fit` is true, scales `dash` and `gap` to fit whole periods on closed smooth loops or `count` dashes and `count - 1` gaps (`count >= 1`) between corners/ends.
+- [extend.rs:extend_open] Returns `None` if `sp.closed`, `sp.anchors.len() < 2`, `!length.is_finite()`, `!finite(sp)`, or shortening leaves `< MIN_LEFT` (1e-3) length or `< 2` anchors.
+- [extend.rs:extend_length_to] Returns `None` if `to` has non-finite coordinates or `extend_open` fails; clamps returned length to `>= MIN_LEFT - total`.
+- [extend.rs:bezier_end] Caps parameter search upper bound at `MAX_STRETCH` (1024.0) and runs 60 bisection steps.
+- [extend.rs:arc_end] Falls back to `straight_end` when `signed_radius` is `None` or exceeds `MAX_RADIUS` (1e6), and clamps arc sweep `(len / radius).min(PI)` to half a circle.
+- [shapes.rs:ParametricShape::check] Requires finite numbers with `width`/`height` in `MIN_SIZE..=MAX_SIZE` (`0.01..=16384.0`), `radius` in `0.0..=MAX_SIZE`, `center` x/y in `-MAX_CENTER..=MAX_CENTER` (`-1e7..=1e7`), finite `rotation`, `count` in `MIN_COUNT..=MAX_COUNT` (`3..=1000`), and `a`/`b` within `ShapeKind::values()` ranges when present.
+- [shapes.rs:ParametricShape::path] Returns `None` if `check()` fails; applies `cut_corners` only when `self.radius > 0.0 && self.kind.rounds()`; transforms the resulting `PathData` by `self.frame()`.
+- [shapes.rs:ParametricShape::recover] Returns `None` unless anchor and subpath counts match, `fit_affine` finds a non-degenerate triangle (`det.abs() > 1e-9 * (p1 - p0).hypot2().max(1e-12)`), axes are orthogonal and unmirrored (`sx > 1e-12`, `sy > 1e-12`, `x.dot(y).abs() <= 1e-6 * sx * sy`, `x.cross(y) > 0.0`), `out.check()` passes, and `same(&out.path()?, path)` holds within `1e-3_f64.max(scale * 1e-9)`.
+- [shapes.rs:fingerprint] Uses a fixed FNV-1a 64-bit hash (`0xcbf2_9ce4_8422_2325`, `0x0100_0000_01b3`) over subpath counts, `closed` flags, and coordinates rounded to thousandths of a point via `(coord * 1000.0).round() as i64`.
+- [shapes.rs:recognise] Returns `None` unless `path` has a single closed `SubPath` with `3..=MAX_COUNT` anchors matching `Rectangle`/`Polygon` (4 corner anchors), `Ellipse` (4 anchors with handles), or `Polygon` (n corner anchors) in some rotation and winding direction.
+- [shared_edge.rs:searchable] `stretches_at` and `ends_at` return `None` unless `at` is finite and both paths have `anchor_count() <= MAX_PATH_ANCHORS` (`200_000`) and all subpaths satisfy `finite`.
+- [shared_edge.rs:segments_near] Collects segments within `radius` of `at`, sorts by distance ascending, and truncates to `MAX_NEAR` (`16`).
+- [shared_edge.rs:matching] Bounds stretch search to `sa.segment_count().min(MAX_STRETCH)` (`5_000`), rejects degenerate stretches (`b0 == b1 || (sa.closed && segments >= n)`), and ensures the second stretch contains `seg_b` forward or reversed.
+- [shared_edge.rs:alike] Rejects candidate stretch pairs unless `la.min(lb) > TINY`, `la.max(lb) <= la.min(lb) * MAX_LENGTH_RATIO` (`1.1`), and start/end tangent dot products are both `>= MIN_END_COS` (`-0.5`).
+- [shared_edge.rs:ends_at] Returns `None` when neither path has an anchor within `radius` of `at`, or when both have anchors within `radius` already `<= TINY` apart.
+- [shared_edge.rs:merged_edge] For `Follow::Average`, filters segments with `arclen(ACCURACY) > TINY`, merges cuts within `SAME_PLACE` (`0.01`), returns `None` if `pa.is_empty() || pa.len() != pb.len()`, averages control points, and aligns joints with `i.dot(o) >= MIN_JOINT_COS` (`0.9962`).
+- [shared_edge.rs:apply_merge] Preserves each subpath's `closed` state (`SubPath::new(out, sp.closed)`) and leaves the path selected by `Follow::First`/`Follow::Second` unchanged in `MergePlan::Edge`.
+- [slide.rs:slide_anchor] Returns `None` if `t.is_nan() || t.abs() > MAX_SLIDE` (`0.98`), if `index` lacks both neighbours (e.g. out of range or open-path end), or if `remove_anchor_keep_shape` returns `None`; preserves anchor count and `index` (rotating right on backward `index == 0`).
+- [slide.rs:slide_t_at] Returns `None` if `both_neighbours` is `None` and clamps the returned parameter to `[-MAX_SLIDE, MAX_SLIDE]` (`[-0.98, 0.98]`).
+- [slide.rs:slide_stops] Returns `vec![]` when `both_neighbours` is `None` or a segment `is_straight(c, TINY)`; searches `STOP_SAMPLES` (`64`) intervals with `STOP_STEPS` (`40`) bisections and filters results to `MIN_STOP..=MAX_SLIDE` (`1e-6..=0.98`) in `t.abs()`.
+- [tangent_circle.rs:tangent_circles] Requires `(2, Some(r))` with finite `r > 0.0` or `(3, None)` and finite non-empty control bounds with positive finite diagonal `scale` and finite `r / scale`, else returns `Err(TangentCircleError::BadInput)`.
+- [tangent_circle.rs:tangent_circles] Returns `Err(TangentCircleError::TooComplex)` if total `tangent_circle_segments` exceeds `MAX_TANGENT_CIRCLE_SEGMENTS` (`2_000`).
+- [tangent_circle.rs:tangent_circles] Returns `Err(TangentCircleError::TooMany)` when `shapes.len() == 3` and two adjacent-modulo-3 shapes are equal or match `as_circle` within `COPY` (`1e-12`), or when deduplicated results exceed `MAX_TANGENT_CIRCLES` (`64`).
+- [tangent_circle.rs:two_circles] Returns `Err(TangentCircleError::TooMany)` for concentric circles (`apart <= EPS`) with equal offset distances `(da - db).abs() <= EPS` (`EPS = 1e-9`).
+- [tangent_circle.rs:apollonius] Filters 3-circle Apollonius solutions to `radius <= MAX_RADIUS_FACTOR` (`64.0`) in normalized units, then refines via `on_outlines` when all inputs match `as_circle`.
+- [tangent_circle.rs:numeric] Enforces budgets `MAX_CELLS` (`400_000`), `MAX_WORK` (`1.5e8`), `MAX_TRIES` (`4_000`), and `MAX_NEWTON_WORK` (`1.5e8`) returning `Err(TangentCircleError::TooComplex)`, caps `SEEDS` (`4`) per cluster, and returns `Err(TangentCircleError::TooMany)` if a cluster yields `> 2` circles or a combo exceeds `MAX_TANGENT_CIRCLES` (`64`).
+- [tangent_circle.rs:newton] Runs at most 60 step-clamped Newton iterations (`limit = (step * 8.0).max(1e-3)`), accepting solutions with residual `<= 1e-12` (or `<= 1e-8` at exit) and `radius > EPS` (and `<= MAX_RADIUS_FACTOR` when `r` is `None`).
+- [tangent_circle.rs:Outline::new] Flattens each curve into `1..=MAX_CHORDS` (`64`) chords targeting `CHORD_SLACK` (`1e-3`) and encodes lone anchors as degenerate `CubicBez` segments.
+- [on_segments.rs:circles_through] Returns an empty `Vec` if `second.is_empty()`, `!t.is_finite()`, `scale` or `normal` returns `None`, or the nearest distance from `first.eval(t)` to `second` is `<= ROUNDING * own`; clamps `t` to `[0.0, 1.0]`.
+- [on_segments.rs:circles_of_radius] Returns an empty `Vec` if `second.is_empty()`, `!radius.is_finite()`, `radius <= 0.0`, or `scale` returns `None`.
+- [on_segments.rs:scale] Returns `None` if any control point of `first` or `second` has non-finite coordinates or if the control-point bounding-box diagonal is non-finite or `<= 0.0`.
+- [on_segments.rs:normal] Returns `None` unless the chosen tangent direction vector has finite length `> ROUNDING * scale` (`ROUNDING = 1e-12`).
+- [on_segments.rs:roots] Samples `SAMPLES + 1` (513) points, refines sign changes and local near-zero extrema with up to `BISECTIONS` (64) steps in `bisect` and `smallest`, and returns roots sorted via `f64::total_cmp`.
+- [on_segments.rs:touching] Requires the nearest point on `second` to satisfy `(d - r).abs() <= 1e-6 * r + ROUNDING * scale`.
+- [tangents.rs:Outline::point] Rejects non-finite `at` coordinates with `Err(OutlineError::Empty)`.
+- [tangents.rs:Outline::ellipse] Rejects non-finite affine coefficients, non-positive linear norm, or determinant `(a * d - b * c).abs() <= f64::EPSILON * norm * norm` with `Err(OutlineError::Empty)`.
+- [tangents.rs:Outline::convex] Requires a closed subpath (`OutlineError::Open`), at most `MAX_TANGENT_SEGMENTS` (`10_000`) segments (`OutlineError::TooComplex`), finite control points, positive finite size, `>= 3` deduplicated flattened points, `area2.abs() > 1e-12`, finite centroid (`OutlineError::Empty`), consistent turn sign, total turning within `1e-6` of `TAU`, no opposing segment bend (`bends_against`), and no inward join (`OutlineError::NotConvex`).
+- [tangents.rs:common_tangents] Returns `Ok(vec![])` for two points, skips internal tangents when either outline is a point, and emits external tangents before internal tangents ordered by normal angle.
+- [tangents.rs:roots] Returns `Err(Coincide)` if fewer than 3 angle samples exist or all sampled support differences are within `tol` (`1e-9 * size`), refines with `STEPS` (`64`) iterations in `bisect`/`golden` over `SAMPLES` (`720`) plus break angles, and deduplicates roots within `1e-7` radians including `0`/`TAU` wrap-around.
+- [trim.rs:spans] Returns `vec![]` when `sp.segment_count() == 0`; filters out places with `seg >= n` or `!t.is_finite()`, snaps `t <= END` (`1e-6`) and `t >= 1.0 - END` to `0.0`/`1.0`, sorts via `f64::total_cmp`, and deduplicates consecutive positions `< 1.0` apart whose sampled intermediates (`0.25`, `0.5`, `0.75`, `1.0`) stay within `SAME` (`1e-3`). For open subpaths, removes places within `SAME` of `0.0` or `n` and spans `[0.0, n]`; for closed subpaths, returns `vec![(0.0, n as f64)]` if no places remain, or wraps the final span to `first + n as f64`.
+- [trim.rs:span_at] Returns `None` if `!t.is_finite()`, clamps `t` to `[0.0, 1.0]` and `u` to `n`, wraps `u >= n` on closed subpaths, matches `from <= u < to` (or `u + n` on closed subpaths), and falls back to the final stretch index on open subpaths when `u >= n`.
+- [trim.rs:slice] Always returns an open `SubPath` (`closed = false`), returning empty when `sp.segment_count() == 0`, `from`/`to` are non-finite, `from < 0.0`, or `to <= from`, clamping `to` to `from + n as f64`; keeps original `AnchorKind` for traversed interior anchors and uses `AnchorKind::Corner` at slice ends.
+- [trim.rs:without_spans] Returns `None` if no stretch is marked `true` in `remove` (out-of-bounds indices default to `false`), merges contiguous kept stretches (wrapping across the seam on closed subpaths from `first_gone`), and drops any resulting `SubPath` with `< 2` anchors.
+
+## Side Effects
+- [tangents.rs:EXTREMES] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` incremented in `each_extreme` to count segment evaluations during tests.
+
+## Verification
+- Run: `cargo test -p vectorcraft-pathops`

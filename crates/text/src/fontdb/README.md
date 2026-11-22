@@ -1,0 +1,302 @@
+# crates/text/src/fontdb
+
+## Overview
+`crates/text/src/fontdb` implements the font database (`FontDb`), font face representation (`FontFace`), discovery/cataloging, lookup/fallback, caching, composite fonts, and OpenType glyph/feature inspection for `vectorcraft-text`.
+
+- **Database lifecycle, discovery & scanning (`db.rs`, `dirs.rs`, `scan.rs`, `added.rs`, `wanted.rs`)**: Discovers system, user, confined, app, and platform-registered font directories (`dirs.rs`), parses SFNT/collection/macOS suitcase headers and variable-font `fvar` named instances under strict size/count budgets (`scan.rs`), manages global and directory-configured `FontDb` instances with background catalog scanning (`db.rs`), tracks recently added font families (`added.rs`), and matches missing document fonts against font files on disk (`wanted.rs`).
+- **Face construction, metrics & classification (`build.rs`, `face.rs`, `names.rs`, `traits.rs`)**: Builds `FontFace` instances and variable-font instances (`build.rs`, `face.rs`) exposing OpenType metrics, variation axes, charmaps, ligature carets, and HarfRust shaping plans. Normalizes font names and script/system fallback tables (`names.rs`) and extracts `FontClass`, `FontTraits`, `FontLikeness`, and `Alias` keys for family matching and menu filtering (`traits.rs`).
+- **Resolution, fallback, caching & composite fonts (`lookup.rs`, `cache.rs`, `composite.rs`)**: Resolves families, styles, PostScript names, versions, variable instances, generic/script/system fallbacks, and similarity rankings (`lookup.rs`) backed by bounded in-memory caches for catalog entries, canonical names, glyph outlines, images, and colours (`cache.rs`). Supports registered and RAII-scoped thread-local lent `CompositeFont` resolution, coverage reporting, and `TextObject` run splitting (`composite.rs`).
+- **OpenType features & glyph rendering (`gsub.rs`, `alternates.rs`, `stylistic_sets.rs`, `glyph_pen.rs`)**: Indexes GSUB substitutions, glyph categories, origins, and names (`gsub.rs`), resolves glyph alternates and unencoded glyphs (`alternates.rs`), discovers `ss01`–`ss20` stylistic sets across GSUB/GPOS and FeatureVariations (`stylistic_sets.rs`), and converts glyph outlines to y-down `BezPath`s with COLR/SVG colour precedence (`glyph_pen.rs`).
+
+## Interface
+- [added.rs:RECENTLY_ADDED_WITHIN] pub const RECENTLY_ADDED_WITHIN: Duration = 30 days
+- [added.rs:RecentlyAdded] pub struct RecentlyAdded { pub families: Vec<String>, pub recheck_at: Option<SystemTime> }
+- [added.rs:FontDb::recently_added] pub fn recently_added(&self, now: SystemTime) -> RecentlyAdded
+- [added.rs:recently_added_of] pub(crate) fn recently_added_of<'a, T>(...) -> RecentlyAdded
+- [alternates.rs:GlyphAlternate] pub struct GlyphAlternate { pub gid: u32, pub feature: [u8; 4] }
+- [alternates.rs:listed] pub(crate) fn listed(subs: &[Substitution], default: u32) -> Vec<GlyphAlternate>
+- [alternates.rs:FontFace::alternates] pub fn alternates(&self, c: char) -> Vec<GlyphAlternate>
+- [alternates.rs:FontFace::unencoded_glyphs] pub fn unencoded_glyphs(&self) -> std::sync::Arc<[u32]>
+- [alternates.rs:FontFace::is_unlisted_alternate] pub fn is_unlisted_alternate(&self, c: char, gid: u32) -> bool
+- [alternates.rs:FontFace::glyph_count] pub fn glyph_count(&self) -> u32
+- [alternates.rs:FontFace::draws] pub fn draws(&self, choice: &GlyphChoice, c: char) -> bool
+- [alternates.rs:FontFace::choice] pub fn choice(&self, c: char, gid: u32) -> GlyphChoice
+- [build.rs:instanced] pub(super) fn instanced(face: &FontFace, variations: Vec<Variation>, id: u32) -> Option<FontFace>
+- [build.rs:make_face] pub(super) fn make_face(bytes: FontBytes, index: u32, spec: FaceStyle, path: Option<PathBuf>) -> Option<FontFace>
+- [build.rs:base_values] pub(super) fn base_values(axis: skrifa::raw::tables::base::Axis<'_>) -> Option<HashMap<[u8; 4], f64>>
+- [build.rs:style_weight] pub fn style_weight(style: &str) -> f32
+- [build.rs:style_italic] pub(super) fn style_italic(style: &str) -> bool
+- [build.rs:style_distance] pub(super) fn style_distance(face: &FontFace, weight: f32, italic: bool) -> f32
+- [build.rs:weight_distance] pub(super) fn weight_distance(face_weight: f32, face_italic: bool, weight: f32, italic: bool) -> f32
+- [cache.rs:CatalogFamily] pub(super) struct CatalogFamily
+- [cache.rs:CatalogFace] pub(super) struct CatalogFace
+- [cache.rs:Catalog] pub(super) type Catalog = HashMap<String, CatalogFamily>
+- [cache.rs:PostScriptNames] pub(super) type PostScriptNames = HashMap<String, (String, String)>
+- [cache.rs:CanonicalNames] pub(super) type CanonicalNames = HashMap<(String, String), (String, String)>
+- [cache.rs:GlyphImages] pub(super) type GlyphImages = GlyphCache<(u32, u32), Arc<GlyphImage>>
+- [cache.rs:GlyphColours] pub(super) type GlyphColours = GlyphCache<(u32, u32, Option<TextColours>), ColourContent>
+- [cache.rs:TextColours] pub(super) type TextColours = ([u32; 5], Option<[u32; 5]>)
+- [cache.rs:Weight] pub(super) trait Weight
+- [cache.rs:GlyphCache] pub(super) struct GlyphCache<K, V> (with pub(super) fn keep)
+- [composite.rs:CustomClasses] pub(super) type CustomClasses = HashMap<usize, (Weak<CompositeFont>, Arc<CompositeClasses>)>
+- [composite.rs:CompositeCoverage] pub struct CompositeCoverage { pub status: FontMatch, pub face: Option<Arc<FontFace>>, pub lacking: Vec<char> }
+- [composite.rs:LentCompositeFonts] pub struct LentCompositeFonts<'a> (must_use RAII guard)
+- [composite.rs:FontDb::set_composite_font] pub fn set_composite_font(&self, font: &CompositeFont) -> bool
+- [composite.rs:FontDb::remove_composite_font] pub fn remove_composite_font(&self, name: &str) -> bool
+- [composite.rs:FontDb::composite_font] pub fn composite_font(&self, name: &str) -> Option<Arc<CompositeFont>>
+- [composite.rs:FontDb::lent_generation] pub(super) fn lent_generation(&self, g: u64) -> u64
+- [composite.rs:FontDb::composite_face] pub fn composite_face(&self, name: &str, c: char) -> Option<(bool, u32)>
+- [composite.rs:FontDb::composite_resolve_at] pub fn composite_resolve_at(&self, name: &str, text: &str, at: usize) -> Option<(Arc<FontFace>, FontMatch)>
+- [composite.rs:FontDb::composite_resolve] pub fn composite_resolve(&self, name: &str, c: char) -> Option<(Arc<FontFace>, FontMatch)>
+- [composite.rs:FontDb::composite_fonts_for] pub fn composite_fonts_for(&self, name: &str, text: &str) -> Option<Vec<(String, String)>>
+- [composite.rs:FontDb::composite_coverage] pub fn composite_coverage(&self, name: &str, texts: &[&str]) -> Option<CompositeCoverage>
+- [composite.rs:FontDb::stored_family] pub fn stored_family(&self, family: &str, style: &str) -> Option<String>
+- [composite.rs:FontDb::lend_composite_fonts] pub fn lend_composite_fonts(&self, fonts: &[CompositeFont]) -> LentCompositeFonts<'_>
+- [composite.rs:FontDb::lend_document_composite_fonts] pub fn lend_document_composite_fonts(&self, fonts: &[CompositeFont]) -> LentCompositeFonts<'_>
+- [composite.rs:FontDb::composite_font_names] pub fn composite_font_names(&self) -> Vec<String>
+- [composite.rs:FontDb::composite_base] pub(super) fn composite_base(&self, name: &str) -> Option<(String, String)>
+- [composite.rs:FontDb::composite_split] pub fn composite_split(&self, t: &TextObject) -> Option<(TextObject, Vec<usize>)>
+- [db.rs:FontDb::with_font_dirs] pub fn with_font_dirs(font_dirs: Vec<PathBuf>) -> Self
+- [db.rs:FontDb::for_system_scan_test] #[cfg(test)] pub(crate) fn for_system_scan_test() -> Self
+- [db.rs:FontDb::set_system_fallback] pub fn set_system_fallback(&self, on: bool)
+- [db.rs:FontDb::system_fallback_on] pub fn system_fallback_on(&self) -> bool
+- [db.rs:FontDb::global] pub fn global() -> &'static FontDb
+- [db.rs:FontDb::read_faces] pub(super) fn read_faces(&self) -> RwLockReadGuard<'_, Vec<Arc<FontFace>>>
+- [db.rs:FontDb::read_catalog] pub(super) fn read_catalog(&self) -> RwLockReadGuard<'_, Catalog>
+- [db.rs:FontDb::changed] pub(super) fn changed(&self)
+- [db.rs:FontDb::generation] pub fn generation(&self) -> u64
+- [db.rs:FontDb::id] pub fn id(&self) -> u64
+- [db.rs:FontDb::families] pub fn families(&self) -> Vec<String>
+- [db.rs:FontDb::family_list] pub fn family_list(&self) -> Arc<[String]>
+- [db.rs:FontDb::menu_family_list] pub fn menu_family_list(&self) -> Arc<[String]>
+- [db.rs:FontDb::installed_fonts_ready] pub fn installed_fonts_ready(&self) -> bool
+- [db.rs:FontDb::menu_family_list_now] pub fn menu_family_list_now(&self) -> Arc<[String]>
+- [db.rs:FontDb::family_display_name] pub fn family_display_name(&self, family: &str, english: bool) -> String
+- [db.rs:FontDb::styles] pub fn styles(&self, family: &str) -> Vec<String>
+- [db.rs:FontDb::closest_style] pub fn closest_style(&self, family: &str) -> Option<String>
+- [db.rs:FontDb::add_font] pub fn add_font(&self, bytes: Vec<u8>) -> usize
+- [db.rs:FontDb::add_font_from] pub(super) fn add_font_from(&self, bytes: Vec<u8>, path: Option<&Path>) -> usize
+- [db.rs:FontDb::add_fonts] pub(super) fn add_fonts(&self, files: impl IntoIterator<Item = (Vec<u8>, Option<PathBuf>)>) -> usize
+- [db.rs:FontDb::ensure_catalog] pub(crate) fn ensure_catalog(&self)
+- [db.rs:FontDb::scan_in_background] pub fn scan_in_background(&'static self)
+- [db.rs:FontDb::load_system_fonts] #[cfg(not(target_arch = "wasm32"))] pub fn load_system_fonts(&self) -> usize
+- [db.rs:FontDb::installed_fonts_changed] pub fn installed_fonts_changed(&self) -> bool
+- [dirs.rs:sfnt_of] pub(crate) fn sfnt_of(tables: &[(&[u8; 4], &[u8])]) -> Option<Vec<u8>>
+- [dirs.rs:PlatformFontFiles] pub type PlatformFontFiles = fn() -> Vec<String>
+- [dirs.rs:set_platform_font_files] pub fn set_platform_font_files(list: PlatformFontFiles)
+- [dirs.rs:set_user_font_dirs] pub fn set_user_font_dirs(dirs: Vec<PathBuf>)
+- [dirs.rs:set_user_font_dirs_confined] pub fn set_user_font_dirs_confined(dirs: Vec<PathBuf>, confined: bool)
+- [dirs.rs:confined_font_dirs] pub(super) fn confined_font_dirs() -> Vec<PathBuf>
+- [dirs.rs:user_font_dirs] pub fn user_font_dirs() -> Vec<PathBuf>
+- [dirs.rs:set_app_font_dir] pub fn set_app_font_dir(dir: PathBuf)
+- [dirs.rs:app_font_dir] pub fn app_font_dir() -> Option<&'static Path>
+- [dirs.rs:system_font_dirs] pub fn system_font_dirs() -> Vec<PathBuf>
+- [dirs.rs:fonts_outside] pub(crate) fn fonts_outside(registered: impl IntoIterator<Item = String>, font_dirs: &[PathBuf]) -> Vec<PathBuf>
+- [face.rs:FALLBACK_FAMILY] pub const FALLBACK_FAMILY: &str = "Source Sans 3"
+- [face.rs:BUNDLED] pub(super) static BUNDLED: &[&[u8]]
+- [face.rs:Variation] pub type Variation = ([u8; 4], f32)
+- [face.rs:MAX_AXES] pub(super) const MAX_AXES: usize = 64
+- [face.rs:MAX_INSTANCES] pub(super) const MAX_INSTANCES: usize = 512
+- [face.rs:VariationAxis] pub struct VariationAxis
+- [face.rs:Instances] pub(super) struct Instances
+- [face.rs:InstanceKey] pub(super) type InstanceKey = (u32, Vec<([u8; 4], u32)>)
+- [face.rs:MAX_LIVE_INSTANCES] pub(crate) const MAX_LIVE_INSTANCES: usize = 256
+- [face.rs:FontBytes] pub(super) enum FontBytes
+- [face.rs:FontFace] pub struct FontFace (with public methods variations, axes, axis_value, id, covers, units_per_em, vertical_metrics, x_height, cap_height, line_gap, win_cell_height, win_ascent_descent, average_char_width, chars, mapped_chars, advance, ligature_carets, vertical_ligature_carets, vertical_glyph, ideographic_centre, icf_margins, font_height, glyph_for, path, file_data, fs_type, embeddable, face_index, postscript_name, is_truetype, outline_format, and crate/super methods data, skrifa, hb, shape_plan, index, location, path_align_heights, em_box_top, icf_from_base, icf_from_glyphs)
+- [face.rs:IcfMargins] pub struct IcfMargins
+- [face.rs:PathAlignHeights] pub(crate) struct PathAlignHeights
+- [face.rs:OutlineFormat] pub enum OutlineFormat
+- [face.rs:outline_format_of] pub(crate) fn outline_format_of(font: &skrifa::FontRef<'_>) -> Option<OutlineFormat>
+- [glyph_pen.rs:svg_drawn] pub(super) fn svg_drawn(face: &FontFace, font: &skrifa::FontRef<'_>, gid: u32) -> bool
+- [glyph_pen.rs:MAX_OUTLINE_ELEMENTS] pub(crate) const MAX_OUTLINE_ELEMENTS: usize = 1 << 20
+- [glyph_pen.rs:FlipPen] pub(crate) struct FlipPen(pub(crate) BezPath) (implements OutlinePen and craft_font_catalog::GlyphPen)
+- [gsub.rs:MAX_FEATURES]
+- [gsub.rs:MAX_SET]
+- [gsub.rs:SubstitutionKind]
+- [gsub.rs:Substitution]
+- [gsub.rs:Substitution::value_for]
+- [gsub.rs:GsubIndex]
+- [gsub.rs:GlyphCategoryKind]
+- [gsub.rs:GlyphCategory]
+- [gsub.rs:GlyphOrigin]
+- [gsub.rs:GlyphOrigin::position]
+- [gsub.rs:JoiningPosition]
+- [gsub.rs:FontFace::has_substitution_feature]
+- [gsub.rs:FontFace::has_positioning_feature]
+- [gsub.rs:FontFace::substitutions]
+- [gsub.rs:FontFace::has_alternates]
+- [gsub.rs:FontFace::feature_reaching]
+- [gsub.rs:FontFace::glyph_origin]
+- [gsub.rs:FontFace::glyph_name]
+- [gsub.rs:FontFace::glyph_categories]
+- [lookup.rs:FontDb::canonical]
+- [lookup.rs:FontDb::family_traits]
+- [lookup.rs:FontDb::similar_families]
+- [lookup.rs:FontDb::resolve]
+- [lookup.rs:FontDb::find_postscript]
+- [lookup.rs:FontDb::postscript_faces]
+- [lookup.rs:FontDb::by_postscript_name]
+- [lookup.rs:FontDb::face]
+- [lookup.rs:FontDb::face_version]
+- [lookup.rs:FontDb::versions]
+- [lookup.rs:FontDb::face_by_id]
+- [lookup.rs:FontDb::loaded_faces]
+- [lookup.rs:FontDb::style_face]
+- [lookup.rs:FontDb::em_size]
+- [lookup.rs:FontDb::font_heights_resolved]
+- [lookup.rs:FontDb::instance]
+- [lookup.rs:FontDb::find_family]
+- [lookup.rs:FontDb::has_family]
+- [lookup.rs:FontDb::has_installed_family]
+- [lookup.rs:FontDb::is_loaded]
+- [lookup.rs:FontDb::find]
+- [lookup.rs:FontDb::fallback_for]
+- [lookup.rs:FontDb::fallback_for_style]
+- [lookup.rs:FontDb::face_covering]
+- [lookup.rs:FontDb::system_fallback]
+- [lookup.rs:FontDb::outline]
+- [lookup.rs:FontDb::outline_uncached]
+- [lookup.rs:FontDb::glyph_image]
+- [lookup.rs:FontDb::is_svg_glyph]
+- [lookup.rs:FontDb::glyph_colour]
+- [names.rs:THAI_FAMILIES] Public constant slice of Thai fallback font family names
+- [names.rs:SysFallback] Crate-submodule struct tracking system fallback enabled state, missed chars, scan count, and file search count (non-wasm32)
+- [names.rs:MAX_FILE_SEARCHES] Module-internal constant (1024) capping catalog file searches per scan (non-wasm32)
+- [names.rs:SYSTEM_FALLBACKS] Module-internal slice of system fallback family names (non-wasm32)
+- [names.rs:MAX_LEGACY_NAMES] Module-internal constant (64) capping legacy family/style names per font
+- [names.rs:script_families] Module-internal function mapping Thai, Lao, Khmer, Myanmar, Devanagari, and Gujarati characters to candidate font family slices
+- [names.rs:name] Module-internal function extracting the first non-empty English-or-first localized name for given StringIds
+- [names.rs:localized] Module-internal function returning bounded (language, string) pairs for a StringId
+- [names.rs:pick_native_label] Module-internal function selecting a non-English or non-ASCII family label
+- [names.rs:native_family_name] Module-internal function selecting a font's native typographic or legacy family name
+- [names.rs:all_names] Module-internal function returning all non-empty localized strings for a StringId
+- [names.rs:norm_chars] Module-internal iterator normalizing strings to lowercase alphanumeric chars
+- [names.rs:norm] Module-internal function collecting normalized lowercase alphanumeric string keys
+- [scan.rs:is_font_file] Public function checking .ttf/.otf/.ttc/.otc file extensions case-insensitively
+- [scan.rs:is_suitcase] Public function checking whether a path is a macOS suitcase font (false on wasm32)
+- [scan.rs:file_face_names_within] Crate-public function reading FaceStyle metadata from a font or suitcase file within max_faces and max_read budgets without reading cmap (non-wasm32)
+- [scan.rs:MAX_FACES] Module-internal constant (256) capping faces read from a font collection
+- [scan.rs:named_instances] Module-internal function extracting variable font fvar named instances and updating default FaceKeys
+- [scan.rs:enumerate_faces] Module-internal function parsing all faces and named instances from in-memory font bytes
+- [scan.rs:font_files] Module-internal function reading font byte vectors from a file or suitcase resource fork (non-wasm32)
+- [scan.rs:file_face_names] Module-internal function scanning a font file's FaceStyle entries including Thai cmap checks (non-wasm32)
+- [stylistic_sets.rs:StylisticSet] Public struct representing an OpenType ss01-ss20 feature with number (u8) and optional UI label
+- [stylistic_sets.rs:FontFace::stylistic_sets] Public method returning StylisticSet entries present in GSUB/GPOS in numeric order
+- [traits.rs:FontClass] Public enum classifying fonts (Serif, Sans, Rounded, Script, Monospaced, Decorative, Other) with ALL constant array
+- [traits.rs:FontTraits] Public struct holding japanese, thai, class, variable, and likeness metadata for font menu filtering
+- [traits.rs:FontLikeness] Public struct and distance(&self, other: &Self) -> f32 method comparing PANOSE, weight, width, x_height, cap_height, avg_width, italic_angle, and italic flag
+- [traits.rs:FontMatch] Public enum (Exact, Style, Missing) with as_str(self) -> &'static str
+- [traits.rs:GENERIC_FAMILIES] Public slice of CSS generic font family names (excluding fangsong, including emoji)
+- [traits.rs:is_generic_family] Public function matching trimmed family names case-insensitively against GENERIC_FAMILIES
+- [traits.rs:FaceStyle] Crate-public struct describing a face or variable named instance with names, keys, variations, weight, italic, and traits
+- [traits.rs:face_styles] Crate-public function extracting FaceStyle entries for a face and its variable named instances
+- [traits.rs:alias_lists] Test-only crate-public function returning per-thread count of Alias::of invocations
+- [traits.rs:on_faces_published] Test-only crate-public function registering a per-thread callback hook when faces are published
+- [traits.rs:FaceKeys] Module-internal struct holding normalized families, styles, legacy pairs, full_names, and postscript keys
+- [traits.rs:may_set_thai] Module-internal function checking OS/2 Unicode/code-page bits (or missing OS/2) for Thai support
+- [traits.rs:regular_rank] Module-internal function ranking faces by closeness to upright Regular (italic, weight distance from 400, likeness)
+- [traits.rs:Alias] Module-internal struct mapping normalized alias keys to canonical family, optional style, and optional legacy paired style
+- [traits.rs:faces_published] Test-only module-internal function invoking the registered ON_FACES_PUBLISHED hook
+- [traits.rs:face_names] Module-internal function reading (family, style) names from typographic or legacy StringIds, defaulting style to "Regular"
+- [wanted.rs:WantedFont] Public struct describing a missing or substituted document font (family, style, installed)
+- [wanted.rs:WantedFonts] Public struct indexing wanted fonts by normalized/lowercased names with new, len, is_empty, and provided_by(&self, path: &Path) -> Vec<usize>
+
+## Invariants
+- [added.rs:recently_added_of] Excludes faces without creation time or dated after `now`, keeps only families whose newest file `checked_add(RECENTLY_ADDED_WITHIN) >= now` (or overflows), sorts newest-first then case-insensitive name then exact name, and computes `recheck_at` as the earliest future timestamp or expiration.
+- [alternates.rs:listed] Caps returned alternates at `MAX_ALTERNATES` (1024), deduplicates by `gid`, and includes the `default` glyph only when provided by the `b"aalt"` feature.
+- [alternates.rs:FontFace::unencoded_glyphs] Iterates `1..count` (excluding `.notdef` glyph 0) and filters out all glyph ids mapped by `cmap`.
+- [alternates.rs:FontFace::draws] Validates `choice.ch == c && choice.version == self.version && choice.gid < self.glyph_count() && choice.font == self.postscript_name()`.
+- [build.rs:make_face] Clamps `upem` to at least 1, falls back `cap_height` (`0.72 * ascent`) and `x_height` (`0.5 * ascent`) when missing or non-positive, and rejects non-finite or non-positive decoration metrics.
+- [build.rs:style_weight] Clamps `W0`–`W9` style weights to `>= 100.0` and defaults unrecognized style names to `400.0`.
+- [build.rs:weight_distance] Applies a `250.0` penalty for slant mismatch (less than the 300-unit Regular-to-Bold gap).
+- [cache.rs:GlyphCache::keep] Preserves existing keys without eviction; clears the entire cache and resets `bytes` to 0 before insertion if `kept.len() >= IMAGE_CACHE_MAX` or `bytes.saturating_add(bytes) > IMAGE_CACHE_BYTES`.
+- [composite.rs:FontDb::composite_font] When the current thread has an active `LENT` loan for `self.id`, resolves exclusively from the latest matching loan and never falls back to `self.composites` or earlier loans.
+- [composite.rs:FontDb::lend] Filters out composite fonts failing `check()` or colliding with `has_installed_family`, deduplicates by lowercased name keeping the first, and uses `!Send`/`!Sync` guard `LentCompositeFonts` to remove the loan on `Drop`.
+- [composite.rs:FontDb::lent_generation] Sets bit 63 (`| 1 << 63`) on hashed lent generations so they cannot collide with monotonically incrementing `FontDb::generation` values.
+- [composite.rs:FontDb::part_font] Substitutes `(FALLBACK_FAMILY, "Regular")` if a composite part's font names another composite font, preventing recursive resolution.
+- [composite.rs:FontDb::custom_lookup] Prunes dropped `Weak<CompositeFont>` entries and verifies `Arc::ptr_eq` to guard against pointer address reuse.
+- [composite.rs:FontDb::composite_coverage] Ranks match severity `Exact < Style < Missing` and returns `lacking` sorted and deduplicated, excluding whitespace and control characters.
+- [composite.rs:FontDb::set_composite_font] All `Mutex`/`RwLock` acquisitions across `composite.rs` and `db.rs` recover from lock poisoning via `unwrap_or_else(|e| e.into_inner())` instead of panicking.
+- [db.rs:FontDb::menu_family_list] Places composite font names first and filters out hidden families starting with `.` (`menu_family_list_now` applies the same rule without blocking on catalog scan).
+- [db.rs:FontDb::styles] Orders upright styles before italics, then by weight (`total_cmp`), then by style string, deduplicated by style name.
+- [db.rs:FontDb::add_fonts] Publishes all faces from an input batch atomically under one `faces` write lock and deduplicates by ASCII-case-insensitive `(family, style)` plus exact `version`.
+- [db.rs:FontDb::ensure_catalog] Uses `OnceLock::get_or_init` on non-wasm targets so the initial scan runs once while concurrent callers wait for completion.
+- [db.rs:FontDb::scan_font_dirs] Tracks canonicalized visited directories to avoid symlink loops, restricts symlinks inside `confined_font_dirs` to remain within confined roots, and drops loaded file-backed faces (and their outlines) absent from the scan while keeping bundled and byte-loaded (`path == None`) faces.
+- [dirs.rs:sfnt_of] Sorts SFNT table records by 4-byte tag, pads each table to 4-byte boundaries, and returns None if table count exceeds u16::MAX or offsets/lengths overflow u32.
+- [dirs.rs:set_platform_font_files] / [dirs.rs:set_app_font_dir] Use OnceLock::set so only the first registration succeeds (no-op on wasm32).
+- [dirs.rs:set_user_font_dirs_confined] / [dirs.rs:user_font_dirs] Recover from poisoned RwLock via PoisonError::into_inner; return empty or no-op on wasm32.
+- [dirs.rs:system_font_dirs] Ignores relative paths in XDG_DATA_HOME, XDG_DATA_DIRS, and XDG_CONFIG_HOME.
+- [dirs.rs:fonts_outside] Caps input at MAX_REGISTERED (1 << 16), excludes relative paths and paths under font_dirs (case-insensitively), and returns sorted, deduplicated paths.
+- [face.rs:outline_points] Bounds TrueType outline recursion to depth < 16, total glyph visits <= MAX_OUTLINE_VISITS (65_536), and point count <= 65_536.
+- [face.rs:FontFace::shape_plan] Caps cached plans per face at MAX_PLANS (32) with FIFO eviction (remove(0)), recovers from poisoned Mutex, and creates new ShapePlans without holding the lock.
+- [face.rs:FontFace::axes] Caps returned variation axes at MAX_AXES (64).
+- [face.rs:FontFace::mapped_chars] Returns sorted, deduplicated (char, glyph_id) pairs ordered by char.
+- [face.rs:FontFace::ligature_carets] / [face.rs:FontFace::vertical_ligature_carets] / [face.rs:FontFace::ligature_caret_coordinates] Require exact caret_count == count, disallow Format 2 glyf point carets at non-default variation coordinates, and require strictly increasing carets strictly within (0.0, advance) or (top - cell, top).
+- [face.rs:FontFace::vertical_glyph] Rejects vertical metrics outside advance in (0.1 * upem, 4.0 * upem) and |origin| < 4.0 * upem.
+- [face.rs:FontFace::icf_from_base] / [face.rs:FontFace::icf_from_glyphs] / [face.rs:FontFace::font_height] Accept ICF margins only in 0.0..0.5 per side and font heights only in 0.1..=2.0 ems.
+- [face.rs:FontFace::win_ascent_descent] / [face.rs:FontFace::em_box_top] Reject non-finite or out-of-range metrics (win sum <= 0; em_box_top >= 4.0; BASE romn < ideo).
+- [glyph_pen.rs:svg_drawn] Gives COLR colour glyphs precedence over OpenType SVG glyphs.
+- [glyph_pen.rs:FlipPen] Converts outlines to y-down space (-y) and drops elements once self.0.elements().len() >= MAX_OUTLINE_ELEMENTS (1 << 20).
+- [gsub.rs:GsubIndex::read] Bounds GSUB parsing with MAX_FEATURES (4096), MAX_FEATURE_LOOKUPS (256), MAX_LOOKUPS (4096), MAX_SUBTABLES (256), MAX_SUBTABLE_READS (16384), MAX_SET (512), and MAX_ENTRIES (1 << 18), filters out glyph IDs >= maxp.num_glyphs, and applies only the first subtable covering an input glyph within each lookup (enforced via `seen` / `covered` HashSets).
+- [gsub.rs:read_categories] Bounds category extraction by the same GSUB read/entry caps, excludes glyph ID 0 (.notdef) and IDs >= num_glyphs, and deduplicates sorted glyph IDs per category.
+- [gsub.rs:feature_rank] Orders listed substitution features by rank (aalt, salt, ss01..ss20, swsh, cv01..cv99, hist, jalt, nalt, ornm, titl) then lookup index, prioritizing listed features over unlisted ones in `reached`.
+- [gsub.rs:FontFace::glyph_origin] Caps backward substitution traversal at MAX_ORIGIN_STEPS (8) and selects the lowest scalar value outside Arabic presentation forms (0xFB50..=0xFDFF, 0xFE70..=0xFEFF) when multiple characters map to the root glyph.
+- [lookup.rs:FontDb::canonical] Clears `canonical_cache` when its length reaches CANONICAL_CACHE_MAX and recovers poisoned Mutex/RwLock guards via `unwrap_or_else(|e| e.into_inner())` across cache and catalog lookups.
+- [lookup.rs:FontDb::instance] Ignores non-finite axis values, clamps finite axis values to `[axis.min.min(axis.max), axis.max.max(axis.min)]`, and clears `inst.live` when its length reaches MAX_LIVE_INSTANCES.
+- [lookup.rs:FontDb::postscript_faces] Caps returned faces and loaded matching families at MAX_POSTSCRIPT_FACES (16).
+- [lookup.rs:FontDb::similar_families] Resolves composite base fonts before acquiring locks and sorts with the target family first, then same script group (Japanese, Thai, or other), then likeness distance (+2.0 if class differs) using `total_cmp`.
+- [lookup.rs:FontDb::system_fallback] Ignores control and whitespace characters, caps catalog file searches at MAX_FILE_SEARCHES, skips files larger than 40 << 20 bytes (40 MB), and records misses in `sys.misses` only if `sys.scans` did not advance during the search.
+- [lookup.rs:FontDb::outline] Clears the `outlines` cache when its length reaches OUTLINE_CACHE_MAX.
+- [lookup.rs:FontDb::glyph_colour] Prioritizes COLR layers over SVG documents (`svg_drawn`) and keys cached entries by text colours only when the glyph actually used them.
+- [names.rs:MAX_NAME_RECORDS] Caps localized name table iteration at 1024 records and [names.rs:MAX_NAME_BYTES] caps decoded bytes at 1 MiB via saturating_add, filtering empty strings in [names.rs:localized].
+- [names.rs:MAX_FILE_SEARCHES] Caps catalog-rereading character searches per scan at 1024.
+- [names.rs:MAX_LEGACY_NAMES] Caps distinct legacy family/style entries per face at 64.
+- [scan.rs:named_instances] Returns empty if axis count is 0 or > MAX_AXES; caps named instances read at MAX_INSTANCES and coordinates per instance at MAX_AXES; skips non-finite coordinates, mismatched coordinate counts, empty normalized style names, and duplicate style names; clamps wght to 1.0..=1000.0.
+- [scan.rs:enumerate_faces] Caps collection face count at MAX_FACES (256) and skips unreadable faces without panicking.
+- [scan.rs:reader_face_names_within] Enforces total byte budget max_read via checked_add, caps collection faces at max_faces, rejects tables over MAX_NAME_TABLE (1 MiB) or MAX_CMAP_TABLE (16 MiB for cmap), reads at most POST_HEADER (32 bytes) of post rewritten as version 3, and skips faces missing all OUTLINE_TABLES (glyf, CFF , CFF2, VARC, sbix, CBDT).
+- [scan.rs:file_face_names_reading] Skips suitcase files whose resource fork length exceeds max_read.
+- [stylistic_sets.rs:number] Restricts recognized stylistic set tags strictly to ss01..=ss20.
+- [stylistic_sets.rs:variation_features] Caps FeatureVariationRecord iteration at 4096 records and total substitution reads at budget = 4096, breaking after the first unconditional record.
+- [stylistic_sets.rs:collect] Caps GSUB/GPOS feature list iteration at 4096 records, ignores features with empty lookup_list_indices unless replaced by a non-empty FeatureVariations alternate, and skips malformed tables/records without panicking.
+- [traits.rs:FaceKeys::of] Deduplicates and truncates legacy family and style lists to MAX_LEGACY_NAMES (64) before language-matched pairing and removes empty normalized keys.
+- [traits.rs:FontLikeness::of] Accepts units_per_em only in 16..=16384 (capping per-mille metrics at 4000), clamps weight to <= 1000 (1.0..=1000.0 for wght), accepts width in 1..=9 (else 0), and accepts finite italic angles with abs() <= 90.0.
+- [traits.rs:FontLikeness::distance] Returns f32::INFINITY if no metric is shared; compares PANOSE digits 1..9 only when both panose[0] > 1 match (else adds 3.0).
+- [traits.rs:FontTraits::of] Queries charmap for Thai only when may_set_thai is true, and sets variable only for 1..=MAX_AXES axes.
+- [traits.rs:faces_published] Takes ON_FACES_PUBLISHED out of RefCell during execution to prevent re-entrant borrow panics in tests.
+- [wanted.rs:WantedFonts::provided_by] On non-wasm32 targets, checks is_font_file or crate::suitcase::is_suitcase and bounds table reading via file_face_names_within to SEARCH_FACES (64 faces) and SEARCH_READ (8 MiB); returns empty on wasm32.
+- [wanted.rs:WantedFonts::provided_by_faces] Returns sorted, deduplicated indices validated by [wanted.rs:provides], rejecting empty normalized family keys.
+
+## Side Effects
+- [added.rs:FontDb::recently_added] Calls `read_catalog()`, triggering system font cataloging via `ensure_catalog()` if not yet initialized.
+- [alternates.rs:FontFace::unencoded_glyphs] Lazily initializes `FontFace::unencoded` (and `FontFace::name_owner` initializes `FontFace::named_chars`) `OnceLock` caches.
+- [build.rs:make_face] Atomically increments the global `NEXT_ID` counter (`AtomicU64::fetch_add`).
+- [composite.rs:LENT] Thread-local `RefCell<Vec<Loan>>` mutated by `FontDb::lend` and `LentCompositeFonts::drop`, paired with global atomic `NEXT_LOAN` increments.
+- [composite.rs:FontDb::set_composite_font] Mutates `self.composites` `RwLock`, calls `self.changed()` (clearing `family_cache`/`canonical_cache` and incrementing `self.generation`), and calls `test_fonts::font_change()` under test/feature builds (same for `remove_composite_font`).
+- [composite.rs:FontDb::custom_lookup] Mutates `self.custom_classes` `Mutex` cache.
+- [db.rs:FontDb::global] Initializes the process-wide `OnceLock<FontDb>`, and `FontDb::new` increments global `NEXT_ID`.
+- [db.rs:FontDb::scan_in_background] Spawns an OS thread named `"font-scan"` to run `ensure_catalog()` on non-wasm targets.
+- [db.rs:FontDb::scan_font_dirs] Reads the filesystem (`read_dir`, `canonicalize`, `metadata`, `file_face_names`), emits `log::debug!` logs, replaces `stamp`, `catalog`, `aliases`, `postscript`, prunes `faces` and `outlines`, clears `version_scanned` and `sys` misses/counters, and calls `self.changed()`.
+- [db.rs:FontDb::add_fonts] Appends faces to `self.faces`, calls `self.changed()`, and triggers `faces_published()` in `#[cfg(test)]` / `test_fonts::font_change()` under `#[cfg(any(test, feature = "test-fonts"))]`.
+- [dirs.rs:PLATFORM_FONT_FILES] / [dirs.rs:USER_FONT_DIRS] / [dirs.rs:USER_FONT_DIRS_CONFINED] / [dirs.rs:APP_FONT_DIR] Mutate process-global OnceLock, RwLock, and AtomicBool state.
+- [dirs.rs:system_font_dirs] Reads environment variables (HOME, WINDIR, LOCALAPPDATA, XDG_DATA_HOME, XDG_DATA_DIRS, XDG_CONFIG_HOME), reads /System/Library/AssetsV2 on macOS, and invokes the PLATFORM_FONT_FILES callback.
+- [dirs.rs:confined_font_dirs] Calls std::fs::canonicalize on configured user font directories.
+- [dirs.rs:registered_font_files] Queries Windows registry keys under LOCAL_MACHINE and CURRENT_USER for Software\Microsoft\Windows NT\CurrentVersion\Fonts.
+- [face.rs:FontFace::shape_plan] Mutates the interior Mutex cache FontFace::plans.
+- [face.rs:FontFace::mapped_chars] / [face.rs:FontFace::ideographic_centre] / [face.rs:FontFace::icf_margins] / [face.rs:FontFace::path_align_heights] Lazily populate OnceLock caches on FontFace.
+- [gsub.rs:FontFace::gsub_index] Lazily initializes the `OnceLock` GSUB index on `FontFace` (`self.gsub`) and `GsubIndex::categories` on first query.
+- [lookup.rs:FontDb::instance] Increments global atomic `NEXT_ID` (`Ordering::Relaxed`) for new variable-font instance IDs and mutates `self.instances` (`ids`, `recipes`, `live`).
+- [lookup.rs:FontDb::load_cataloged] Performs filesystem reads via `font_files` on non-wasm targets and loads discovered faces into `FontDb` via `add_fonts`.
+- [lookup.rs:FontDb::load_family_files] Mutates `self.version_scanned` and reads/loads family font files from disk on non-wasm targets.
+- [lookup.rs:FontDb::system_fallback] Triggers catalog scanning (`ensure_catalog`), checks file sizes via `std::fs::metadata`, reads font files from disk via `font_files`, loads matching faces via `add_font_from`, and mutates `sys.file_searches` and `sys.misses` on non-wasm targets.
+- [lookup.rs:FontDb::canonical] Mutates `self.canonical_cache`.
+- [lookup.rs:FontDb::outline] Mutates `self.outlines` cache.
+- [lookup.rs:FontDb::glyph_image] Mutates `self.images` cache.
+- [lookup.rs:FontDb::glyph_colour] Mutates `self.colours` cache.
+- [scan.rs:font_files] Reads font bytes from disk via std::fs::read or macOS resource forks via crate::suitcase::read_fonts.
+- [scan.rs:file_face_names_reading] Opens and seeks/reads font files via std::fs::File::open and queries/reads suitcases via crate::suitcase::{is_suitcase, fork_len, read_fonts}.
+- [traits.rs:ALIAS_LISTS] Test-only thread_local Cell<u64> incremented in [traits.rs:Alias::of] and read in [traits.rs:alias_lists].
+- [traits.rs:ON_FACES_PUBLISHED] Test-only thread_local RefCell<Option<Box<dyn FnMut()>>> mutated by [traits.rs:on_faces_published] and invoked by [traits.rs:faces_published].
+- [wanted.rs:WantedFonts::provided_by] On non-wasm32 targets, inspects file metadata/suitcase status via crate::suitcase::is_suitcase and reads font files from disk via scan::file_face_names_within.
+
+## Verification
+- Run: `cargo test -p vectorcraft-text`

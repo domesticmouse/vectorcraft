@@ -1,0 +1,133 @@
+# crates/tools/src/builder
+
+## Overview
+The `crates/tools/src/builder` module provides planar region discovery, Live Paint inspection/traversal, map caching, and interactive tool state machines within `vectorcraft-tools`:
+- `cache.rs`: `[cache.rs:RegionCache]` caches planar `[map.rs:BuilderMap]` instances by `[cache.rs:CacheKey]` (document identity, revision, selection, and open-path handling) and optionally builds maps on a background thread when segment counts exceed `[cache.rs:BACKGROUND_SEGMENTS]`.
+- `fill_area.rs`: `[fill_area.rs:AreaFinder]` performs windowed incremental region discovery with segment-budget and cut checks alongside root/scope resolution (`[fill_area.rs:fill_area_roots]`, `[fill_area.rs:every_layer]`) and `[fill_area.rs:FillAreaTool]` (`"fillArea"`) for hover outlining and click-to-copy enclosed regions.
+- `live_paint.rs`: `[live_paint.rs:LivePaintBucketTool]` (`"livePaintBucket"`) and `[live_paint.rs:LivePaintSelectionTool]` (`"livePaintSelection"`) implement Live Paint face, edge, and non-live region hover/drag/multi-click interactions plus `[live_paint.rs:check_live_paint_options]` validation; both tools delegate map caching to `[cache.rs:RegionCache]` and emit `Action` commands rather than mutating document state or performing direct I/O.
+- `lookup.rs`: Provides Live Paint group inspection, face/edge hit testing, flood/connectivity traversal, and Shape Builder leaf/outline extraction from document nodes.
+- `map.rs`: Builds `[map.rs:BuilderMap]` planar arrangements from shapes and implements hit/marquee/gesture probing, `[map.rs:merge_geometry]` boolean region/rest calculations, and scanline `[map.rs:hatch]` path generation.
+
+## Interface
+- [cache.rs:CacheKey] pub(super) type alias `(usize, (u64, u64), Vec<NodeId>, bool)`
+- [cache.rs:BACKGROUND_SEGMENTS] pub(super) const `usize = 128`
+- [cache.rs:Pending] pub(super) struct holding in-flight background map build key, shapes, outlines, and `Receiver<BuilderMap>`
+- [cache.rs:RegionCache] pub(super) struct caching `Arc<BuilderMap>` by `CacheKey` with `live_paint`, `key_for`, `inputs`, `clear`, `waiting`, `get`, `rekey`, `settle`, `ready`, and `at`
+- [fill_area.rs:EnclosedArea] pub struct with `path: PathData` and `above: NodeId`
+- [fill_area.rs:AreaFinder] pub struct with `new(doc, roots, scope, gap, open_filled_as_closed)` and `find(&mut self, p) -> Option<EnclosedArea>`
+- [fill_area.rs:fill_area_roots] pub fn returning `Option<(Vec<NodeId>, Option<NodeId>)>` for Fill Area and `shapeBuilder.copyRegion` roots/isolation scope
+- [fill_area.rs:every_layer] pub fn returning all layer `NodeId`s in a `Document`
+- [fill_area.rs:FillAreaTool] pub struct implementing `Tool` (`id` = `"fillArea"`) with `new`, `pointer`, `key`, `busy`, `overlays`, `cursor`, `hover_ended`, `wants_rehover`, `waiting`, `poll`, `options`, `set_option`, and `check_option`
+- [fill_area.rs:hover_searches_started] `#[cfg(all(test, not(target_arch = "wasm32")))]` pub(super) fn returning count of started hover searches on the current thread
+- [live_paint.rs:LpHover] pub(super) enum `LpHover { None, Part(BezPath), Edge(BezPath), Region(usize) }`
+- [live_paint.rs:LP_BUCKET_WIDTH] pub const `f64 = 4.0`
+- [live_paint.rs:LP_BUCKET_WIDTH_RANGE] pub const `(f64, f64) = (1.0, 20.0)`
+- [live_paint.rs:LP_BUCKET_EDGE_FRACTION] pub const `f64 = 0.5`
+- [live_paint.rs:LP_FILL_CHUNK_POINTS] pub const `usize = 4096`
+- [live_paint.rs:LivePaintBucketTool] pub struct (`pub(super) cache: RegionCache`, `pub(super) hover: LpHover`; impl `Default`, impl `Tool` with id `"livePaintBucket"`)
+- [live_paint.rs:LP_SELECT_WIDTH] pub const `f64 = 4.0`
+- [live_paint.rs:LP_SELECT_WIDTH_RANGE] pub const `(f64, f64) = (1.0, 20.0)`
+- [live_paint.rs:LivePaintSelectionTool] pub struct (`pub(super) cache: RegionCache`, `pub(super) hover: LpHover`; impl `Default`, impl `Tool` with id `"livePaintSelection"`)
+- [live_paint.rs:lp_color] pub(super) fn `lp_color(v: &Value) -> Option<[u8; 3]>`
+- [live_paint.rs:lp_rgb_color] pub(super) fn `lp_rgb_color(v: &Value) -> bool`
+- [live_paint.rs:check_live_paint_options] pub fn `check_live_paint_options(tool: &str, values: &serde_json::Map<String, Value>) -> Result<(), String>`
+- [lookup.rs:LIVE_PAINT_PREFIX] constant (`&str`)
+- [lookup.rs:LIVE_PAINT_NAME] constant (`&str`)
+- [lookup.rs:SOURCES_NAME] constant (`&str`)
+- [lookup.rs:FACE_NAME] constant (`&str`)
+- [lookup.rs:EDGE_NAME] constant (`&str`)
+- [lookup.rs:LP_JOIN_TOL] constant (`f64`)
+- [lookup.rs:Face] type alias `(po::Region, BezPath, Rect)`
+- [lookup.rs:is_live_paint] `fn(&Node) -> bool`
+- [lookup.rs:live_paint_takes] `fn(&Node) -> bool`
+- [lookup.rs:faces] `fn(&Node) -> Vec<&Arc<Node>>`
+- [lookup.rs:edges] `fn(&Node) -> Vec<&Arc<Node>>`
+- [lookup.rs:sources] `fn(&Node) -> Option<&Arc<Node>>`
+- [lookup.rs:path_contains] `fn(&PathData, FillRule, Point) -> bool`
+- [lookup.rs:face_at] `fn(&Node, Point) -> Option<&Arc<Node>>`
+- [lookup.rs:visible_face_at] `fn(&Node, Point) -> Option<&Arc<Node>>`
+- [lookup.rs:edge_near] `fn(&Node, Point, f64) -> Option<&Arc<Node>>`
+- [lookup.rs:visible_edge_near] `fn(&Node, Point, f64) -> Option<&Arc<Node>>`
+- [lookup.rs:visible_edges_along] `fn<'a>(&'a Node, &[Vec<Point>]) -> Vec<&'a Arc<Node>>`
+- [lookup.rs:lp_stroke_paint] `fn(&Node) -> Paint`
+- [lookup.rs:flood_faces] `fn(&Node, NodeId) -> Vec<NodeId>`
+- [lookup.rs:connected_edges] `fn(&Node, NodeId, &Paint) -> Vec<NodeId>`
+- [lookup.rs:connected_edges_through] `fn(&Node, NodeId, &Paint, &[NodeId]) -> Vec<NodeId>`
+- [lookup.rs:live_paint_at] `fn(&Document, Point) -> Option<NodeId>`
+- [lookup.rs:live_paint_at_where] `pub(super) fn(&Document, Point, impl Fn(NodeId) -> bool) -> Option<NodeId>`
+- [lookup.rs:leaf_shapes] `fn<'a>(&'a Node, &mut Vec<&'a Node>)`
+- [lookup.rs:builder_members] `fn(&Node) -> Vec<&Node>`
+- [lookup.rs:node_outline] `fn(&Node) -> Option<(PathData, FillRule)>`
+- [lookup.rs:outline_snap] `fn(&PathData) -> f64`
+- [lookup.rs:drawn_outlines] `fn(&Document, &[&Node]) -> Vec<PathData>`
+- [lookup.rs:shapes_for] `fn<'a>(&'a Document, &[NodeId]) -> (Vec<po::Shape>, Vec<&'a Node>)`
+- [lookup.rs:shape_builder_shapes] `fn<'a>(&'a Document, &[NodeId], bool) -> (Vec<po::Shape>, Vec<&'a Node>)`
+- [lookup.rs:faces_of] `pub(super) fn(Vec<po::Region>) -> Vec<Face>`
+- [map.rs:HATCH] constant (`[u8; 3]`)
+- [map.rs:HIGHLIGHT_RED] constant (`[u8; 3]`)
+- [map.rs:maps_built] `fn() -> usize`
+- [map.rs:merges_computed] `fn() -> usize`
+- [map.rs:BuilderMap] struct with methods `new`, `with_gap`, `of_shapes`, `region_at`, `regions_in_marquee`, `hit`, `stroke_at`, `builder_hit`, `hits_along`, `builder_hits_along`, `sides`, `line_between`, `erased_edges`, `merge_touched`
+- [map.rs:Hit] enum `{ Region(usize), Line(usize), Edge(usize) }`
+- [map.rs:MergeInput] struct `{ outline: Option<PathData>, fill_closes: bool }`
+- [map.rs:merge_inputs] `fn(&[&Node], bool) -> Vec<MergeInput>`
+- [map.rs:Rest] struct `{ path: PathData, united: bool }`
+- [map.rs:MergeGeometry] struct `{ union: PathData, rests: Vec<Option<Rest>> }`
+- [map.rs:merge_geometry] `fn(&BuilderMap, &Touched, f64, &[MergeInput]) -> MergeGeometry`
+- [map.rs:PreparedMerge] struct `{ map: Arc<BuilderMap>, touched: Touched, gap: f64, inputs: Vec<MergeInput>, geometry: MergeGeometry }`
+- [map.rs:Touched] struct with methods `add`, `extend`, `is_empty`
+- [map.rs:sorted_roots] `fn(&Document, &[NodeId]) -> Vec<NodeId>`
+- [map.rs:sample_polyline] `fn(&[Point], f64) -> Vec<Point>`
+- [map.rs:EdgeSweep] pub(super) struct with methods `new`, `crossings`
+- [map.rs:hatch] `fn(&BezPath, f64) -> BezPath`
+
+## Invariants
+- [cache.rs:RegionCache::ready] Only spawns a background build when input segment count exceeds `BACKGROUND_SEGMENTS` (128), target is not `wasm32`, no build is pending, and the key has not failed; falls back to synchronous `RegionCache::get` if thread spawning returns `None`.
+- [cache.rs:RegionCache::rekey] Compares inputs at most once per `CacheKey` (`self.compared`) and reuses an existing or pending map without rebuilding when selection IDs, `open_filled_as_closed`, computed `shapes`, and `outlines` match.
+- [cache.rs:RegionCache::settle] Records `self.failed = Some(p.key)` if the background receiver disconnects so hovering will not repeatedly spawn failed builds for that key.
+- [fill_area.rs:AreaFinder::new] Clamps finite `gap` to `[0.0, SHAPE_BUILDER_MAX_GAP]` (non-finite becomes `0.0`) and records `fits = segments <= po::SHAPE_BUILDER_MAX_SEGMENTS`.
+- [fill_area.rs:AreaFinder::find] Expands search windows up to `WINDOW_ROUNDS` (24) rounds and `NEAR_ROUNDS` (4) expansion steps from `FIRST_WINDOW` (32.0); returns `None` on the final round if `!self.fits`, trims high-segment inputs first via `over_limit` to stay within `po::SHAPE_BUILDER_MAX_SEGMENTS`, and validates candidate windowed regions against left-out paths via `cuts`/`segment_cuts` bounded by `CUT_BUDGET` (`1 << 24`), `REACH_SPLITS` (24), and `REACH_TOLERANCE` (0.01).
+- [fill_area.rs:fill_area_roots] Returns `None` if an existing isolated node or any of its ancestors is not a layer or plain unmanaged group without visible effects, or if any ancestor has `Node::clips` true.
+- [fill_area.rs:FillAreaTool::set_option] Clamps finite `gapLength` to `[0.0, SHAPE_BUILDER_MAX_GAP]` (ignoring non-finite values) and clears `self.hover` on any option update; `check_option` delegates validation to `check_builder_options` returning `Result<(), String>`.
+- [fill_area.rs:FillAreaTool::pointer] Only emits `Action::Commit` on `PointerKind::Up` or `Action::Cancel` on `ToolKey::Escape` when `pressing` is true (`busy()` equals `pressing`); clicks wait for any active hover thread via `settle(cx, true, false)` before running synchronously.
+- [fill_area.rs:FillAreaTool::settle] Records `self.failed = Some(job.key)` if the hover worker channel disconnects so hover does not retry the failed key.
+- [live_paint.rs:LivePaintBucketTool::set_option] Highlight width updates only on finite `f64` values and is clamped to `LP_BUCKET_WIDTH_RANGE` (`1.0..=20.0`).
+- [live_paint.rs:LivePaintSelectionTool::set_option] Highlight width updates only on finite `f64` values and is clamped to `LP_SELECT_WIDTH_RANGE` (`1.0..=20.0`).
+- [live_paint.rs:check_live_paint_options] Rejects unknown option keys, non-boolean switches, non-finite widths, and colors rejected by `lp_rgb_color` (including 8-hex-digit alpha colors) with `Err(String)` for `livePaintBucket` and `livePaintSelection`; returns `Ok(())` for all other tools.
+- [live_paint.rs:LivePaintBucketTool::drag_fill] Skips consecutive identical drag points (`last == p`) and splits fill/stroke drag paths into chunks of at most `LP_FILL_CHUNK_POINTS` (4096) points, repeating the boundary point into the next chunk so no segment is lost.
+- [live_paint.rs:LivePaintBucketTool::note_press] Caps recent press history at `LP_PRESSES` (3) entries by evicting the oldest entry when full.
+- [live_paint.rs:LivePaintBucketTool::multi_click] Double-click and triple-click actions emit no commands when `mods.alt`, `mods.space`, or `mods.cmd` is held; double-click edge chaining (`through` parameter for `livePaint.strokeEdge`) is capped at 4096 unique group edge IDs.
+- [live_paint.rs:lp_selectable] `LivePaintSelectionTool` only targets Live Paint groups where `cx.doc.is_editable(id)` and `crate::direct::in_scope(cx.doc, cx.isolation, id)` hold, whereas `[live_paint.rs:lp_visible]` `LivePaintBucketTool` filters by `cx.doc.is_visible(id)`.
+- [live_paint.rs:LpDrag::marquee] Treats a drag as a click (returns `None`) while both marquee width and height are strictly less than `cx.tol(CLICK_TOL_PX)`.
+- [live_paint.rs:toggle_ids] Preserves uniqueness in `a` while toggling each ID in `b` according to odd occurrence count parity.
+- [live_paint.rs:LivePaintBucketTool::overlays] Suppresses cursor swatch preview chips while `busy()` or `mods.alt` is active, and `[live_paint.rs:LivePaintBucketTool::hover_at]` suppresses hover highlights when `mods.alt`, `mods.space`, or `!self.highlight` holds.
+- [lookup.rs:is_live_paint] Requires an unclipped `Group` whose name starts with `LIVE_PAINT_PREFIX` and that has a `Group` child named `SOURCES_NAME`.
+- [lookup.rs:live_paint_takes] Accepts only Live Paint groups, `Path`, `Compound`, or `Group` nodes whose descendants all satisfy `live_paint_takes`.
+- [lookup.rs:front_face] Evaluates faces in reverse paint order using `FillRule::NonZero` so `face_at` and `visible_face_at` return the front-most matching face.
+- [lookup.rs:lp_stroke_paint] Returns `Paint::None` when `edge.opacity <= 0.0` and otherwise selects the topmost visible stroke item with non-none paint, `width > 0.0`, and `opacity > 0.0`.
+- [lookup.rs:flood_faces] Returns an empty `Vec` when `start` is not a visible face of `group`, and propagates across hidden or unstroked edges only between visible faces whose shared edge overlap exceeds `LP_FACE_EDGE_TOL` (`0.01/DEFAULT_PRECISION`) or exceeds half of the shorter part when both outlines lie within `LP_JOIN_TOL` (`1e-4`).
+- [lookup.rs:LpEdgeGrid] Clamps grid cell coordinates to `[-LP_GRID_LIMIT, LP_GRID_LIMIT]` (`-/+1_048_576.0`) and places segments spanning more than `LP_GRID_SPAN` (1024) cells in `wide`; `near_box` returns sorted, deduplicated indices.
+- [lookup.rs:connected_edges_through] Returns an empty `Vec` when `start` is not a visible edge of `group` and joins subpath endpoints within `LP_JOIN_TOL` (`1e-4`).
+- [lookup.rs:shapes_of] Excludes empty paths and paths with non-finite anchor coordinates; when builder mode is active, skips non-editable roots (`!doc.is_editable`), hidden/locked nodes, guides, and clipping paths.
+- [lookup.rs:outline_snap] Guarantees a snap tolerance of at least `0.05` pt.
+- [lookup.rs:shape_builder_shapes] Opens Live Paint `Edge` nodes at anchor 0 so closed edges become open cuts, and closes other open subpaths only when `open_filled_as_closed && has_drawn_fill() && encloses_area()`.
+- [map.rs:BuilderMap::of_shapes] Returns `BuilderMap::default()` on empty input and orders `arr.lines` before `arr.lines_under` so front pieces precede underlying ones.
+- [map.rs:BuilderMap::piece_hit] Resolves ties within `1e-6 * tol` in favor of the piece with the greater input key (front-most).
+- [map.rs:BuilderMap::stroke_at] Returns `None` if no line/edge is within `tol`, if the run has 0 segments or deviates beyond `outline_snap`, or if `po::cut_out` leaves length `<= outline_snap`; reverses the run if drawn path parameter decreases along it.
+- [map.rs:BuilderMap::probes] Caps uniform per-segment probe subdivisions at 4000 points.
+- [map.rs:BuilderMap::erased_edges] Keeps only touched edges that do not bound any touched region.
+- [map.rs:Touched::add] Deduplicates indices within each vector (`regions`, `lines`, `edges`) while preserving insertion order.
+- [map.rs:sorted_roots] Orders `NodeId`s back-to-front by document `index_path` and deduplicates `NodeId`s.
+- [map.rs:sample_polyline] Clamps `step >= 1e-3` and caps per-segment subdivisions at 4000.
+- [map.rs:EdgeSweep::crossings] Assumes non-NaN, non-decreasing `y` across calls and filters out horizontal edges (`a.y == c.y`) during `EdgeSweep::new`.
+- [map.rs:hatch] Clamps `gap >= max((y1 - y0) / 400.0, 1e-6)` and bounds scanline iteration to at most 402 steps.
+
+## Side Effects
+- [cache.rs:spawn_build] On non-`wasm32` targets, spawns an OS thread named `"vectorcraft-region-map"` via `std::thread::Builder`.
+- [fill_area.rs:spawn_find] On non-`wasm32` targets, increments thread-local `HOVER_SEARCHES` (`Cell<usize>`) and spawns an OS thread named `"vectorcraft-fill-area"` via `std::thread::Builder`.
+- [lookup.rs:MAPS_BUILT] and [map.rs:BuilderMap::of_shapes], [map.rs:maps_built] Mutate and read the thread-local `Cell<usize>` counter `MAPS_BUILT`.
+- [lookup.rs:MERGES_COMPUTED] and [map.rs:merge_geometry], [map.rs:merges_computed] Mutate and read the thread-local `Cell<usize>` counter `MERGES_COMPUTED`.
+- [map.rs:HATCH_EDGE_TESTS] and [map.rs:EdgeSweep::crossings] Mutate and read the thread-local `Cell<usize>` counter `HATCH_EDGE_TESTS` under `#[cfg(test)]`.
+
+## Verification
+- Run: `cargo test -p vectorcraft-tools`

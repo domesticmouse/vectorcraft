@@ -1,0 +1,150 @@
+# crates/engine/src/cmd/addons
+
+## Overview
+`crates/engine/src/cmd/addons` registers built-in add-on `CommandSpec` definitions, validates parameter bounds and complexity/memory budgets, and executes single-step `Session` document, selection, paint, and tool-option mutations (as well as read-only queries) across 14 modules:
+- Arrange (`arrange.rs`), Artwork Cleanup (`cleanup.rs` and `cleanup/`), Color Effects (`color.rs` and `color/`), Contour (`contour.rs`), and Cutting Tools (`cutting.rs` and `cutting/`).
+- Document Tools (`document.rs` and `document/`), Image Tools (`image.rs`), and Packaging Tools (`packaging.rs`).
+- Path Precision Tools (`pathtools.rs`), Smart Pen (`pen.rs`), and Selection Tools (`select.rs`).
+- Shapes (`shapes.rs`), Type Tools (`typetools.rs`), and Unit Converter (`units.rs`).
+
+## Interface
+- [arrange.rs:SORT_KEYS] pub const [&str; 7] = ["width", "height", "area", "x", "y", "opacity", "stacking"]
+- [arrange.rs:specs] pub fn () -> Vec<CommandSpec> registers "addon.arrange.grid", "addon.arrange.swap", "addon.arrange.replace", "addon.arrange.size", "addon.arrange.groupOverlapping", "addon.arrange.randomizeOpacity", and "addon.arrange.sort"
+- [arrange.rs:whole_in] pub(super) fn (p: &Value, key: &str, (lo, hi): (u64, u64), cmd: &str) -> Result<Option<u64>>
+- [cleanup.rs:specs] pub fn () -> Vec<CommandSpec> registers "addon.cleanup.simplify", "addon.cleanup.check", "addon.cleanup.show", "addon.cleanup.fix", "addon.cleanup.deepUngroup", "addon.cleanup.rejoin", and extends with text::specs()
+- [color.rs:legend] pub mod legend
+- [color.rs:SELECT_KINDS] pub const [&str; 5] = ["spotColors", "colorEffects", "rgbImages", "cmykImages", "grayImages"]
+- [color.rs:specs] pub fn () -> Vec<CommandSpec> registers "addon.color.select", "addon.color.filter", "addon.color.printFixes", "addon.color.nearestSwatch", "addon.color.applyNearestSwatch", "addon.color.fillToStroke", "addon.color.strokeToFill", and chains legend::specs()
+- [contour.rs:specs] pub fn () -> Vec<CommandSpec> registers "addon.contour.set"
+- [cutting.rs:specs] pub fn () -> Vec<CommandSpec> aggregates specs from stencil::specs(), weed::specs(), banner::specs(), and nest::specs()
+- [document.rs:specs] pub fn specs() -> Vec<CommandSpec>: registers "addon.document.saveTimestampedCopy", "addon.document.exportAllOpen", "addon.document.batchTraceFolder", and "addon.document.symbolsFromLayers" under Object › Plug-ins › Document Tools.
+- [image.rs:refresh_color_masks] pub(crate) use mask::refresh as refresh_color_masks.
+- [image.rs:REMOVE_BACKGROUND] pub const REMOVE_BACKGROUND: &str = "addon.image.removeBackground".
+- [image.rs:specs] pub fn specs() -> Vec<CommandSpec>: registers "addon.image.removeBackground" under Object › Plug-ins › Image Tools and extends with mask::specs().
+- [image.rs:Background] pub(crate) enum Background { Edges, Corners, Colors(Vec<[u8; 3]>) }.
+- [image.rs:Match] pub(crate) enum Match { Distance, Channels }.
+- [image.rs:Settings] pub(crate) struct Settings { pub background: Background, pub contiguous: bool, pub measure: Match, pub tolerance: f64, pub softness: f64 }.
+- [image.rs:Cleared] pub(crate) struct Cleared { pub blob: ImageBlob, pub width: u32, pub height: u32, pub cleared: u64 }.
+- [image.rs:DecodedImages] pub(crate) struct DecodedImages(Vec<Decoded>) with pub(crate) fn empty(&mut self) and #[cfg(test)] pub(crate) fn len(&self) -> usize.
+- [image.rs:DECODES] #[cfg(test)] pub(crate) static DECODES: std::cell::Cell<usize> (thread_local!).
+- [image.rs:clear] pub(crate) fn clear(blob: &ImageBlob, settings: &Settings, mut kept: Option<&mut DecodedImages>, cmd: &str) -> Result<Option<Cleared>>.
+- [image.rs:levels] pub(crate) fn levels(w: usize, h: usize, px: &dyn Fn(usize) -> [u16; 4], settings: &Settings) -> Vec<u8>.
+- [packaging.rs:fold_source] pub use fold::fold_source.
+- [packaging.rs:print_hidden] pub use fold::print_hidden.
+- [packaging.rs:role_swatch_edited] pub(crate) use roles::role_swatch_edited.
+- [packaging.rs:role_swatches_merged] pub(crate) use roles::role_swatches_merged.
+- [packaging.rs:specs] pub fn specs() -> Vec<CommandSpec>: combines roles::specs(), check::specs(), and fold::specs().
+- [pathtools.rs:specs] pub fn specs() -> Vec<CommandSpec> (registers 14 addon.pathtools.* commands and extends with specs() from shape, corners, shared_edge, trim, bridge, tangent_circle, tangents, and bounding)
+- [pathtools.rs:ratio] pub(super) fn ratio(p: &Value, cmd: &str) -> Result<f64>
+- [pathtools.rs:close] pub(super) fn close(s: &mut Session, p: &Value) -> Result<Value> (handler for addon.pathtools.close)
+- [pen.rs:specs] pub fn specs() -> Vec<CommandSpec> (registers 8 addon.pen.* commands: append, close, segment, removePoint, togglePoint, reshape, nextSegment, closeJoin)
+- [select.rs:RELATIONS] pub const RELATIONS: [&str; 3] = ["overlap", "inside", "outside"]
+- [select.rs:LINK_STATUSES] pub const LINK_STATUSES: [&str; 4] = ["linked", "embedded", "missing", "modified"]
+- [select.rs:specs] pub fn specs() -> Vec<CommandSpec> (registers addon.select.byArtboards and addon.select.byLinkStatus)
+- [select.rs:link_status_of_objects] pub(crate) fn link_status_of_objects(st: &DocState) -> Vec<(NodeId, &'static str)>
+- [shapes.rs:specs] pub fn specs() -> Vec<CommandSpec>: registers the 7 shape addon commands ("addon.shapes.rectangle", "addon.shapes.ellipse", "addon.shapes.polygon", "addon.shapes.star", "addon.shapes.spiral", "addon.shapes.box3d", "addon.shapes.configure").
+- [typetools.rs:ATTRIBUTES] pub const ATTRIBUTES: [Attribute; 8]: supported Text Tweaker attributes ("size", "baselineShift", "rotation", "hScale", "vScale", "tracking", "leading", "strokeWidth") with valid ranges and (from, to) defaults.
+- [typetools.rs:SHAPES] pub const SHAPES: [&str; 5] = ["straight", "ease", "bow", "spike", "random"]: distribution curves for Text Tweaker.
+- [typetools.rs:specs] pub fn specs() -> Vec<CommandSpec>: registers "addon.type.textTweaker" and "addon.type.releasePath" under Object › Plug-ins › Type Tools.
+- [typetools.rs:RELEASE] pub const RELEASE: &str = "addon.type.releasePath": command identifier for Release Type on a Path.
+- [typetools.rs:RELEASE_MODES] pub const RELEASE_MODES: [&str; 3] = ["both", "path", "text"]: output retention modes for Release Type on a Path.
+- [units.rs:specs] pub fn specs() -> Vec<CommandSpec>: registers query commands "addon.units.convert" and "addon.units.selectionSize".
+- [units.rs:in_every_unit] pub fn in_every_unit(pt: f64) -> Value: formats a point length across every unit in Unit::EAST_ASIAN as {points, units: [{unit, label, number, text}]}.
+
+### Subdirectories
+- [cleanup](./cleanup/README.md) — The `crates/engine/src/cmd/addons/cleanup` module implements the Artwork Cleanup addon's 16 geometry/structure/artboard cleanup checks (`checks.rs`) and 8 single-transaction text manipulation commands (`text.rs`), enforcing traversal, editability, geometric/layout tolerance, and resource budget invariants.
+- [color](./color/README.md) — Implements color add-on engine commands for generating swatch legends (`legend.rs`), finding and applying nearest swatches via CIEDE2000 (`nearest.rs`), and applying CMYK print ink and overprint fixes (`print_fixes.rs`).
+- [cutting](./cutting/README.md) — Implements the four built-in Cutting Tools engine commands (`addon.cutting.banner`, `addon.cutting.nest`, `addon.cutting.bridges`, and `addon.cutting.weed`) with parameter validation, complexity budgets, and single-step Session document edits.
+- [document](./document/README.md) — Implements the `addon.document.batchTraceFolder` command in `batch_trace.rs` to batch-open, vector-trace, save, and close image files from a source folder into a destination folder, with a stub error on `wasm32`.
+- [image](./image/README.md) — Implements the non-destructive Color Mask commands (addon.image.colorMask, addon.image.removeColorMask, addon.image.applyColorMask) and incremental stale-mask refresh logic in crates/engine/src/cmd/addons/image/mask.rs.
+- [packaging](./packaging/README.md) — Implements the packaging fold-line commands (`addon.packaging.setRole`, `roles`, `setRoleSwatch`, `check`, and `fold`) and Fold Preview helpers over `vectorcraft_doc` swatches and `vectorcraft_three_d::fold`.
+- [pathtools](./pathtools/README.md) — Implements the Path Precision Tools engine commands in `crates/engine/src/cmd/addons/pathtools`—covering bounding shapes, circle bridging, live corner editing, parametric shapes, shared-edge merging/moving, tangent circles, common tangents, and crossing-based path trimming—with precondition validation, geometry/planning delegation, and undoable `Session` edits.
+
+## Invariants
+- [arrange.rs:exactly_two] and [arrange.rs:swap] require an active document and exactly two selected root objects
+- [arrange.rs:grid] validates layout in ["grid", "row", "column"], columns in 1..=MAX_COLUMNS (10_000, clamped to 1..=n), and gapX/gapY in -LIMIT..=LIMIT (-1e6..=1e6)
+- [arrange.rs:size] requires at least one of width or height in LEAST..=LIMIT (0.001..=1e6) and reference in 0..=8 via [arrange.rs:whole_in]
+- [arrange.rs:replace] requires at least two selected roots and fit in ["keep", "bounds", "proportional"]
+- [arrange.rs:group_overlapping] and [arrange.rs:sort] cap target objects at MAX_OBJECTS (20_000)
+- [arrange.rs:randomize_opacity] validates min and max in 0.0..=100.0 with min <= max
+- [arrange.rs:sort] validates by and apply in [arrange.rs:SORT_KEYS] and order in ["ascending", "descending", "random"]
+- [arrange.rs:transform_each] skips Session::edit when every transform coefficient is within 1e-9 of Affine::IDENTITY
+- [cleanup.rs:simplify] validates tolerance in 1.0..=100.0 and rejects paths totaling more than MAX_ANCHORS (2_000_000) anchors
+- [cleanup.rs:retain_targets] excludes locked-artboard objects when `ids` is provided ([cleanup.rs:named]), and restricts to Document::editable() otherwise
+- [cleanup.rs:scope_of] requires non-empty selected_roots when scope is explicitly "selection", and [cleanup.rs:kinds_of] orders requested kinds to match Kind::ALL
+- [cleanup.rs:finding] caps returned `ids` arrays at MAX_LISTED (1000) while preserving full `count`
+- [cleanup.rs:fix] caps cleanup passes at FIX_ROUNDS (3) and stops early if a round fixes zero issues
+- [cleanup.rs:flatten] leaves locked or hidden groups unflattened unless `named` is true, and propagates opacity, visibility, and lock state to children while clearing `clipping` on clip-group paths
+- [cleanup.rs:pieces] includes only single-subpath open non-guide, non-clipping paths that are not compound-path members
+- [cleanup.rs:rejoin] validates gap in 0.0..=MAX_GAP (6.0), caps found pieces at checks::MAX_OBJECTS, and only joins pieces with matching (visible, unlocked) state
+- [color.rs:select] validates kind against [color.rs:SELECT_KINDS]; [color.rs:is_of_kind] evaluates containers only for "colorEffects" and never for "spotColors"
+- [color.rs:filter] requires effects::is_adjustment(id), an object (or null/omitted) params value, and a valid effect from effects::new_effect
+- [color.rs:copy_paint] skips None sources when skipNone is true and scopes to active Type-tool selection ([color.rs:copy_paint] via textedit::editing_range / editing_story) when `ids` and `id` are omitted
+- [contour.rs:contour] requires `offset` with abs() <= MAX_OFFSET (1e5), maps corners via [contour.rs:joins_for] ("sharp"->"miter", "round"->"round", "square"->"bevel"), clamps miterLimit to 1.0..=500.0, and requires at least one selected Path or Compound node
+- [document.rs:MAX_NUMBER] and [document.rs:free_name] cap collision-avoidance numbering (`-2`..`-999`) at 999 before returning an error in [document.rs:save_timestamped_copy] or recording a failure in [document.rs:export_all_open].
+- [document.rs:has_clock] requires an open document and system clock (`output_time()`); [document.rs:save_timestamped_copy] accepts an explicit `time` fallback, requires `folder` if the document has never been saved, formats timestamps in UTC via `vectorcraft_doc::metadata::civil`, and falls back to native format when the document's format cannot save.
+- [document.rs:export_all_open] requires a non-empty `folder` and a format with a file extension, tracks already-taken paths in `written` plus `Path::exists` to avoid overwriting files, continues exporting remaining documents if one fails, and restores `s.active` and front profiles afterwards.
+- [document.rs:copy_options] supplies explicit per-format self-contained save options (`images: "embed"` / `useArtboards: false` for svg/svgz, `range: "all"` for pdf, `includeLinkedFiles: true` for eps, `separateArtboards: false` for ai/ait/native).
+- [document.rs:without_layers] and [document.rs:symbols_from_layers] omit ruler guides (`!is_ruler_guide()`), convert nested `NodeKind::Layer` nodes into `NodeKind::Group`, validate explicit `layers` IDs as top-level layers, skip empty layers and (when `replace` is true) locked layers, and skip `s.edit` if no symbols are produced.
+- [image.rs:Settings::read], [image.rs:MAX_COLORS], and [image.rs:colors] enforce finite `tolerance`/`softness` in `0.0..=100.0`, `background` in `edges | corners | colors`, `match` in `distance | channels`, and `1..=16` non-alpha RGB colors when `colors` is given.
+- [image.rs:targets], [image.rs:images], and [image.rs:changes] deduplicate target IDs, require at least one image, reject non-image targets, missing `ImageBlob`s, linked proxy images (`im.link.is_some() && blob.is_proxy()`), CMYK images (`blob.is_cmyk()`), and grayscale images colorized with a process color (`colorized_with_process`).
+- [image.rs:header_pixels] and [image.rs:decode] enforce checked `w * h * per_pixel <= MAX_RASTER_ALLOC` (with `WORK_BYTES = 10`) before and after decoding with `DecodeOptions.limits.max_alloc = MAX_RASTER_ALLOC`.
+- [image.rs:KEEP_BYTES] and [image.rs:DecodedImages] retain decoded preview pixels via `Weak<Vec<u8>>` keys in MRU order up to `MAX_RASTER_ALLOC / 16`, purging dropped sources; [image.rs:remove_background] only reads/populates this cache when `s.previewing` is true.
+- [image.rs:clear] and [image.rs:apply] return `Ok(None)` if no pixel alpha changes, reject results leaving zero pixels with alpha > 0, and preserve 8-bit vs 16-bit sample depth, GrayA vs RGBA layout, ICC profiles, and PNG PPI resolution.
+- [image.rs:edge_color], [image.rs:corner_color], and [image.rs:levels] deterministically break equal-count edge-bucket ties by quantized color, return `None` from `edge_color` when clear border pixels are at least as numerous as the largest opaque bucket, and limit `contiguous` flood-fill indices to `u32::try_from`.
+- [pathtools.rs:MAX_STROKE_POINTS] and [pathtools.rs:MIN_RADIUS] cap brush points in [pathtools.rs:stroke] at 100_000, clamp pressure to 0.0..=1.0, and floor per-point radius at 0.05 pt; [pathtools.rs:erase] bounds diameter to 0.1..=2500.0 pt and tolerance to 1.0..=100.0.
+- [pathtools.rs:MAX_ANCHORS] and [pathtools.rs:check_size] reject erase, anchor-edit, removeKeepShape, addPoints, and divideDashes operations when total anchors across target paths exceed 2_000_000.
+- [pathtools.rs:delete_marked] never deletes open subpath endpoints and preserves at least 2 anchors for open subpaths or 3 for closed subpaths.
+- [pathtools.rs:paths_under] selects only editable (d.editable()), non-guide (guide: false) NodeKind::Path nodes; [pathtools.rs:dashed_paths] excludes clipping: true paths and non-editable nodes.
+- [pathtools.rs:set_path] clears *live = None whenever a path's PathData is replaced.
+- [pathtools.rs:MAX_EXTEND] and [pathtools.rs:extend] require an editable open subpath with at least 2 anchors, end in {"start", "end"}, mode in {"straight", "bezier", "arc"}, mutually exclusive to or length, and finite length with abs() <= 1e6.
+- [pathtools.rs:slide_anchor] requires an editable path, finite t with |t| <= pt::MAX_SLIDE (0.98), and refuses open-path endpoints.
+- [pathtools.rs:inspect] requires finite x, y, and finite tolerance >= 0.0.
+- [pathtools.rs:set_anchor] bounds x, y, inAngle, and outAngle to -1e7..=1e7, bounds inLength and outLength to 0.0..=1e7, and requires at least one of those six parameters.
+- [pathtools.rs:MAX_ADD] and [pathtools.rs:add_points] require whole-number count in 1.0..=pt::MAX_ADDED_PER_SEGMENT as f64 (100).
+- [pathtools.rs:crossings] checks paths.len() == ids.len() and enforces pt::crossings's 10000-segment limit.
+- [pathtools.rs:MAX_PIECES], [pathtools.rs:divide_dashes], and [pathtools.rs:expand_dashes] cap total generated dash/gap pieces at 100_000; [pathtools.rs:divide_dashes] bounds dash to 0.01..=1e6 and gap to 0.0..=1e6.
+- [pen.rs:LIMIT], [pen.rs:pair], and [pen.rs:point_opt] require finite coordinates, deltas, and optional handle points with abs() < 1e9.
+- [pen.rs:subpath_of] requires an editable path (d.is_editable(id)); [pen.rs:append] and [pen.rs:close] require an open subpath, and [pen.rs:close] requires at least 2 anchors.
+- [pen.rs:segment] and [pen.rs:reshape] require segment < sp.segment_count(); [pen.rs:reshape] bounds t to 0.0..=1.0 and mode to {"free", "keepAngles", "symmetric"}.
+- [pen.rs:remove_point] and [pen.rs:toggle_point] require anchor < sp.anchors.len(); [pen.rs:remove_point] keeps at least 2 anchors on open subpaths (end && n > 2) or returns Err; [pen.rs:toggle_point] validates ratio via [pathtools.rs:ratio] (0.1..=0.5).
+- [pen.rs:close_join] invokes path::join only when exactly 2 direct-selected anchors exist and both are open-subpath endpoints; otherwise it delegates to [pathtools.rs:close] with mode "handles".
+- [select.rs:by_artboards] requires a non-empty artboards array and relation in [select.rs:RELATIONS], filtering only selectable(&st.doc, st.isolation) objects with symbol-aware geometric bounds.
+- [select.rs:link_statuses] requires status to be a non-empty value or array drawn from [select.rs:LINK_STATUSES] and deduplicates entries.
+- [select.rs:skip_reason] classifies non-selectable objects in priority order: "isolation", "template", "hidden", then "locked".
+- [shapes.rs:COUNTS] and [shapes.rs:count] require polygon sides and star points to be whole numbers (fract() == 0.0) in 3.0..=1000.0 (defaults 6 and 5).
+- [shapes.rs:ROUNDING], [shapes.rs:SPOKE_RATIO], [shapes.rs:TURNS], [shapes.rs:DIVERGENCE], and [shapes.rs:INNER_RADIUS] bound rounded/randomized to -10.0..=10.0, spokeRatio to 0.01..=1.0, spiral turns to 0.01..=1024.0, divergence to 0.0..=1000.0, and innerRadius to 0.0..=0.999; [shapes.rs:star] bounds radius2 to (r1 * 0.01)..=(r1 * 1.0) and clamps ratio to 0.01..=1.0 when r1 > 1e-9.
+- [shapes.rs:not_negative], [shapes.rs:radii_param], and [shapes.rs:arc_mode] require width/height/radius/radius1 >= 0.0, radii to be null/omitted or 4 non-negative f64 values, and arcMode to be one of ARC_MODES ("whole", "pie", "chord", "arc") or "slice"/"open".
+- [shapes.rs:check_configure] validates all bounded parameters before inspecting or mutating shapes; [shapes.rs:apply_rect_params] clamps configured radius/radii to 0.0..=(w.min(*h) / 2.0); [shapes.rs:configure] skips s.edit when no target shape changes or needs CustomShape storage.
+- [typetools.rs:MAX_CHARS] and [typetools.rs:text_tweaker] cap total targeted characters per run at 100_000, validate from/to against the attribute's (lo..=hi) bounds, clamp interpolated values to (lo, hi), skip characters whose run style would not change, and skip s.edit when plans is empty.
+- [typetools.rs:tweak] treats runs with inline.is_some() as a single unit and normalizes adjacent identical runs via edit::normalize.
+- [typetools.rs:path_types], [typetools.rs:released_text], and [typetools.rs:release_path] return Err(EngineError::NoNode) on unknown target IDs, fail the entire release_path run pre-edit if any OnPath text cannot be placed with finite coordinates/shift, reset Type on a Path options and bake Dynamic Text when converting to TextKind::Point, and skip s.edit when no OnPath targets exist.
+- [typetools.rs:release_one] preserves the original NodeId in place for released point text when keepOriginal is false (above the inserted path) and removes the original node when keepOriginal is false and mode is "path".
+- [units.rs:MAX_TEXT_LEN], [units.rs:MAX_OPERATORS], [units.rs:readable], [units.rs:unit_param], and [units.rs:convert] cap unit/value strings at 1024 bytes and <= 128 arithmetic operators (arithmetic_signs), reject missing/null value, unknown/null unit, and values failing finite_in_every_unit(pt), and truncate echoed error strings at SHOWN_CHARS (64) characters ([units.rs:clipped]).
+- [units.rs:selection_size] prioritizes anchor_bounds_with over transform_box and returns Err when neither produces selection bounds.
+
+## Side Effects
+- [arrange.rs:transform_each], [arrange.rs:replace], [arrange.rs:group_overlapping], [arrange.rs:randomize_opacity], and [arrange.rs:sort] mutate Document nodes, stacking order, Selection, and graph series opacity metadata inside Session::edit or edit_if_changed transactions (omitting undo steps when nothing changes)
+- [cleanup.rs:dry_run], [cleanup.rs:check], and [cleanup.rs:show] clone the active Document and Selection in memory; [cleanup.rs:show] updates Selection via Session::select when finding IDs are non-empty
+- [cleanup.rs:simplify], [cleanup.rs:fix], [cleanup.rs:deep_ungroup], and [cleanup.rs:rejoin] mutate Document nodes and Selection inside Session::edit undo transactions when changes occur
+- [color.rs:select] mutates Selection via Session::select
+- [color.rs:filter] recolors Document nodes and swatch links via recolor_links inside an undo transaction
+- [color.rs:copy_paint] mutates Document text runs, node appearances, and graph series/label/line paints via overprint::edit_counted, and updates Session::paint default fill, stroke, and stroke_width (setting 0.0 to 1.0 when applying non-None fill to None stroke)
+- [contour.rs:contour] mutates Document nodes (updating existing "path.offsetPath" effect params or inserting copies above via copy_above) and Selection inside Session::edit("Contour", ...)
+- [document.rs:save_timestamped_copy] checks filesystem path existence (`Path::exists`) and writes a copy via `fileio::save_document(..., SaveMode::Copy, ...)` without creating an undo step.
+- [document.rs:export_all_open] checks filesystem path existence (`Path::exists`), mutates `s.active` and calls `s.sync_front_profiles()` while iterating open documents (restoring `s.active` afterwards), and writes files via `fileio::save_document(..., SaveMode::Copy, ...)`.
+- [document.rs:symbols_from_layers] mutates the `Document` (storing symbols and optionally replacing layer art with symbol instances) and `Selection` inside a single `s.edit("New Symbols from Layers", ...)` transaction.
+- [image.rs:remove_background] temporarily takes/updates `s.decoded_images` during preview runs and mutates `Document` (`d.images`, `im.key`, `im.width`, `im.height`, `im.xf`, `im.link`) inside `s.edit("Remove Background", ...)` when pixels change.
+- [image.rs:decode] increments the `#[cfg(test)]` `thread_local!` `DECODES` counter on each decoded image.
+- [pathtools.rs:edit_whole], [pathtools.rs:set_subpath], [pathtools.rs:edit_anchors], [pathtools.rs:close], [pathtools.rs:crossings], [pathtools.rs:divide_dashes], and [pathtools.rs:expand_dashes] mutate Document nodes (clearing *live = None via [pathtools.rs:set_path], moving shared points via shared_edge::move_shared, or replacing nodes via Beside / replace_with_pieces) and Selection inside single-step Session::edit undo transactions.
+- [pen.rs:put] (used by [pen.rs:append], [pen.rs:close], [pen.rs:segment], [pen.rs:remove_point], [pen.rs:toggle_point], and [pen.rs:reshape]) and [pen.rs:close_join] mutate Document subpaths and Selection inside single-step Session::edit undo transactions.
+- [pen.rs:next_segment] mutates Smart Pen tool options in Session via s.set_tool_options(Some(smart_pen::ID), &values).
+- [select.rs:by_artboards] and [select.rs:by_link_status] mutate Selection via s.select(...) without modifying Document; [select.rs:link_status_of_objects] calls links::statuses(st) to inspect linked file status once per file.
+- [shapes.rs:insert_custom] and [shapes.rs:box3d] insert a NodeKind::Path node into the Session document via insert_look and mutate st.doc via Arc::make_mut to call CustomShape::write_to_node and snap_if_aligned.
+- [shapes.rs:configure] mutates targeted nodes in Document inside a single s.edit("Live Shape", ...) undo transaction when changes is non-empty.
+- [typetools.rs:released_text] reads the process-global vectorcraft_text::FontDb::global() singleton to lay out OnPath and Point text.
+- [typetools.rs:text_tweaker] mutates TextObject runs and bounds in Document inside a single s.edit("Text Tweaker", ...) undo transaction.
+- [typetools.rs:release_path] and [typetools.rs:release_one] mutate Document nodes (inserting/removing/replacing path and text nodes) and update Selection via sel.set inside a single s.edit("Release Type on a Path", ...) undo transaction.
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`

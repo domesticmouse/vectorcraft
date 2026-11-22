@@ -1,0 +1,218 @@
+# crates/ui-egui/src
+
+## Overview
+`crates/ui-egui/src` (`vectorcraft-ui-egui`) implements VectorCraft's egui frontend across application orchestration, canvas rendering/input, workspace docking/chrome, menus/toolbars/shortcuts, typography/IME/clipboard/graphics infrastructure, background workers, and modal dialogs:
+
+- **App Lifecycle, Automation & Diagnostics (`lib.rs`, `app.rs`, `app/`, `state.rs`, `caches.rs`, `services.rs`, `control.rs`, `hang_beacon.rs`, `frame_rate.rs`)**: Defines `VectorcraftApp` (`new`, `tick`, `ui`) and host-injected `Services`, bridging `egui` host iterations, automation root confinement (`file_access::confine`), panic guards, canvas/render caches, serializable/transient `UiState`, the JSON automation control channel (`handle`, `inspect`, bounded inline PNG screenshots, path/library-ID redaction), and lock-free/try-lock hang diagnostics (`BEACON`).
+- **Canvas, Viewports, Chrome & Docking (`canvas.rs`, `canvas/`, `chrome.rs`, `chrome/`, `doc_windows.rs`, `dock.rs`, `panel_docking.rs`, `panels.rs`, `workspaces.rs`, `titlebar.rs`, `toasts.rs`, `document_drag.rs`, `widgets.rs`)**: Provides `Xf` coordinate transforms, synchronous/worker/partial-region canvas rendering, overlays/artboards/rulers, floating and OS document viewports (`show_viewport_immediate`), `craft_ui::docking` transaction-validated layouts and flyouts, workspace presets and Touch workspace switching, custom titlebars/toasts, accessibility/ID-salted widgets, and cross-document artwork drag-and-drop.
+- **Add-ons, Menus, Toolbars & Shortcuts (`addons.rs`, `addons/`, `menus.rs`, `native_menu.rs`, `palette.rs`, `toolbar.rs`, `custom_toolbars.rs`, `edit_toolbar.rs`, `tools_float.rs`, `free_transform.rs`, `keymap.rs`, `shortcuts.rs`, `shortcut_editor.rs`, `shortcut_sheet.rs`, `scrub.rs`)**: Implements built-in add-on menus, main/context/macOS native menus, the command palette (`show`), Tools panel/flyouts/tear-off strips and custom toolbars, Free Transform floating bar, numeric label scrubbing, and keymap compilation, per-frame input routing, conflict-checked shortcut editing, and preset import/export.
+- **Input, Typography, Clipboard, Theme & Graphics (`ime.rs`, `stylus.rs`, `touch.rs`, `font_menu.rs`, `find_font.rs`, `ui_fonts.rs`, `sysclip.rs`, `clipboard_probe.rs`, `display_profile.rs`, `graphics.rs`, `cursors.rs`, `icons.rs`, `icon_data.rs`, `brand.rs`, `theme.rs`, `i18n.rs`)**: Handles Type-tool IME (`ResetGuard`), cross-thread stylus tracking, multi-finger touch gestures, font selection/rasterization/substitution, off-thread clipboard probing and multi-format publishing, ICC display profile conversion, graphics device-loss recovery (`GraphicsLoss`, `TexCache`), custom rasterized cursors, embedded SVG icons/brand marks, `Tokens` theming, and 29-language localization.
+- **Background Workers, File I/O & Modals (`background.rs`, `render_worker.rs`, `thumb_worker.rs`, `io.rs`, `opening.rs`, `picks.rs`, `place.rs`, `placing.rs`, `plugin_runs.rs`, `trace_runs.rs`, `script_runs.rs`, `scripts_menu.rs`, `print.rs`, `recovery.rs`, `dialogs.rs`, `export_progress.rs`, `prefs_dialog.rs`, `unsaved.rs`, `updates_ui.rs`, `layout_migration.rs`, `original_editor.rs`, `screen_color.rs`, `troubleshooting.rs`, `credits.rs`, `community.rs`, `clock.rs`)**: Coordinates off-UI-thread document opening, saving/exporting, placement, plug-in filters, Image Trace, scripts, printing, thumbnail/canvas rendering, and periodic crash recovery alongside non-blocking native/web file pickers (`Picks`) and the `DialogKind` modal registry.
+
+## Interface
+- [lib.rs:VectorcraftApp] pub struct VectorcraftApp (holds session, ui, views, services, canvas, display_profile, perf, automation/control/IME/clipboard/background/dialog state)
+- [lib.rs:Services] pub use services::{DownloadFn, ExistsFn, FileFilter, FilePick, Inbox, NativeInputHook, OpenUrlFn, PickOpen, PickSave, PickedInbox, ReadFn, RevealFn, SaveStreamFn, SaveWriteFn, Services, WriteFn}
+- [addons.rs:plugin_menu] pub fn plugin_menu() -> Vec<Item>
+- [app.rs:VectorcraftApp::new] pub fn new(mut session: Session, services: Services) -> Self
+- [app.rs:VectorcraftApp::with_automation_roots] pub fn with_automation_roots(mut self, roots: Option<Arc<AutomationRoots>>) -> Self
+- [app.rs:VectorcraftApp::tick] pub fn tick(&mut self, ctx: &egui::Context)
+- [app.rs:VectorcraftApp::ui] pub fn ui(&mut self, ui: &mut egui::Ui)
+- [background.rs:Background] pub struct Background { pub jobs: Vec<Job>, pub(crate) save_cancel_line: Option<u64> } with busy_with, cancel_exports, hide_exports, cancel_saves, hide_saves, running
+- [background.rs:run_with_progress] pub fn run_with_progress(app: &mut VectorcraftApp, enabled: bool, label: String, doc: Option<u64>, progress: Option<Arc<Progress>>, work: ..., then: ...) -> Result<Value, String>
+- [caches.rs:CanvasCache] pub struct CanvasCache
+- [canvas.rs:Xf] pub struct Xf { pub rect: egui::Rect, pub zoom: f64, pub center: Point, pub rot: f64 } with at, new (cfg(test)), to_screen, to_doc, quad, delta_to_doc, rect_to_screen, affine
+- [canvas.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui)
+- [canvas.rs:canvas_input] pub(crate) fn canvas_input(app: &mut VectorcraftApp, ui: &Ui, resp: &egui::Response, rect: egui::Rect)
+- [chrome.rs:app_bar] pub fn app_bar(app: &mut VectorcraftApp, ui: &mut Ui)
+- [clipboard_probe.rs:Probe] pub(crate) struct Probe { pub(crate) stop: StopWait, ... } with start and pasteable
+- [control.rs:ControlRequest] pub struct ControlRequest { pub method: String, pub params: Value, pub reply: Sender<ControlResponse>, ... } with new, next_seq, made_before, ticket, given_up, claim
+- [control.rs:handle] pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome
+- [control.rs:inspect] pub fn inspect(app: &VectorcraftApp, ctx: &egui::Context) -> Value
+- [cursors.rs:Images] pub struct Images(Vec<(Cursor, f32, CustomCursorImage)>)
+- [custom_toolbars.rs:command] pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>>
+- [dialogs.rs:DialogKind] pub enum DialogKind { ... } with DialogKind::ALL and pub fn of(kind: &str) -> Option<Self>
+- [dialogs.rs:accepts_field] pub fn accepts_field(d: &Dialog, field: &str) -> bool
+- [dialogs.rs:show] pub fn show(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [display_profile.rs:DisplayProfile] pub struct DisplayProfile(Arc<RwLock<State>>) with pub pending, attach_reader, request_read, read_requested, take_request, report, transform, key, status and pub(crate) has_reader, note
+- [doc_windows.rs:show] pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [dock.rs:panel_body] pub(crate) fn panel_body(app: &mut VectorcraftApp, ui: &mut Ui, id: &str, width: f32, tall: f32)
+- [document_drag.rs:drop_on_canvas] pub(crate) fn drop_on_canvas(app: &mut VectorcraftApp, resp: &Response, xf: &canvas::Xf)
+- [edit_toolbar.rs:command] pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>>
+- [export_progress.rs:show] pub fn show(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [find_font.rs:show] pub fn show(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [font_menu.rs:FontPick] pub enum FontPick { Chosen(String, Option<String>), Preview(String, Option<String>), EndPreview, Favorite(String), Wheel(Vec<String>) }
+- [font_menu.rs:font_menu] pub fn font_menu(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, current: &str, width: f32, sample: Option<&str>, look: MenuLook) -> Option<FontPick>
+- [font_menu.rs:take_raw_wheel] pub(crate) fn take_raw_wheel(ctx: &egui::Context, raw: &mut egui::RawInput)
+- [font_menu.rs:apply] pub(crate) fn apply(app: &mut VectorcraftApp, ctx: &egui::Context, pick: FontPick)
+- [frame_rate.rs:FrameRate::frame] pub fn frame(&mut self, now: f64, work: f64) -> f64
+- [free_transform.rs:show] pub(crate) fn show(app: &mut VectorcraftApp, ui: &Ui, canvas: Rect)
+- [graphics.rs:GraphicsLoss] pub struct GraphicsLoss
+- [graphics.rs:TexCache] pub(crate) struct TexCache<T>
+- [graphics.rs:VectorcraftApp::adopt_context] pub(crate) fn adopt_context(&mut self, ctx: &egui::Context)
+- [hang_beacon.rs:BEACON] pub static BEACON: Beacon
+- [hang_beacon.rs:Beacon] pub struct Beacon with new, enter, enter_timed, activity, command, input, take_input, hand_off, take_handed_off, frame, sample, recent_commands, recent_frames, documents
+- [i18n.rs:Lang] pub struct Lang(&'static LangInfo) with EN, code, from_code, from_pref, all, for_picker, name, complete_menus
+- [i18n.rs:message] pub fn message(lang: Lang, s: &str) -> String
+- [icons.rs:paint] pub fn paint(ui: &Ui, name: &str, rect: Rect, tint: Color32)
+- [ime.rs:install_hooks] pub(crate) fn install_hooks(ctx: &Context)
+- [ime.rs:end_of_pass] pub(crate) fn end_of_pass(app: &mut VectorcraftApp, ctx: &Context)
+- [keymap.rs:keymap_with] pub fn keymap_with(overrides: &Overrides) -> Keymap
+- [layout_migration.rs:UiState::read_preferences] pub fn read_preferences(bytes: &[u8]) -> Option<ReadPreferences>
+- [menus.rs:Item] pub enum Item { Cmd(&'static str, &'static str, Value), Todo(&'static str, &'static str), Sub(&'static str, Vec<Item>), Sep, Header(&'static str) }
+- [native_menu.rs:NativeMenu] pub struct NativeMenu (with pub fn new, pub fn take_keys)
+- [native_menu.rs:sync] pub fn sync(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [opening.rs:start_with] pub fn start_with(app: &mut VectorcraftApp, path: &str, bytes: Vec<u8>, params: Value) -> Result<Value, Vec<u8>>
+- [opening.rs:poll] pub fn poll(app: &mut VectorcraftApp)
+- [original_editor.rs:try_open] pub(crate) fn try_open(app: &mut VectorcraftApp, path: &str) -> Result<bool, String>
+- [palette.rs:show] pub fn show(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [panel_docking.rs:show] pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut egui::Ui)
+- [panel_docking.rs:command] pub(crate) fn command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>>
+- [panels.rs:show_icon_panel] pub fn show_icon_panel(app: &mut VectorcraftApp, ui: &mut Ui, id: &str)
+- [picks.rs:Picks] pub(crate) struct Picks with replace_files_ok, written_beside, is_entry_free, is_waiting, recover, automated, answer_web_open, waiting_kind
+- [place.rs:run] pub fn run(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [placing.rs:Placing] pub struct Placing (with pending, off_the_ui_thread, for_user, next_id, and cfg(test) reading / wait_for_reads)
+- [plugin_runs.rs:PluginRuns] pub struct PluginRuns (with pub running: Vec<Running>)
+- [prefs_dialog.rs:confirm] pub fn confirm(app: &mut VectorcraftApp) -> Result<Value, String>
+- [print.rs:PrintService] pub trait PrintService { printers, print, shared_print, turns_landscape, has_setup, setup }
+- [recovery.rs:frame] pub fn frame(app: &mut VectorcraftApp, now: f64) -> Option<f64>
+- [render_worker.rs:Worker] pub struct Worker { pub pending: Option<CacheKey>, ... } with spawn, test_channel (cfg(test)), submit, poll, wait
+- [screen_color.rs:start] pub fn start(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [script_runs.rs:poll] pub fn poll(app: &mut VectorcraftApp)
+- [scripts_menu.rs:refresh] pub fn refresh(app: &VectorcraftApp, ctx: Option<&egui::Context>)
+- [scrub.rs:field] pub(crate) fn field(ui: &Ui, field: Id, rect: Rect, text: &str, value: Option<f64>, decimals: i32, bounds: &RangeInclusive<f64>) -> Option<f64>
+- [services.rs:Services] pub struct Services (platform service callbacks and host UI capabilities)
+- [shortcut_editor.rs:run_command] pub fn run_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>>
+- [shortcut_sheet.rs:sheet_pdf] pub fn sheet_pdf(title: &str, sections: &[Section], page: PageSize) -> Result<Vec<u8>, String>
+- [shortcuts.rs:handle] pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [state.rs:UiState] pub struct UiState (with UiState::sanitized)
+- [stylus.rs:StylusFeed] pub struct StylusFeed (methods: on_ui_thread, bind_repaint, set, set_sample, set_move, take_moves, held, press, pose, eraser)
+- [sysclip.rs:SystemClipboard] pub trait SystemClipboard (methods: write, holds_ours, read, has, read_deferred, change_count)
+- [sysclip.rs:VectorcraftApp::adopt_system_clipboard_or_defer] pub(crate) fn adopt_system_clipboard_or_defer(&mut self, defer: bool) -> Result<Option<MakeFlavour>, String>
+- [theme.rs:Tokens] pub struct Tokens with public color/metric fields and for_brightness, classic, for_scheme, with_accent, get, cr
+- [thumb_worker.rs:ThumbWorker] pub struct ThumbWorker<S, K> with spawn, start, submit, discard, forget, poll (and cfg(test) wait)
+- [titlebar.rs:caption_buttons] pub fn caption_buttons(app: &mut VectorcraftApp, ui: &mut Ui, bar: Rect)
+- [toasts.rs:show_at] pub(crate) fn show_at(app: &mut VectorcraftApp, ctx: &egui::Context, now: f64)
+- [toolbar.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui)
+- [tools_float.rs:track] pub fn track(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [touch.rs:toggle_mode] pub(crate) fn toggle_mode(app: &mut crate::VectorcraftApp) -> Result<serde_json::Value, String>
+- [trace_runs.rs:TraceRuns] pub struct TraceRuns (pub running: Vec<Running>, pub(crate) off_the_ui_thread: bool, pub(crate) notes_status: Option<(String, u64)>)
+- [ui_fonts.rs:UiFonts] pub(crate) struct UiFonts
+- [unsaved.rs:confirm] pub fn confirm(app: &mut VectorcraftApp) -> Result<Value, String>
+- [updates_ui.rs:tick] pub(crate) fn tick(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [workspaces.rs:run_command] pub fn run_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>>
+
+### Subdirectories
+- [addons](./addons/README.md) — Implements the egui menus, panels, Control bar widgets, and command/dialog bridges for VectorCraft's built-in add-ons in `crates/ui-egui/src/addons` (`vectorcraft-ui-egui`), translating UI interactions into engine commands while managing transient dialog and panel state.
+- [app](./app/README.md) — Implements `VectorcraftApp` methods in `crates/ui-egui/src/app` for command/tool execution, automation control and screenshot pipelines, raw/synthetic input and IME coordination, clipboard and inbox draining, font/link/preference handling, and per-document view synchronization and cached bounds queries.
+- [canvas](./canvas/README.md) — `crates/ui-egui/src/canvas` implements the egui document canvas subsystem for VectorCraft, covering viewport navigation, pointer/stylus/gesture input dispatch, tiled/floating multi-pane layouts, raster frame upload and background fill caching, vector/tool/selection overlays, rulers/grids/artboards, Home screen, context menus, and floating contextual toolbars.
+- [chrome](./chrome/README.md) — `crates/ui-egui/src/chrome` implements VectorCraft's egui workspace chrome: the dockable/floating context-sensitive Control bar (`control_bar.rs`), bottom tool/gizmo hint bar (`hints.rs`), bottom status bar with zoom/rotation/artboard controls and configurable info readouts (`status_bar.rs`), and the document/view tab strip, isolation/pattern-editing breadcrumb bar, and virtualized artboard selector popup (`tabs.rs`).
+- [cursors](./cursors/README.md) — `crates/ui-egui/src/cursors/native_request.rs` prepares, validates, and caches 1x/2x custom cursor bitmaps and stages per-viewport, per-pass `Request` values in `egui::Context` temporary storage while always returning a visible `CursorIcon` fallback.
+- [dialogs](./dialogs/README.md) — Implements the VectorCraft egui frontend's modal dialog system, JSON-backed form/preview infrastructure, and full suite of document, color, typography (including Composite Fonts sample preview), import/export, print, effect, 3D, tool, plug-in, and scripting dialogs in `crates/ui-egui/src/dialogs`.
+- [doc_windows](./doc_windows/README.md) — `crates/ui-egui/src/doc_windows` (via `views.rs`) manages multiple independent `View` windows per open document, handling view storage, numbering, switching, retention, and JSON parameter parsing.
+- [i18n](./i18n/README.md) — Pure in-memory TSV translation catalog parser and template-matching lookup engine for `vectorcraft-ui-egui` in `crates/ui-egui/src/i18n`.
+- [io](./io/README.md) — `crates/ui-egui/src/io` coordinates the egui frontend's document opening, saving, read-only Save As retry, and export workflows across desktop and web hosts.
+- [menus](./menus/README.md) — The `crates/ui-egui/src/menus` component implements VectorCraft's application menu tree, canvas/ruler context menus, dynamic/localized labels and shortcuts, state/enablement evaluation, UI command registry and dispatch, and Windows/Linux keyboard access-key navigation for `vectorcraft-ui-egui`. It bridges menu rendering and system menu events to engine commands, dialogs, tool selection, and UI state updates while enforcing IME, automation read-root, and parameter invariants.
+- [palette](./palette/README.md) — Implements the command palette's inverted search index, multi-tier query ranking with stemming/typos/synonyms, menu-bar home lookup, and localized synonym group definitions.
+- [panel_docking](./panel_docking/README.md) — `crates/ui-egui/src/panel_docking` implements edge-hover peeking for hidden docked panels (`peek.rs`) and display-size cycling controls/commands for docked panels (`sizes.rs`).
+- [panels](./panels/README.md) — Implements the egui panel suite, Control bar controls, flyout/context menus, and caching/interaction helpers in `crates/ui-egui/src/panels` (`vectorcraft-ui-egui`), connecting UI panels across color, typography, vector/3D editing, document inspection, libraries, and automation to `VectorcraftApp` state and engine/UI commands.
+- [prefs_dialog](./prefs_dialog/README.md) — `crates/ui-egui/src/prefs_dialog` provides the static English description catalog (`DESCRIPTIONS`) and key lookup function (`description`) for settings displayed in the Preferences dialog.
+- [shortcuts](./shortcuts/README.md) — `crates/ui-egui/src/shortcuts` implements egui-frame input pre-processing, timing/state machines, and dispatch helpers for Alt taps, held tool shortcuts, hold-delay shortcuts, label-selection Copy/Cut deferral, clipboard chord normalization, Presentation Mode keys, and ordered Type-tool/IME text entry.
+- [toolbar](./toolbar/README.md) — Implements hoverable, non-interactive tool cards for toolbar buttons with placement bounds checking, flyout-aware positioning, and input-driven quiet suppression in egui.
+- [widgets](./widgets/README.md) — `crates/ui-egui/src/widgets` implements the reusable egui UI controls, color/paint/drag widgets, numeric/text/dropdown inputs, accessibility/label linking, and wheel-stream/focus coordination helpers for `vectorcraft-ui-egui`.
+
+## Invariants
+- [lib.rs:lib.rs] Crate enforces #![forbid(unsafe_code)].
+- [lib.rs:VectorcraftApp::clipboard_probe] Declared before services so the probe thread drops first (waiting up to CLIPBOARD_PROBE_STOP_WAIT) and releases its clipboard handle before services drops on the UI thread.
+- [app.rs:VectorcraftApp::with_automation_roots] Wraps services.read, read_head, write, write_shared, stream_shared, open_file, and reveal with file_access::check_read / file_access::check_write when roots is Some.
+- [app.rs:VectorcraftApp::tick] Runs tick_frame inside file_access::confine (when synthetic_frame is true) and vectorcraft_engine::guard::catch_panic; on panic, recovers file picks, clears session.replaying, and sets status text.
+- [app.rs:VectorcraftApp::ui] Runs ui_setup, handle_input_once, and ui_frame inside file_access::confine (when synthetic_frame is true) and vectorcraft_engine::guard::catch_panic, recovering picks and clearing replaying on panic.
+- [app.rs:VectorcraftApp::begin_host_iteration] Advances host_iteration via wrapping_add(1) and clears input_frames and shortcuts_frames so discarded or secondary passes in the same host iteration cannot replay events.
+- [background.rs:in_foreground] Calls wait_all(app) before setting app.background.foreground = true so prior background jobs cannot overwrite files later, and uses std::panic::catch_unwind to restore the previous foreground flag even if f panics.
+- [canvas.rs:view_rects] Subtracts SCROLL_BAR (12.0) when screen_mode < 2 and RULER (16.0) when view.rulers && screen_mode < 3, then pixel-aligns the canvas rect with round_to_pixels(ppp) so drawing, inspection, and pointer transforms share exact coordinates.
+- [canvas.rs:show_worker_frame] Rejects worker frames whose doc UID mismatches key_doc or whose revision is older than the currently displayed frame for that document, and leaves last_ms unchanged when done.reused is true.
+- [control.rs:ControlRequest] Uses AtomicU8 compare_exchange with Ordering::SeqCst across QUEUED (0), STARTED (1), and GIVEN_UP (2) so a request leaves QUEUED at most once between claim and Ticket::give_up.
+- [control.rs:handle] Skips path/library redaction when file_access::current().is_none(), skips pre-scan for INPUT_METHODS, wraps dispatch in vectorcraft_engine::guard::catch_panic, and restores written_paths inside write roots in hide_in_reply.
+- [control.rs:MAX_SCREENSHOT_PNG_REPLY_BYTES] Bounds inline PNG screenshot replies (data: true) to 64 MiB (max_reply_bytes in save_screenshot_with_limit), refusing oversized data-only captures before RGBA buffer allocation and again if the encoded PNG exceeds the limit.
+- [dialogs.rs:accepts_field] Accepts non-"__" fields only if present in d.fields, "discard" when spec.discard.is_some(), "preview" when spec.preview is true, in (spec.inputs)(&d.kind), or accepted by (spec.passes)(d, field).
+- [document_drag.rs:cleanup] Clears Artwork payload when source content diverges (!d.same_content(&art.source)), active document != art.target, window loses focus, Escape is pressed, primary pointer is neither down nor released, multi-touch or TouchPhase::Cancel occurs, a dialog is open, or primary release lands outside canvas_rect and canvas.panes.last; clears Origin/Hover/activated_at_id once primary is neither down nor released.
+- [export_progress.rs:show] Suppresses the modal when app.ui.dialog.is_some() so two modals never appear simultaneously.
+- [font_menu.rs:take_raw_wheel] Captures MouseWheel only when modifiers.is_none() and delta.y != 0.0 and the stream originates (excluding MouseWheelSource::Momentum) on an armed, non-activating, top-layer field; streams originating elsewhere or leaving the field stay locked out until stream end.
+- [font_menu.rs:apply] Cancels active preview interactions before FontPick::EndPreview, FontPick::Wheel, or FontPick::Chosen, and stops FontPick::Wheel iteration on the first app.run error.
+- [graphics.rs:VectorcraftApp::graphics_lost] Returns true only if every dirty document has a recovery snapshot with matching content (st.same_content(&c.doc)).
+- [graphics.rs:TexCache::refresh] Resets the inner RefCell<T> to T::default() whenever thread-local EPOCH differs from the cache's recorded epoch.
+- [hang_beacon.rs:Beacon::sample] Reads step with Acquire ordering paired with Release increments in bump so readers observe marks without blocking the UI thread.
+- [i18n.rs:LANGUAGES] Keeps English ("en") at index 0 as the fallback language; set_current and current fall back to index 0 if no matching entry is found.
+- [ime.rs:complete] Lifts a viewport's ResetGuard only when !suspended, !deferred, !pending, guard.request == Some(request), guard.context == crate::graphics::context_tag(ctx), request.viewport_id() == viewport, and guard.destination == incoming_selection(app).
+- [keymap.rs:stored::deserialize] Loading stored Overrides never fails (falls back via unwrap_or_default), accepts object maps or [{command, keys}] arrays in stored::from_value, and serializes at most the first shortcut text per entry.
+- [layout_migration.rs:UiState::read_preferences] Returns None only when bytes is not a JSON object deserializable into UiState; drops unreadable docking, docking_hidden/dockingHidden, floating_panels/floatingPanels, docking_icons/dockingIcons, or docking_collapsed/dockingCollapsed entries with intact = false rather than discarding other preferences.
+- [native_menu.rs:layout] Disables all menu items except HIDE, HIDE_OTHERS, and MINIMIZE (modal_allows) while app.file_dialog_open() is true.
+- [opening.rs:may_switch] Disallows switching/opening documents while app.ui.dialog.is_some(), s.in_interaction(), or (s.tool_busy() && s.pointer_held()).
+- [palette.rs:show] Consumes Moves::KEYS only when n > 0 && !list_open, closes on pointer presses outside the palette and recent_list_id() Foreground layers, and rolls back recent_commands and command_uses if run_pick returns Picked::Refused (skipping history/count updates for PALETTE_TOGGLE).
+- [panel_docking.rs:valid] Requires layout.validate().is_ok(), every panel ID in layout.panels() to pass registered(), and CANVAS to remain docked in layout.root rather than floating.
+- [picks.rs:ask] Refuses concurrent off-thread dialogs when services.start_pick.is_some() && picks.waiting.is_some() (marking picks.refused = true and returning None), and discards a stored picks.answer if its PickRequest does not equal the current request.
+- [place.rs:place_file] Rejects __dropTarget placements with an error if the target document uid is no longer open or its reverts counter changed since the drop; otherwise activates that document before placing.
+- [placing.rs:poll] Processes app.placing.pending strictly in FIFO order (first()) and pauses while app.ui.dialog.is_some(), app.session.in_interaction(), or app.session.tool_busy() && app.session.pointer_held().
+- [placing.rs:finish] Discards completed reads if the target document (p.doc) was closed or reverted (st.reverts != p.reverts) since the read started.
+- [plugin_runs.rs:finish] Discards filter output if r.progress.cancelled() or !run.current(&app.session) (document or plug-in changed since start).
+- [trace_runs.rs:finish] Drops cancelled results and refuses to apply results if the target document was closed, reverted (run.reverted), or modified (!run.current).
+- [prefs_dialog.rs:confirm] Returns Err("no dialog open") if no dialog is open; strips "__"-prefixed transient fields before calling prefs.set, and sets documentUnits to false when __resetUnits still equals unitsGeneral.
+- [recovery.rs:frame] Performs the startup recovery check (offer) at most once when no dialog is open, clamps autosave_interval to >= 1 minute, and returns None when autosave recovery is disabled/inactive or Some(delay >= 1.0) bounded by autosave and HEARTBEAT_EVERY intervals.
+- [render_worker.rs:Worker::spawn] Returns None on wasm32 (cfg!(target_arch = "wasm32")); on native, the worker drains queued jobs via jobs.try_recv() so only the newest job renders.
+- [scrub.rs:end_frame] Ends the open session undo scope with rollback=true when Phase::Cancelled (Escape) and rollback=false otherwise.
+- [shortcut_editor.rs:assign_in] Rejects unknown keys, unparseable chords, tool:* shortcuts with cmd/ctrl/alt modifiers, and reserved or taken chords unless force is true (Policy::Steal vs Policy::Refuse); returns Err("too many changed shortcuts") if km.clear fails.
+- [shortcuts.rs:handle] Deduplicates per-frame processing via crate::take_frame_once(&mut app.shortcuts_frames, frame) keyed by (context_tag, viewport_id, cumulative_frame_nr) so reruns cannot fire a shortcut or tool key twice.
+- [shortcuts.rs:handle] Halts normal shortcut/tool dispatch when unfocused, during an active numeric scrub (scrub::phase != Idle), when update UI blocks input, when a dialog or command palette is open, or in screen_mode == 3 (presentation mode).
+- [state.rs:UiState::sanitized] Clears transient UI fields (dialog, flyout, tools_drawer, drawer_toolbar, palette_open, status, about, open_panel), resets group_tool if its length mismatches TOOL_GROUPS.len(), sanitizes toolbars/flyouts/positions/docking, deduplicates workspace_changes case-insensitively against known workspaces and truncates to 64 entries, and removes shortcut_overrides that fail craft_keymap::Binding::parse.
+- [sysclip.rs:Publishing::latest] Uses an Ordering::SeqCst AtomicU64 generation counter so stale background clipboard format builds/writes from superseded Copy/Cut or egui copy operations are discarded.
+- [unsaved.rs:confirm] Resolves the target document by uid before falling back to index, keeps it open if io::save returns "pending", and returns Err if a background save leaves it dirty.
+- [workspaces.rs:sync_touch_workspace] Automatically switches to TOUCH only when prefs.touch_workspace && touch_screen, records touch_workspace_restore once, and restores the saved workspace (or ESSENTIALS fallback) when leaving automatic Touch mode.
+
+## Side Effects
+- [app.rs:VectorcraftApp::new] Triggers vectorcraft_text::FontDb::global().scan_in_background() and attaches services.recovery_store to session.recovery.
+- [app.rs:VectorcraftApp::tick_frame] Sets global UI language via i18n::set_current, spawns clipboard_probe::Probe thread when services.clipboard_probe is present, writes egui temp data ("clipboard.pending-at-tick"), sends ViewportCommand::CancelClose / RequestPaintWhileHidden, opens URLs via ctx.open_url, flushes clipboard_out, drains control/pointer/inbox queues, and schedules repaints.
+- [app.rs:VectorcraftApp::ui_setup] Installs IME hooks, applies theme/preferences (prefs_dialog::reapply), installs egui_extras image loaders, and sets egui fonts via ctx.set_fonts.
+- [background.rs:Background::worker] Spawns a named OS thread ("vectorcraft-save") and allocates mpsc task/result channels on first use.
+- [background.rs:poll] Drains completed jobs from the worker channel via try_recv() and applies callbacks/status updates on app.
+- [canvas.rs:poll_worker] Reads VECTORCRAFT_SYNC_RENDER env var and, when unset, spawns background render worker threads (Worker::spawn) for app.canvas.worker and app.canvas.fill_worker.
+- [canvas.rs:draw_frame] Renders frames synchronously via app.canvas.renderer.render (converting via display_profile::convert_over and uploading GPU textures), applies partial GPU texture updates via draw_changed (tex.set_partial), or submits render_worker::Job tasks to the worker thread (blocking up to FIRST_FRAME_GRACE = 16 ms for first frames).
+- [clipboard_probe.rs:Probe::start] Spawns background OS thread "vectorcraft-clip" owning a system clipboard handle, queries clipboard.has(&PASTE_ORDER), and calls ctx.request_repaint() on verdict changes.
+- [control.rs:dispatch] Executes engine/app commands via app.run, appends synthetic egui::Event entries to app.synthetic, mutates app.ui.dialog, sends ViewportCommand::InnerSize/Focus, calls ctx.request_repaint(), renders via app.canvas.renderer.render_region_with, and writes output files via app.services.write or crate::io::export.
+- [custom_toolbars.rs:sync] Writes interned toolbar names into the global names_store() RwLock and increments crate::shortcut_editor::GENERATION with Ordering::Relaxed.
+- [dialogs.rs:cancel] Mutates app.ui.dialog, app.pending_plugin_install, and app.ui.recolor_history; cancels brush key color, swatch paste, profile mismatch, proof setup, missing links, and script notice/picker states; calls app.session.script_request_stop() and app.session.cancel_interaction(); clears find_font search in app.ui_ctx; and runs settle(app).
+- [display_profile.rs:convert] On non-wasm32 targets, spawns up to 16 scoped worker threads via std::thread::scope when pixels.len() > 256 * 1024 * 4 and mutates pixel slices in place (likewise in convert_over).
+- [doc_windows.rs:show] Creates/focuses/positions OS viewports via ctx.show_viewport_immediate and ViewportCommand, registers egui plugin DocumentWindowInput (input::register), forwards leftover key/text/clipboard events via panel_docking::forward_keys, invokes "window.arrange.consolidateAllWindows" via app.run, closes windows via close_window, writes errors to app.status, and paints dock overlays on Order::Tooltip.
+- [document_drag.rs:drop_on_canvas] Sets cursor icon, consumes Artwork payload, runs "object.move" or "edit.dropSelection" via app.run, and reports errors to app.status.
+- [find_font.rs:show] Reads/writes "ff-search-source" and "ff-search" in egui temp data, updates app.ui.find_font_in, app.ui.dialog, and app.ui.status on errors, and dispatches "select.font", "text.replaceFont", and "ui.findFontsInFolder" via app.run.
+- [font_menu.rs:sample_texture] On non-WASM targets, spawns background threads named "font-sample" to rasterize glyphs, uploads RGBA coverage images via ctx.load_texture, and calls ctx.request_repaint() when throttled or when a worker completes.
+- [font_menu.rs:apply] Ends text typing, begins/previews/cancels engine interactions, executes "text.setRangeStyle" or "text.setStyle", updates PREVIEWING panel state, calls app.sync_views(), and mutates app.ui.favorite_fonts.
+- [graphics.rs:VectorcraftApp::adopt_context] Logs info via log::info!, bumps thread-local EPOCH via forget_textures(), ends the IME viewport session, clears place/UI font/canvas texture caches, and resets styled/fonts_ready/injected_settle_hook flags.
+- [hang_beacon.rs:BEACON] Mutates global static atomics (step, stage, activity, documents, input) and mutex-guarded state (handed_off, commands, frames).
+- [i18n.rs:detect_system_lang] Reads environment variables (VECTORCRAFT_LOCALE, LC_ALL, LC_MESSAGES, LANG, LANGUAGE, and SystemRoot on Windows) and spawns OS subprocesses (/usr/bin/defaults on macOS; reg.exe on Windows).
+- [ime.rs:interrupt_incoming_impl] Commits active Type-tool composition via app.session.commit_interaction() and set_tool_option("commitTyping", Null), clears app.ime_marked, sets app.ime_discard = true, and writes errors to app.status.
+- [layout_migration.rs:migrate_ui] Mutates UiState and its custom_workspaces/workspace_changes in place to convert legacy docking layouts and clear legacy fields.
+- [native_menu.rs:run] Refreshes the scripts menu via scripts_menu::refresh, sends ViewportCommand::Minimized(true) on MINIMIZE, and runs menu commands via menus::invoke_from_system_menu.
+- [opening.rs:start_with] Spawns a "vectorcraft-open" OS thread executing fileio::read_for_open_asking (reading linked files), pushes to app.opening.pending, and updates app.status.
+- [original_editor.rs:pick] Opens a native file picker via picks::in_app_dialog / picks::open, validates the selected app via app.services.check_application, and mutates app.original_editor.choice.path.
+- [palette.rs:show] Mutates app.ui.palette_query, app.ui.palette_toggled, app.ui.palette_open, app.ui.recent_commands, and app.ui.command_uses, and dispatches picked entries via run_pick(app, &id).
+- [panel_docking.rs:Transaction::commit] Mutates app.ui (dock, dock_tab, dock_collapsed, dock_width, docking, docking_hidden, docking_hidden_groups, open_panel) and app.dock_rt.raise.
+- [panels.rs:live_run] Calls app.begin_interaction, previews via app.session.preview, commits via app.session.commit_interaction on release, writes errors to app.ui.status, and calls app.sync_views().
+- [picks.rs:poll] Polls Waiting.answer.try_recv(), requests egui repaints (request_repaint_after(1s) while waiting, request_repaint() on completion), mutates app.ui.status, executes the captured ScopeHandle, activates documents via app.run("document.activate", ...), and re-runs the saved Entry (app.run, dialogs::confirm, or callbacks).
+- [place.rs:drop_files] Opens dropped documents via io::open_path or io::open_bytes, records recent files via io::note_recent, and reports errors via io::report_open_error or app.status.
+- [placing.rs:spawn_labeled] Spawns a dedicated "vectorcraft-place" OS thread on demand, appends a Pending entry to app.placing.pending, increments app.placing.next_id, and updates app.status(...).
+- [plugin_runs.rs:start] Spawns a dedicated "vectorcraft-plugin" OS thread per run, appends Running to app.plugin_runs.running, increments next_id, and sets app.status(...).
+- [trace_runs.rs:start] Spawns a "vectorcraft-trace" OS thread with catch_panic, updates atomic progress counters, requests egui repaint, and sets app.status.
+- [prefs_dialog.rs:confirm] Executes engine command "prefs.set", mutates app.ui.view and app.ui.task_bar, commits original_editor state, sets app.prefs_changed = true, syncs touch workspace, and clears app.ui.dialog.
+- [print.rs:run] Saves PDF/PostScript files via io::run_to_file and io::report_saved, or executes "file.print" and submits print jobs either to the background worker (crate::background::run with shared_print) or synchronously to PrintService::print, updating app.status.
+- [recovery.rs:write] Calls recovery::forget_clean and recovery::jobs, spawns background write jobs via background::run, logs warnings via log::warn!, appends folder paths to Timer::named, and updates app.status.
+- [render_worker.rs:Worker::spawn] Spawns an OS thread named "vectorcraft-render" owning a Renderer and KeptFrame cache, and calls ctx.request_repaint() after each completed job.
+- [scripts_menu.rs:refresh] Spawns a thread named "vectorcraft-scripts" running vectorcraft_engine::script::folder::list inside file_access::unconfined, and calls ctx.request_repaint() / ctx.request_repaint_after(SLOW_SECS).
+- [shortcut_editor.rs:run_command] Mutates app.ui shortcut state and dialog fields, calls sync(&app.ui), invokes file picker dialogs via crate::picks::{open, save, save_with_type, ask_to_replace}, reads/writes files via app.services.{read, write}, triggers downloads via app.services.download, and delegates .kys/text shortcut sets to crate::dialogs::shortcut_import::{command, open}.
+- [shortcuts.rs:handle] Mutates app.shortcuts_frames, app.alt_tap, app.ui.tools_drawer, app.ui.flyout, and app.dispatcher; filters/consumes events in ctx.input_mut; clears focus on Tab via ctx.memory_mut; updates egui temp data (key-surface, opening-key, escape-ended-gesture); and invokes app.run, crate::menus::invoke, app.session.tool_key, app.select_tool, and app.flush_clipboard_out.
+- [stylus.rs:StylusFeed::set_sample] Mutates shared Mutex<Pen> state, notifies waiting threads via Condvar::notify_all, and calls ctx.request_repaint() on the bound egui::Context when pose changes.
+- [sysclip.rs:publish_clipboard] Enqueues background format-encoding jobs via background::run, writes or clears services.system_clipboard, updates app.clipboard_out and app.clipboard_published, and updates app.ui.status and app.clipboard_publishing.
+- [theme.rs:apply_with] Writes Tokens to ctx temp data under egui::Id::NULL and mutates ctx theme, visuals, and global spacing/text_styles/animation_time.
+- [toolbar.rs:show] Writes or removes docked_rect_id() in egui temp data, renders docked Panel or floating Area, and renders floating strips, dimension dialog, custom toolbars, flyout, and edit_toolbar drawer.
+- [unsaved.rs:close] Mutates app.ui.dialog, switches active document, executes file.close/file.closeAll, invokes io::save, clears recovery files on quit (recovery::forget_all), sets app.ui.status to "quit", and syncs views/artboard selection (close_all, confirm).
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

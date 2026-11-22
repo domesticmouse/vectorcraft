@@ -1,0 +1,157 @@
+# crates/pdf/src/export
+
+## Overview
+`crates/pdf/src/export` implements VectorCraft's PDF export subsystem over `krilla`, translating `vectorcraft-doc` scenes into PDF documents using `vectorcraft-color`, `vectorcraft-effects`, `vectorcraft-text`, `vectorcraft-geom`, and `image`.
+
+- **Orchestration & Page Setup (`entry.rs`)**: Exposes `export`, `export_with_report`, `page_areas`, and `check_page_sizes`. Validates artboard selection, computes `UserUnit` and PDF version upgrades for oversized pages, retries exports while omitting undecodable images (`leaving_out_undecodable`), probes failing long pages on `TooLargeFloat`, suppresses links under PDF/X, and disables layers when `page_knockout` is active.
+- **Exporter State & Primitives (`exporter.rs`)**: Defines `Exporter` and coordinate, transform, opacity, blend mode, fill-rule, color, path conversion, and constant-mask helpers along with recursion, coordinate, and raster size bounds.
+- **Images & Links (`images.rs`, `links.rs`)**: Handles image embedding, ICC profile stripping, 16-to-8-bit PNG downconversion, colorization, opacity-masked images, warp shared-size computation, URI filtering/percent-encoding, and bounded link annotation extraction.
+- **Scene Graph Traversal (`nodes.rs`)**: Traverses nodes, layers, clipping paths, shapes, strokes, gradient meshes, symbol instances, soft masks, and overprinting, enforcing symbol budgets and knockout-group soft-mask fallback limits (including bounded `BrushSearch` detection of brushed strokes).
+- **Paint & Text Export (`paint.rs`, `text.rs`)**: Converts solid, spot/DeviceN, gradient (linear, radial, sweep, diamond, padded, freeform fallback raster), and tiling pattern paints to `krilla` primitives, and exports `TextObject` runs with embedded subsetted fonts, glyph outlines, COLR/SVG/bitmap glyphs, decorations, invisible searchable text, and depth-bounded inline symbols.
+- **PDF Writing & Post-Processing (`writer.rs`)**: Implements `Writer` and `Sheet` to configure document metadata and archival modes, render page art/copies/marks/links, absorb warnings/spots/images, and post-process finished PDF bytes for in-place CMYK blending `/Group` rewrites, Lab spot alternates, output intent catalog entries, and PDF/X compliance.
+
+## Interface
+- [entry.rs:export] pub fn export(doc: &Document, opts: &PdfOptions) -> Result<Vec<u8>, PdfError>
+- [entry.rs:export_with_report] pub fn export_with_report(doc: &Document, opts: &PdfOptions) -> Result<ExportReport, PdfError>
+- [entry.rs:leaving_out_undecodable] pub(crate) fn leaving_out_undecodable<T>(doc: &Document, write: impl FnMut(&mut HashSet<String>) -> Result<T, PdfError>) -> Result<T, PdfError>
+- [entry.rs:page_areas] pub fn page_areas(doc: &Document, opts: &PdfOptions) -> Result<Vec<Rect>, PdfError>
+- [entry.rs:check_page_sizes] pub fn check_page_sizes(doc: &Document, opts: &PdfOptions) -> Result<(), PdfError>
+- [entry.rs:MAX_PAGE_SIDE] pub(crate) const MAX_PAGE_SIDE: f64 = 14_400.0
+- [entry.rs:RgbInCmyk] pub(crate) struct RgbInCmyk
+- [exporter.rs:Exporter::new] pub(crate) fn new(doc: &'a Document, set: &'a crate::PdfSettings) -> Self
+- [exporter.rs:Exporter::shows_transparency] pub(super) fn shows_transparency(&mut self) -> bool
+- [exporter.rs:xf] pub(super) use crate::surface::xf
+- [exporter.rs:MAX_INLINE_DEPTH] pub(super) const MAX_INLINE_DEPTH: u32 = 4
+- [exporter.rs:MAX_PATTERN_DEPTH] pub(super) const MAX_PATTERN_DEPTH: u32 = 4
+- [exporter.rs:MAX_FIELD_PX] pub(super) const MAX_FIELD_PX: f64 = 512.0
+- [exporter.rs:MAX_GRADIENT_PX] pub(super) const MAX_GRADIENT_PX: f64 = 4096.0
+- [exporter.rs:MAX_COORD] pub(super) const MAX_COORD: f64 = 1e9
+- [exporter.rs:UNDECODED] pub(super) const UNDECODED: &str
+- [exporter.rs:UNCONVERTED] pub(super) const UNCONVERTED: &str
+- [exporter.rs:UNWRITABLE_IMAGE] pub(super) const UNWRITABLE_IMAGE: &str
+- [exporter.rs:GlyphLine] pub(super) struct GlyphLine
+- [exporter.rs:ctm] pub(super) fn ctm(s: &Surface) -> Affine
+- [exporter.rs:in_range] pub(super) fn in_range(values: &[f64]) -> bool
+- [exporter.rs:writable] pub(super) fn writable(s: &Surface, space: Affine, b: Rect) -> bool
+- [exporter.rs:to_path] pub(super) fn to_path(s: &Surface, bp: &BezPath) -> Option<Path>
+- [exporter.rs:norm] pub(super) fn norm(v: f32) -> NormalizedF32
+- [exporter.rs:rule] pub(super) fn rule(r: FillRule) -> krilla::paint::FillRule
+- [exporter.rs:blend] pub(super) fn blend(b: BlendMode) -> krilla::blend::BlendMode
+- [exporter.rs:q] pub(super) fn q(v: f32) -> u8
+- [exporter.rs:color] pub(super) fn color(c: &Color) -> krilla::color::Color
+- [exporter.rs:cover] pub(super) fn cover(s: &mut Surface, page: Rect, level: u8, opacity: f32)
+- [exporter.rs:constant_mask] pub(super) fn constant_mask(s: &mut Surface, page: Rect, alpha: f32) -> krilla::mask::Mask
+- [exporter.rs:address] pub(super) fn address(n: &Node) -> usize
+- [exporter.rs:rects_overlap] pub(super) fn rects_overlap(a: Rect, b: Rect) -> bool
+- [images.rs:Exporter::colorized_image] pub(super) fn colorized_image(&mut self, im: &vectorcraft_doc::ImageObject, paint: &Paint, interpolate: bool) -> Option<Image>
+- [images.rs:Exporter::masked_image] pub(super) fn masked_image(&mut self, im: &vectorcraft_doc::ImageObject, m: &vectorcraft_doc::OpacityMask, interpolate: bool) -> Option<Image>
+- [images.rs:Exporter::image] pub(super) fn image(&mut self, s: &mut Surface, im: &vectorcraft_doc::ImageObject, img: Option<Image>, pixelated: bool)
+- [images.rs:Exporter::warp_image_size] pub(super) fn warp_image_size(&self, children: &[Arc<Node>]) -> Option<SharedSize>
+- [images.rs:SharedSize] pub(super) struct SharedSize
+- [images.rs:png_16_bit] pub(super) fn png_16_bit(bytes: &[u8]) -> bool
+- [images.rs:png_8_bit] pub(super) fn png_8_bit(bytes: &[u8]) -> Option<Vec<u8>>
+- [images.rs:embed] pub(super) fn embed(blob: &vectorcraft_doc::ImageBlob, interpolate: bool, sixteen_bit: bool, profiles: SourceProfiles) -> Option<Image>
+- [links.rs:MAX_LINKS] pub(super) const MAX_LINKS: usize = 10_000
+- [links.rs:TOO_MANY_LINKS] pub(super) const TOO_MANY_LINKS: &str
+- [links.rs:Link] pub(super) struct Link
+- [links.rs:Exporter::links] pub(super) fn links(&self, area: Rect, to_page: Affine) -> (Vec<Link>, bool)
+- [links.rs:annotation] pub(super) fn annotation(link: Link) -> Option<krilla::annotation::Annotation>
+- [nodes.rs:MEASURES] #[cfg(test)] pub(crate) static MEASURES: std::cell::Cell<usize>
+- [nodes.rs:Exporter::children] pub(super) fn children(&mut self, s: &mut Surface, children: &[std::sync::Arc<Node>], page: Rect)
+- [nodes.rs:Exporter::node] pub(super) fn node(&mut self, s: &mut Surface, n: &Node, page: Rect, force: bool)
+- [nodes.rs:Exporter::overprinting] pub(super) fn overprinting(&mut self, s: &mut Surface, overprints: bool, paint: &Paint, draw: impl FnOnce(&mut Self, &mut Surface))
+- [nodes.rs:Exporter::char_overprinting] pub(super) fn char_overprinting(&mut self, s: &mut Surface, overprints: bool, paint: &Paint, draw: impl FnOnce(&mut Self, &mut Surface))
+- [nodes.rs:Exporter::area_paint] pub(super) fn area_paint(&self, p: &Paint, fill: bool) -> bool
+- [nodes.rs:Exporter::area] pub(super) fn area(&mut self, s: &mut Surface, clip: &Path, rule: krilla::paint::FillRule, p: &Paint, transparency: (f32, BlendMode), bounds: Rect, area: Rect, fill: bool) -> bool
+- [nodes.rs:Exporter::stroke] pub(super) fn stroke(&mut self, s: &mut Surface, bp: &BezPath, path: &Path, r: FillRule, st: &StrokeLayer, page: Rect, bounds: Rect)
+- [nodes.rs:KNOCKOUT_SHAPES] pub(crate) const KNOCKOUT_SHAPES: &str
+- [nodes.rs:MAX_KNOCKOUT_MASK_OBJECTS] pub(crate) const MAX_KNOCKOUT_MASK_OBJECTS: usize = 1 << 16
+- [nodes.rs:MAX_MASKED_ELEMENTS] pub(crate) const MAX_MASKED_ELEMENTS: usize = 2048
+- [nodes.rs:KNOCKOUT_BRUSHES] pub(crate) const KNOCKOUT_BRUSHES: &str
+- [paint.rs:MAX_SWEEP_STOPS] pub(super) const MAX_SWEEP_STOPS: usize = 97 — maximum stop count for PDF conic/sweep shadings before falling back to raster image export
+- [paint.rs:Exporter::page_color] pub(super) fn page_color(&mut self, c: &Color) -> Color — resolves a color via ColorOut::color and records RGB-in-CMYK usage and sRGB warnings
+- [paint.rs:Exporter::spot_ink] pub(super) fn spot_ink(&mut self, name: &str) -> Option<(String, [f32; 4])> — resolves a spot swatch's PDF colorant name and CMYK alternate values, recording Lab spot colors
+- [paint.rs:Exporter::warn_raster] pub(super) fn warn_raster(&mut self, effects: &[vectorcraft_doc::Effect], what: impl FnOnce() -> String) — records a warning if visible raster effects remain on an exported item
+- [paint.rs:Exporter::warn] pub(super) fn warn(&mut self, w: impl Into<String>) — deduplicates and appends a warning string to self.warnings
+- [paint.rs:Exporter::paint] pub(super) fn paint(&mut self, s: &Surface, p: &Paint, bounds: Rect) -> Option<krilla::paint::Paint> — converts a Paint to a krilla paint in the current space
+- [paint.rs:Exporter::paint_in] pub(super) fn paint_in(&mut self, s: &Surface, p: &Paint, bounds: Rect, space: Affine) -> Option<krilla::paint::Paint> — converts a Paint to a krilla paint with an explicit space transform
+- [paint.rs:Exporter::tiling] pub(super) fn tiling(&mut self, s: &mut Surface, name: &str, at: Affine) -> Option<krilla::paint::Paint> — renders a pattern swatch period into a PDF tiling pattern stream
+- [paint.rs:Exporter::perceptual_spot] pub(super) fn perceptual_spot(&self, g: &vectorcraft_color::GradientPaint, fill: bool) -> bool — checks whether a Perceptual spot gradient can be emitted as a Separation or DeviceN shading instead of an image
+- [paint.rs:Exporter::diamond] pub(super) fn diamond(&mut self, s: &mut Surface, g: &vectorcraft_color::GradientPaint, bounds: Rect, area: Rect) -> bool — draws an opaque diamond gradient as four overlapping linear-gradient quadrants
+- [paint.rs:Exporter::padded] pub(super) fn padded(&mut self, s: &mut Surface, g: &vectorcraft_color::GradientPaint, bounds: Rect, area: Rect) -> bool — draws a repeating/reflecting linear or radial gradient by repeating stops over area
+- [paint.rs:Exporter::field_image] pub(super) fn field_image(&mut self, s: &mut Surface, g: &vectorcraft_color::GradientPaint, bounds: Rect, area: Rect, fill: bool) — rasterizes a freeform or fallback gradient to a CMYK or RGBA image and draws it on the surface
+- [text.rs:Exporter::text] pub(super) fn text(&mut self, s: &mut Surface, n: &Node, t: &TextObject, page: Rect) — lays out and exports a TextObject including embedded glyphs, outlines, decorations, colour/COLR glyphs, invisible searchable text, strokes, and inline symbols
+- [writer.rs:Writer] pub(crate) struct holding pdf: write::Writer, out: Arc<ColorOut>, and internal CMYK/spot/warning/image state
+- [writer.rs:Finished] pub(crate) type alias (Vec<u8>, Vec<String>, Vec<String>) for PDF bytes, drawing warnings, and output-intent setting notes
+- [writer.rs:Sheet] pub(crate) struct describing page dimensions, UserUnit, trim/bleed boxes, view/place transforms, window, copies, area, clip, marks, negative, and links
+- [writer.rs:Writer::new] pub(crate) fn(doc: &Document, set: &crate::PdfSettings, title: &str, created: Option<i64>, cmyk: bool) -> Result<Self, PdfError>
+- [writer.rs:Writer::page] pub(crate) fn(&mut self, ex: &mut Exporter, sheet: &Sheet) -> Result<(), PdfError>
+- [writer.rs:Writer::absorb] pub(crate) fn(&mut self, ex: Exporter)
+- [writer.rs:Writer::finish] pub(crate) fn(mut self, left_out: &mut HashSet<String>, display_doc_title: bool) -> Result<Finished, PdfError>
+- [writer.rs:date_time] pub(super) fn(t: i64) -> krilla::metadata::DateTime
+
+## Invariants
+- [entry.rs:leaving_out_undecodable] Retries write up to MAX_RETRIES (16) times when left_out grows on failure; on reaching 16 retries, extends left_out with all doc.images keys for one final attempt.
+- [entry.rs:pages] Returns Err(PdfError::NoArtboards) if doc.artboards or selected opts.artboards is empty, and Err(PdfError::BadArtboard(i)) for invalid artboard indices.
+- [entry.rs:for_long_pages] Pages with a side > MAX_PAGE_SIDE (14,400.0) upgrade PDF 1.5 (non-PDF/X, without long_pages_in_points) or PDF/A-2b at PDF 1.4 to PDF 1.6 to enable UserUnit; PDF 1.3/1.4 exports reject pages with non-integer f32 sides > MAX_PDF14_REAL (32,767.0) with Err(PdfError::BadSetting).
+- [entry.rs:user_unit] Computes UserUnit >= 1.0 rounded up to thousandths to keep the longest side <= MAX_PAGE_SIDE (14,400.0), capped so a short side >= MIN_PAGE_SIDE (3.0) remains >= 3.0 units.
+- [entry.rs:writer_error] On KrillaError::Limit(TooLargeFloat), probes at most MAX_PROBES (8) long pages individually (without native/private_data/thumbnails) to attribute the BadSetting error.
+- [entry.rs:export_with_report_inner] Suppresses link annotations when set.standard.is_pdfx() is true, and disables PDF layers when doc.page_knockout is true.
+- [exporter.rs:writable] Art is only writable when CTM * space coefficients, source bounds, and transformed bounds are finite and within MAX_COORD (1e9).
+- [exporter.rs:norm] Non-finite opacities normalize to 1.0; finite opacities clamp to [0.0, 1.0].
+- [exporter.rs:color] Converts VectorCraft Gray ink coverage k to PDF DeviceGray lightness (1.0 - k).
+- [images.rs:tinted_color_len] Colorized image color buffers require checked_mul(samples, pixels) <= vectorcraft_doc::MAX_RASTER_ALLOC.
+- [images.rs:embed] Rejects images whose header dimensions exceed crate::images::MAX_EMBED_PIXELS; strips disallowed or invalid gray/RGB ICC profiles (and all ICC profiles under SourceProfiles::Remove); downconverts 16-bit PNGs via png_8_bit when !sixteen_bit.
+- [images.rs:Exporter::warp_image_size] Produces SharedSize only when compression downsampling is active, all children are warp pieces for the same image key and pixel dimensions, and the max placed dimensions are finite and > 0.
+- [links.rs:opens] Only http, https, and mailto URI schemes (case-insensitive) are emitted as link annotations.
+- [links.rs:uri_bytes] Trims leading/trailing whitespace and percent-encodes any non-ASCII-graphic byte as %XX.
+- [links.rs:Exporter::links] Skips invisible nodes, ruler guides, template layers, non-printing layers (unless self.non_printing), and non-finite page rects; intersects child bounds with ancestor clip bounds; caps emitted links per call at MAX_LINKS (10,000).
+- [nodes.rs:knockout_masks] [nodes.rs:MAX_MASKED_ELEMENTS] [nodes.rs:MAX_KNOCKOUT_MASK_OBJECTS] Rejects soft-mask knockout decomposition with Err(KNOCKOUT_SHAPES) if elements exceed MAX_MASKED_ELEMENTS (2048) or cumulative overlapping mask object count exceeds MAX_KNOCKOUT_MASK_OBJECTS (1 << 16).
+- [nodes.rs:knockout_masks] [nodes.rs:BrushSearch] Returns Err(KNOCKOUT_BRUSHES) if any overlapping element above in a knockout mask draws a brushed stroke, or Err(KNOCKOUT_SHAPES) if BrushSearch exceeds vectorcraft_doc::depth::MAX_DRAWN_DEPTH or its MAX_KNOCKOUT_MASK_OBJECTS visit/copy budget.
+- [nodes.rs:Exporter::measured_children] Generates all knockout soft masks before drawing any element; if mask_art_left_out is triggered, restores mask_counter() to its prior count, emits KNOCKOUT_SHAPES, and falls back to a PDF knockout group.
+- [nodes.rs:Exporter::measured_node] Culls invisible nodes, template layers, non-printable layers (unless non_printing is set), non-containers with None bounds, and nodes whose measured bounds inflated by 1.0 do not overlap page (unless force is true).
+- [nodes.rs:Exporter::measured_node] Enforces symbol_nodes.saturating_add(most) <= symbol_limit via vectorcraft_doc::charge_symbol_art; if omitted while in_knockout_mask, sets mask_art_left_out to true.
+- [nodes.rs:Exporter::knockout_mask] Isolates knockout mask symbol counting into mask_symbol_nodes with limit vectorcraft_doc::MAX_SYMBOL_NODES and restores the outer symbol_nodes and symbol_limit on return.
+- [nodes.rs:Exporter::soft_mask] Saves and restores knockout, overprint, darken_overprints, and image_left_out around mask art; returns None if an image was left out inside the mask so the masked node is skipped.
+- [nodes.rs:Exporter::mesh] Emits a PDF Type 6 patch shading only when m.is_valid(), all point opacities are >= 1.0, bounds exist and satisfy writable(), and outline converts via to_path(); otherwise returns false for expanded fallback.
+- [nodes.rs:Exporter::stroke] Skips strokes whose inflated reach fails writable(), clamps miter_limit to >= 1.0, duplicates odd-length dash patterns to even length, and wraps out-of-range dash offsets with rem_euclid(period) (defaulting to 0.0 if non-finite).
+- [paint.rs:MAX_SWEEP_STOPS] Sweep/conic gradient shading stop limit is capped at 97 stops.
+- [paint.rs:Exporter::colorant_name] Spot swatch names "All" and "None" are renamed to "All Spot" / "None Spot" (and suffixed " 2", " 3", ... to avoid colliding with existing spot swatches) so PDF /All and /None plates are not shadowed.
+- [paint.rs:Exporter::tiling] Pattern rendering returns None if self.pattern_depth >= MAX_PATTERN_DEPTH, period/transform coefficients fail in_range, or at.determinant().abs() <= 1e-12; self.knockout is cleared during tile rendering and restored afterward, and pattern_depth is incremented/decremented symmetrically.
+- [paint.rs:Exporter::paint_in] Gradient stop offsets are clamped monotonically to [last, 1.0]; zero-length linear gradients extend end by (1.0, 0.0), radial radii clamp to .max(1e-6), and gradients failing writable(s, ...) return None.
+- [paint.rs:Exporter::diamond] Diamond quadrant export returns false if any stop has opacity < 1.0, if a non-classic gradient fails fits_ink_tints(), or if quadrant generation/paint/path conversion fails.
+- [paint.rs:Exporter::padded] Padded spread export applies only to GradientKind::Linear | GradientKind::Radial when padded_over succeeds and non-classic gradients satisfy fits_ink_tints().
+- [paint.rs:Exporter::field_image] Rasterized gradient dimensions clamp to [1.0, MAX_FIELD_PX] for Freeform or [1.0, MAX_GRADIENT_PX] otherwise, and drawing aborts unless long > 1e-9 && long.is_finite().
+- [paint.rs:Exporter::warn] Export warnings in self.warnings are deduplicated before insertion.
+- [text.rs:Exporter::text] Inline symbol recursion in text runs is bounded by self.inline_depth < MAX_INLINE_DEPTH.
+- [text.rs:Exporter::glyph_text] Embedded glyph lines require g.gid != 0, a mapped character, det.is_finite() && det.abs() > 1e-9, and (1e-3..=1e5).contains(&(upem * sy)); line-break hyphens (break_hyphen) are flushed as standalone GlyphLines.
+- [text.rs:Exporter::draw_glyph_line] Glyph lines are omitted if pen bounds fail writable(s, line.frame, pens) or spacing in thousandths of an em fails in_range(&spacing).
+- [writer.rs:Writer::new] Maps Compatibility::Pdf13 and Compatibility::Pdf14 to PdfVersion::Pdf14 (keeping pdf13: set.pdf13() to omit page groups) and Standard::PdfA2b to Archival::A2_B.
+- [writer.rs:Writer::new] When out.tagged && !out.device_cmyk() and out.cmyk_icc() is None, records a warning instead of failing and leaves cmyk_profile as None; render_svg_glyph_fn always returns Some(()) so SVG glyphs are not rendered as plain text outlines.
+- [writer.rs:Writer::page] Clamps each page dimension to at least 1.0 / sheet.unit and returns PdfError::BadSetting if Size::from_wh fails; leaves the page blank if writable() fails for sheet.view or any copy placement.
+- [writer.rs:Writer::page] Divides remaining ex.symbol_limit evenly across copies (moves.len()) and restores ex.symbol_limit afterward; temporarily forces ex.knockout = false, ex.convert = false, and ex.outline_text = true while drawing sheet.marks and restores them afterward.
+- [writer.rs:Writer::page] Omits page_group and cmyk_page_group when self.pdf13 is true or !fits, and uses push_mask with constant_mask(..., 1.0) instead of push_isolated for CMYK pages whose layers blend through to paper.
+- [writer.rs:Writer::absorb] Deduplicates warnings by exact string and lab_spots by spot name, and extracts image keys by taking the prefix before '\0' in ex.images cache keys.
+- [writer.rs:Writer::finish] On KrillaError::Image serialization failure, adds matching keys from self.images into left_out before returning PdfError; applies lab_alternates only when !self.lab_spots.is_empty() && !self.out.standard.cmyk_only(), then runs write_catalog and pdfx::finish.
+- [writer.rs:cmyk_blending] Rewrites /Group<<...>> dictionaries in place at exact byte length (removing /Type/Group and space-padding up to dict.len()) to preserve PDF xref offsets, skipping /Type/Mask groups with /S/Luminosity so luminosity masks keep RGB.
+- [writer.rs:icc_spaces] Resolves tagged CMYK blending space in priority order: stream matching own (tagging_stream), then Without policy (FirstCmyk, DeviceCmyk if any /N 4 ICCBased space exists, Rgb returning empty, or AlwaysDeviceCmyk).
+
+## Side Effects
+- [entry.rs:export_with_report] Lends doc.composite_fonts to global vectorcraft_text::FontDb::global() for the export scope and runs inside write::guard.
+- [entry.rs:export_with_report_inner] Reads current time via vectorcraft_doc::metadata::output_time(), checks cancellation state via vectorcraft_doc::cancel::check(), and emits page progress updates via vectorcraft_doc::cancel::progress().
+- [exporter.rs:Exporter::new] Reads active rendering intent from global vectorcraft_color::cms::active().settings().intent.
+- [images.rs:Exporter::load_image] Mutates Exporter caches/state (self.images, self.rgb_in_cmyk.images, self.warnings) when loading/converting images.
+- [links.rs:Exporter::measure_for_links] Under #[cfg(test)], increments thread-local super::MEASURES counter.
+- [nodes.rs:MEASURES] Mutates the #[cfg(test)] thread-local std::cell::Cell<usize> counter MEASURES inside Exporter::measure.
+- [nodes.rs:Exporter::measured_node] [nodes.rs:Exporter::overprinting] [nodes.rs:Exporter::shape] [nodes.rs:Exporter::area] [nodes.rs:Exporter::stroke] Mutates the target krilla Surface (drawing paths, pushing/popping clips, masks, blend modes, opacities, isolation/knockout groups), invokes crate::forms::layer_form and crate::forms::form, and mutates Exporter state (warnings via warn(), overprinted, image_left_out, symbol_nodes, mask_symbol_nodes, mask_art_left_out, brushes, warp_size, piece_image, knockout, in_layer).
+- [paint.rs:Exporter::page_color] Mutates self.rgb_in_cmyk.colours when exporting RGB colors in a CMYK document with self.convert enabled, and appends sRGB warnings to self.warnings.
+- [paint.rs:Exporter::spot_ink] Appends newly seen Lab spot inks to self.lab_spots.
+- [paint.rs:Exporter::warn] Appends warning strings to self.warnings (called by warn_raster, device_n_stops, paint_in, warn_spot_image, diamond, warn_capped, field_image).
+- [paint.rs:Exporter::tiling] Allocates child stream builders on krilla::surface::Surface and mutates surface clip/transform/node state while rendering pattern tiles.
+- [paint.rs:Exporter::field_image] Draws rasterized gradient images onto Surface and pushes/pops transforms.
+- [text.rs:Exporter::text] Sets self.invisible = true and emits invisible-text XObject forms via crate::forms::form(..., Mark::Invisible, ...), draws text/outlines/images/inline nodes onto Surface, and reads vectorcraft_text::FontDb::global().
+- [text.rs:Exporter::glyph_image] Embeds glyph bitmap blobs and caches them in self.images, drawing images onto Surface.
+- [text.rs:Exporter::font] Reads vectorcraft_text::FontDb::global(), subsets fonts via write::font, caches results in self.fonts, and records embedding/licence warnings in self.warnings.
+
+## Verification
+- Run: `cargo test -p vectorcraft-pdf`

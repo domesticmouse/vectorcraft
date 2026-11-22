@@ -1,0 +1,7 @@
+# crates/scriptcheck
+
+## Overview
+Configured in `crates/scriptcheck/Cargo.toml` with `unicode-properties` as its sole crate dependency, `vectorcraft-scriptcheck` enforces `#![forbid(unsafe_code)]` and organizes its implementation under `src/`. Through `check` and configurable `Limits`, the `src/` subsystem classifies inputs into `Kind` variants (`Script`, `Compiled`, `Module`, `NotText`, `TooLarge`), lexes ES3/E4X tokens, and delegates `#include` reads to a caller-supplied `Option<&mut dyn Loader>` (recording `IncludeStatus::NotRead` when absent) rather than performing direct filesystem, network, process, or execution I/O. Using bounded fixed-point binding propagation across the root script and followed includes—or up to three `settle` convergence scans when no loader is supplied—it produces a `Report` detailing required capabilities (`Need`), features, DOM/file usage, menu strings, directives, include statuses, and syntax or include problems.
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `crates/scriptcheck/src` (`vectorcraft-scriptcheck`) is an unsafe-free static analyzer for reference-app ExtendScript files that classifies inputs, lexes ES3/E4X tokens, resolves `#include` graphs through a caller-supplied `Loader` with bounded fixed-point binding propagation, and reports required capabilities (`Need`), features, DOM/file usage, directives, and syntax/include problems without executing code.

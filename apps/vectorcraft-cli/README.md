@@ -1,0 +1,7 @@
+# apps/vectorcraft-cli
+
+## Overview
+Grouped under `apps/vectorcraft-cli`, the `vectorcraft-cli` package builds a headless command-line binary in `src/` (`main.rs` and `perf.rs`) on top of `vectorcraft-engine`, `vectorcraft-doc`, `vectorcraft-format`, `vectorcraft-render`, `vectorcraft-svg`, `vectorcraft-text`, `vectorcraft-color`, `vectorcraft-geom`, `vectorcraft-mcp`, `serde_json`, and `log`. Its `src/` subsystem implements the `mcp`, `run`, `commands`, `convert`, `info`, `bench`, and `perf` subcommands along with a leading `--safe-mode` flag, enabling stdio MCP JSON-RPC serving (via `--connect` or `--headless`, with optional `--automation-read-root` and `--automation-write-root` confinement), bounded batch command execution (`MAX_COMMANDS_BYTES` and `MAX_COMMANDS_STEPS`), document and `.ait` template conversion, JSON document/font inspection, and file or synthetic performance benchmarking. During initialization, the CLI configures system/user fonts, Windows core affinity, and desktop preference/plugin stores—unless running a confined MCP server, which skips store attachment and calls `file_access::confine_process`—while enforcing `#![deny(unsafe_code)]` across the crate outside shared desktop platform modules.
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `apps/vectorcraft-cli/src` contains the `vectorcraft-cli` command-line entrypoint (`main.rs`) and synthetic performance benchmark runner (`perf.rs`) for headless VectorCraft automation, MCP serving, file conversion, inspection, and budget testing.

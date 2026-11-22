@@ -1,0 +1,199 @@
+# crates/doc/src/text
+
+## Overview
+The `crates/doc/src/text` component implements the pure-data text document model and invariant enforcement for `vectorcraft-doc`. It covers area-type and type-on-a-path layout options (`area.rs`), character styling, OpenType/East Asian/Middle Eastern attributes, and script/dimension clamping (`char_style.rs`), composite font classification and validation (`composite.rs`), custom Kinsoku Shori line-breaking sets with bounded deserialization (`kinsoku_set.rs`), `TextObject` and `Document` operations for transform scaling, path/area reshaping, ruby/paragraph maintenance, and range clamping (`object.rs`), paragraph styling and justification/composition models (`para_style.rs`), styled text runs, inline art, path/area kinds, anti-aliasing, and ruby spans (`runs.rs`), tab stops and multi-level list numbering/bullet definitions (`tabs_lists.rs`), and per-layer document-to-local text-wrap outline resolution with work/copy-unit estimators (`wrap.rs`).
+
+## Interface
+- [area.rs:VerticalAlign] Public enum (`Top`, `Center`, `Bottom`, `Justify`) with `ALL` and `id` for vertical alignment in area text cells.
+- [area.rs:TextFlow] Public enum (`Columns`, `Rows`) for cell fill order in multi-row/column area text.
+- [area.rs:TextWrap] Public struct (`offset: f64`, `invert: bool`; default `offset: 6.0`) for object text-wrap settings.
+- [area.rs:WrapShape] Public struct (`path: PathData`, `wrap: TextWrap`) representing a resolved wrap outline in text space.
+- [area.rs:PathEffect] Public enum (`Rainbow`, `Skew`, `Ribbon3d`, `StairStep`, `Gravity`) with `ALL`, `id`, and `parse` for type-on-a-path glyph orientation.
+- [area.rs:PathAlign] Public enum (`Ascender`, `Descender`, `Center`, `Baseline`) with `ALL`, `id`, and `parse` for type-on-a-path height alignment.
+- [area.rs:AreaOptions] Public struct configuring area text grid (`rows`, `columns`, `gutter`, `row_gutter`, `inset`, `first_baseline`, `first_baseline_min`, `vertical_align`, `flow`, `fit`, `word_gap`, `line_gap`), constants `MAX_ROWS_COLUMNS`, `WORD_GAP`, `DEFAULT_WORD_GAP`, `LINE_GAP`, and `block_gaps`.
+- [area.rs:AreaFit] Public enum (`None`, `AutoHeight`, `ShrinkText { min_percent: f64 }`) with `MIN_PERCENT`, `DEFAULT_MIN_PERCENT`, `id`, `parse`, `clamp_percent`, and `min_scale`.
+- [char_style.rs:CharStyle] Public struct holding character formatting attributes, stroke/fill layers, OpenType features, East Asian/Middle Eastern options, and methods `effective_leading`, `keep_dimensions_in_range`, `has_stroke`, `stroke_layer`, `set_stroke_layer`, `stroke_outset`, `appearance`, `basic_appearance`, `keep_scripts_in_range`, and `set_glyph_form`.
+- [char_style.rs:GlyphForm] Public enum (`Default`, `Traditional`, `Expert`, `Jis04`, `Jis90`, `Jis78`, `Jis83`, `FullWidth`, `HalfWidth`, `ThirdWidth`, `QuarterWidth`) with `ALL`, `id`, `from_id`, `feature`, and `is_width`.
+- [char_style.rs:GlyphChoice] Public struct (`ch: char`, `gid: u32`, `font: String`, `version: String`) identifying an alternate glyph choice tied to a font face and version.
+- [char_style.rs:FontHeightReference] Public enum (`EmBox`, `CapHeight`, `XHeight`, `IcfBox`) specifying what height `CharStyle::size` measures.
+- [char_style.rs:Digits] Public enum (`Default`, `Arabic`, `Hindi`, `Farsi`, `Devanagari`, `Bengali`, `Gurmukhi`, `Gujarati`, `Odia`, `Tamil`, `Telugu`, `Kannada`, `Malayalam`) with `ALL`, `id`, `from_id`, and `map`.
+- [char_style.rs:CharAlign] Public enum (`RomanBaseline`, `EmBoxTop`, `EmBoxCenter`, `EmBoxBottom`, `IcfTop`, `IcfBottom`) for small-character line alignment.
+- [char_style.rs:ScriptMetrics] Public struct (`size: f64`, `position: f64`) with `DEFAULT` (58.3%, 33.3%) and `in_range`.
+- [char_style.rs:CharPosition] Public enum (`Normal`, `Superscript(ScriptMetrics)`, `Subscript(ScriptMetrics)`) with `scale_shift`, `id`, and `in_range`.
+- [char_style.rs:MAX_AKI] Public `f64` constant (`1000.0`) bounding Insert Aki Left/Right in 1/1000 em.
+- [char_style.rs:MAX_TSUME] Public `f64` constant (`100.0`) bounding Tsume percentage.
+- [char_style.rs:MAX_DIACRITIC_POSITION] Public `f64` constant (`1000.0`) bounding horizontal/vertical diacritic adjustment in 1/1000 em.
+- [char_style.rs:WARICHU_LINES] Public `RangeInclusive<u8>` constant (`1..=6`) bounding warichu line count.
+- [char_style.rs:MAX_WARICHU_GAP] Public `f64` constant (`100.0`) for maximum warichu line gap in points.
+- [char_style.rs:WARICHU_SCALE] Public `RangeInclusive<f64>` constant (`10.0..=100.0`) bounding warichu scale percentage.
+- [char_style.rs:WarichuAlign] Public enum (`Auto`, `Left`, `Center`, `Right`, `JustifyLeft`, `JustifyCenter`, `JustifyRight`, `JustifyAll`) with `ALL`, `id`, and `from_id`.
+- [char_style.rs:yes] `pub(super)` helper returning `true` for serde defaults.
+- [char_style.rs:Document::keep_scripts_in_range] Public method on `crate::Document` normalizing superscript, subscript, and small-caps proportions across layers, symbols, graph designs, patterns, pattern_edit, graph label styles, and character style definitions.
+- [composite.rs:CharClass] Enum (`Kanji`, `Kana`, `Punctuation`, `Symbols`, `Roman`, `Numerals`) with `ALL`, `key`, `named`, `scales`, and `of`.
+- [composite.rs:CompositePart] Struct with `new`.
+- [composite.rs:CompositeParts] Struct with `all`, `get`, and `get_mut`.
+- [composite.rs:CustomCharSet] Struct with `new`, `takes`, and `char_from_code`.
+- [composite.rs:CompositeClass] Enum (`Fixed`, `Custom`).
+- [composite.rs:CompositeClasses] Struct with `of`.
+- [composite.rs:CompositeFont] Struct with `new`, `part`, `class_of`, `classes`, `same_name`, `named`, `clean_name`, `check`, `check_custom`, `usable`, and `part_fonts`.
+- [composite.rs:COMPOSITE_SIZE] Constant `10.0..=400.0`.
+- [composite.rs:COMPOSITE_BASELINE] Constant `-100.0..=100.0`.
+- [composite.rs:COMPOSITE_SCALE] Constant `10.0..=400.0`.
+- [composite.rs:COMPOSITE_NAME_MAX] Constant `255`.
+- [composite.rs:COMPOSITE_FONTS_MAX] Constant `256`.
+- [composite.rs:CUSTOM_SETS_MAX] Constant `64`.
+- [composite.rs:CUSTOM_CHARS_MAX] Constant `8192`.
+- [kinsoku_set.rs:KINSOKU_NAME_MAX] Constant `128`.
+- [kinsoku_set.rs:KINSOKU_SETS_MAX] Constant `256`.
+- [kinsoku_set.rs:KINSOKU_CATEGORY_MAX] Constant `4096`.
+- [kinsoku_set.rs:KINSOKU_SEQUENCE] Constant `2..=16`.
+- [kinsoku_set.rs:KINSOKU_BUILT_IN] Constant `["None", "Hard", "Soft"]`.
+- [kinsoku_set.rs:KinsokuSet] Struct with `same_name`, `named`, `clean_name`, `takes_char`, `takes_sequence`, `normalize`, `check`, `cannot_start`, `cannot_end`, and `hangs`.
+- [kinsoku_set.rs:read_sets] `pub(crate)` serde deserializer for `Shared<Vec<KinsokuSet>>`.
+- [object.rs:TextObject::style_scale] Method on `TextObject`.
+- [object.rs:TextObject::effective_char_style] Method on `TextObject`.
+- [object.rs:TextObject::scale_text_attributes] Method on `TextObject`.
+- [object.rs:TextObject::point] Method on `TextObject`.
+- [object.rs:TextObject::list_counts] Method on `TextObject`.
+- [object.rs:TextObject::set_list_counts] Method on `TextObject`.
+- [object.rs:TextObject::plain_text] Method on `TextObject`.
+- [object.rs:TextObject::stacks_warichu] Method on `TextObject`.
+- [object.rs:TextObject::normalize_ruby] Method on `TextObject`.
+- [object.rs:TextObject::ruby_at] Method on `TextObject`.
+- [object.rs:TextObject::ruby_in] Method on `TextObject`.
+- [object.rs:TextObject::ruby_after_replace] Method on `TextObject`.
+- [object.rs:TextObject::paragraph_count] Method on `TextObject`.
+- [object.rs:TextObject::para_at] Method on `TextObject`.
+- [object.rs:TextObject::layout_justification] Method on `TextObject`.
+- [object.rs:TextObject::paragraph_styles] Method on `TextObject`.
+- [object.rs:TextObject::set_paragraph_styles] Method on `TextObject`.
+- [object.rs:TextObject::set_all_paras] Method on `TextObject`.
+- [object.rs:TextObject::normalize_paras] Method on `TextObject`.
+- [object.rs:TextObject::paragraphs_in] Method on `TextObject`.
+- [object.rs:TextObject::typed_list_at] Method on `TextObject`.
+- [object.rs:TextObject::edit_paras] Method on `TextObject`.
+- [object.rs:TextObject::para_styles_mut] Method on `TextObject`.
+- [object.rs:TextObject::para_styles] Method on `TextObject`.
+- [object.rs:TextObject::splice_paras] Method on `TextObject`.
+- [object.rs:TextObject::first_style] Method on `TextObject`.
+- [object.rs:TextObject::estimate_bounds] Method on `TextObject`.
+- [object.rs:TextObject::bounds] Method on `TextObject`.
+- [object.rs:TextObject::ink] Method on `TextObject`.
+- [object.rs:TextObject::char_stroke_outset] Method on `TextObject`.
+- [object.rs:TextObject::char_stroke_reach] Method on `TextObject`.
+- [object.rs:TextObject::transform] Method on `TextObject`.
+- [object.rs:TextObject::type_path] Method on `TextObject`.
+- [object.rs:TextObject::flip_on_path] Method on `TextObject`.
+- [object.rs:TextObject::area_frame] Method on `TextObject`.
+- [object.rs:TextObject::transform_area] Method on `TextObject`.
+- [object.rs:TextObject::move_area_anchors] Method on `TextObject`.
+- [object.rs:TextObject::move_path_anchors] Method on `TextObject`.
+- [object.rs:TextObject::set_path_handle] Method on `TextObject`.
+- [object.rs:TextObject::set_path_handle_with_symmetry] Method on `TextObject`.
+- [object.rs:TextObject::scale_char_strokes] Method on `TextObject`.
+- [object.rs:TextObject::local_bounds] Method on `TextObject`.
+- [object.rs:TextObject::baselines] Method on `TextObject`.
+- [object.rs:TextObject::keep_type_values_in_range] Method on `TextObject`.
+- [object.rs:Document::keep_type_values_in_range] Method on `Document`.
+- [object.rs:Document::fix_ruby] Method on `Document`.
+- [para_style.rs:Justify] Public enum defining paragraph alignment modes including `Auto`, `Left`, `Center`, `Right`, and `Justify` variants.
+- [para_style.rs:Composer] Public enum for line-breaking and complex-script shaping modes with methods `is_single_line`, `shapes_complex_scripts`, and `with_breaking`.
+- [para_style.rs:HyphenationOptions] Public struct configuring automatic hyphenation thresholds and zone.
+- [para_style.rs:SingleWordJustify] Public enum configuring single-word justified line alignment.
+- [para_style.rs:JustificationOptions] Public struct with range constants `WORD_SPACING`, `LETTER_SPACING`, `GLYPH_SCALING`, `AUTO_LEADING` and methods `desired_is_default`, `keep_in_range`, and `auto_leading_for`.
+- [para_style.rs:Kashida] Public enum for Arabic kashida length with method `max_em`.
+- [para_style.rs:ParaStyle] Public struct for paragraph attributes with `pub(crate) fn omitted` and pub methods `keep_spacing_in_range`, `kinsoku_on`, `kinsoku_name`, `laid_out_left_indent`, and `effective_leading`.
+- [para_style.rs:ParaDirection] Public enum (`LeftToRight`, `RightToLeft`).
+- [para_style.rs:LeadingModel] Public enum (`RomanBaseline`, `EmBoxTop`).
+- [para_style.rs:Mojikumi] Public enum for Japanese punctuation spacing with method `is_none`.
+- [para_style.rs:Kinsoku] Public enum (`None`, `Hard`, `Soft`).
+- [para_style.rs:KinsokuShoriType] Public enum (`PushInFirst`, `PushOutFirst`, `PushOutOnly`).
+- [para_style.rs:Burasagari] Public enum (`None`, `Standard`, `Forced`).
+- [para_style.rs:FirstBaseline] Public enum for area type first-baseline offsets.
+- [runs.rs:TextStyleDef] Public struct representing a named character or paragraph style definition.
+- [runs.rs:TextRun] Public struct for styled text or inline graphic runs with constructors `new` and `inline`.
+- [runs.rs:INLINE_CHAR] Public `char` constant `'\u{FFFC}'` used for inline graphic runs.
+- [runs.rs:INLINE_MAX_SCALE] Public `f64` constant `100.0` bounding inline art scale.
+- [runs.rs:InlineArt] Public struct for inline symbol art with constructor `new` and sanitizers `safe_scale` and `safe_shift`.
+- [runs.rs:TextKind] Public enum (`Point`, `Area`, `OnPath`) with methods `path_span`, `path_text_start`, and `starts_before_path`.
+- [runs.rs:PATH_LEAD_MAX] Public `f64` constant `1e6` limiting negative open-path text lead-in.
+- [runs.rs:move_anchors] Crate-submodule helper `pub(super) fn` translating indexed path anchors in text space.
+- [runs.rs:reverse_from_end] Crate-submodule helper `pub(super) fn` reversing path subpaths and anchors while preserving closed subpath start anchor.
+- [runs.rs:TypeAntiAlias] Public enum (`None`, `Sharp`, `Crisp`, `Strong`) with `ALL`, `id`, and `from_id`.
+- [runs.rs:RubyPosition] Public enum (`Above`, `Below`).
+- [runs.rs:RubyAlign] Public enum (`Center`, `Start`, `End`).
+- [runs.rs:RubySpan] Public struct for ruby/furigana annotations with constructor `new` and sanitizer `safe_size_percent`.
+- [tabs_lists.rs:TabAlign] Public enum (`Left`, `Center`, `Right`, `Decimal`).
+- [tabs_lists.rs:TabStop] Public struct with constants `MAX_POSITION` (`100_000.0`), `MAX_LEADER` (`8`), and `MAX_STOPS` (`256`).
+- [tabs_lists.rs:DEFAULT_TAB_INTERVAL] Public `f64` constant `36.0`.
+- [tabs_lists.rs:Bullet] Public enum (`Dot`, `Dash`, `Circle`, `Square`) with method `character`.
+- [tabs_lists.rs:NumberStyle] Public enum with constant `ALL` and method `format`.
+- [tabs_lists.rs:ListAlign] Public enum (`Left`, `Right`).
+- [tabs_lists.rs:ParaList] Public struct for paragraph list configuration with constructors/builders `bulleted`, `numbered`, `aligned`, `at_level`, `starting_at` and methods `depth`, `level_indent`, `marker`, `next_marker`, `marker_style`, and `typed`.
+- [tabs_lists.rs:MAX_LIST_START] Public `u32` constant `999_999_999`.
+- [tabs_lists.rs:LIST_LEVELS] Public `usize` constant `9`.
+- [tabs_lists.rs:LIST_LEVEL_INDENT] Public `f64` constant `18.0`.
+- [tabs_lists.rs:ListCounts] Public tuple struct `[u32; LIST_LEVELS]` with `from_parts` and `parts`.
+- [tabs_lists.rs:LIST_HANGING_INDENT] Public `f64` constant `18.0`.
+- [tabs_lists.rs:read_level_counts] Crate-submodule helper `pub(super) fn` deserializing capped list level counts.
+- [wrap.rs:wrap_outline] `pub fn wrap_outline(n: &Node) -> PathData`
+- [wrap.rs:wrap_work] `pub fn wrap_work(doc: &Document) -> usize`
+- [wrap.rs:wrap_copy_units] `pub fn wrap_copy_units(doc: &Document) -> usize`
+- [wrap.rs:wrap_sources] `pub fn wrap_sources<'a>(doc: &'a Document, mut f: impl FnMut(&'a Node, Vec<&'a Node>, Vec<WrapShape>))`
+- [wrap.rs:resolve_wrap] `pub fn resolve_wrap(before: Option<&Document>, doc: &mut Document) -> Vec<NodeId>`
+- [wrap.rs:OUTLINES_MADE] `#[cfg(test)] pub(super) thread_local static OUTLINES_MADE: std::cell::Cell<usize>`
+
+## Invariants
+- [area.rs:de_rows_or_columns] Deserializing `AreaOptions::rows` or `AreaOptions::columns` clamps the `u64` value to `1..=AreaOptions::MAX_ROWS_COLUMNS` (`1..=100`).
+- [area.rs:AreaOptions::block_gaps] Clamps `word_gap` to `0.0..=1000.0` (non-finite -> `100.0`) and `line_gap` to `-1296.0..=1296.0` (non-finite -> `0.0`).
+- [area.rs:AreaFit::clamp_percent] Clamps Shrink Text minimum percentage to `10.0..=100.0` (non-finite -> `50.0`), enforced by `AreaFit::parse` and `AreaFit::min_scale`.
+- [char_style.rs:CharStyle::keep_dimensions_in_range] Clamps `size`/`h_scale`/`v_scale` to `(0, crate::MAX_COORD]` (non-positive -> defaults `12.0`/`100.0`), `leading` to `[0, crate::MAX_COORD]` (negative -> `None`), `baseline_shift`/`tcy_up_down`/`tcy_left_right` to `[-crate::MAX_COORD, crate::MAX_COORD]` (NaN -> `0.0`), `aki_left`/`aki_right` to `0.0..=1000.0`, `tsume` to `0.0..=100.0`, `diacritic_horizontal`/`diacritic_vertical` to `-1000.0..=1000.0`, `warichu_lines` to `1..=6`, `warichu_gap` to `0.0..=crate::MAX_COORD`, and `warichu_scale` to `10.0..=100.0` (NaN -> `50.0`).
+- [char_style.rs:ScriptMetrics::in_range] Clamps superscript/subscript `size` to `1.0..=500.0` and `position` to `-500.0..=500.0`; `[char_style.rs:small_caps_in_range]` clamps `small_caps` to `1.0..=200.0`.
+- [char_style.rs:CharStyle::set_glyph_form] Clears `glyph_alternate` to `None` whenever `glyph_form` is set to anything other than `GlyphForm::Default`.
+- [char_style.rs:Document::keep_scripts_in_range] Recurses through document art via `crate::placed_document::each_mut` and documents the caller requirement that art depth does not exceed `crate::depth::MAX_DEPTH`.
+- [composite.rs:CompositeFont::clean_name] Names must be non-empty after trim, `<= COMPOSITE_NAME_MAX` (`255`) chars, and contain no control characters.
+- [composite.rs:check_part] Every part must have a non-empty font name, finite `size` in `10.0..=400.0` (`COMPOSITE_SIZE`), finite `baseline` in `-100.0..=100.0` (`COMPOSITE_BASELINE`), finite `h_scale`/`v_scale` in `10.0..=400.0` (`COMPOSITE_SCALE`), non-100% scaling only when `scales` is `true` (Kana/Roman/Numerals or custom sets), and `scale_at_center` only for `CharClass::Kana`.
+- [composite.rs:CompositeFont::check_custom] At most `CUSTOM_SETS_MAX` (`64`) custom sets with case-insensitively unique names; each set holds at most `CUSTOM_CHARS_MAX` (`8192`) unique BMP non-control characters (`CustomCharSet::takes`: `!c.is_control() && (c as u32) <= 0xFFFF`).
+- [composite.rs:CompositeFont::usable] Keeps at most `COMPOSITE_FONTS_MAX` (`256`) valid fonts with case-insensitively unique names and drops any font whose `part_fonts()` references a kept composite font name.
+- [composite.rs:CompositeFont::class_of] Custom sets override `CharClass::of`, with later custom sets taking precedence over earlier ones for shared characters.
+- [composite.rs:CustomCharSet::char_from_code] Parses `1..=6` hex digits (optional `U+`/`u+`/`0x`/`0X` prefix) only if valid Unicode scalar accepted by `CustomCharSet::takes`.
+- [kinsoku_set.rs:KinsokuSet::clean_name] Names must be non-empty after trim, `<= KINSOKU_NAME_MAX` (`128`) chars, contain no control chars, and not equal `KINSOKU_BUILT_IN` (`"None"`, `"Hard"`, `"Soft"`) in any case.
+- [kinsoku_set.rs:KinsokuSet::takes_char] Category characters cannot be control or whitespace; `[kinsoku_set.rs:KinsokuSet::takes_sequence]` inseparable sequences must be `KINSOKU_SEQUENCE` (`2..=16`) such characters.
+- [kinsoku_set.rs:KinsokuSet::normalize] Keeps `cannot_start`, `cannot_end`, `hanging`, and `inseparable` sorted and deduplicated (required for `binary_search` in `cannot_start`/`cannot_end`/`hangs`).
+- [kinsoku_set.rs:KinsokuSet::check] Enforces `clean_name`, character/sequence predicates, `<= KINSOKU_CATEGORY_MAX` (`4096`) chars per single-character list, and `<= KINSOKU_CATEGORY_MAX` total chars across inseparable sequences.
+- [kinsoku_set.rs:read_sets] & [kinsoku_set.rs:From<KinsokuSetFile>] Bounded deserialization caps string reads (`NAME_READ_MAX=4096`, `CATEGORY_READ_MAX=16384`, `SEQUENCE_MAX=16`), truncates categories to `KINSOKU_CATEGORY_MAX`, skips unnamed or case-insensitively duplicate sets, and retains at most `KINSOKU_SETS_MAX` (`256`) sets.
+- [object.rs:TextObject::style_scale] & [object.rs:TextObject::scale_text_attributes] Rejects non-finite, non-positive scale, or singular transforms (`determinant.abs() <= 1e-12` or `sx`/`sy <= 1e-12`); `OnPath` bakes only uniform vertical scale and retains stretch in `xf`; baking clears `cached_bounds`, `cached_baselines`, and `cached_ink`.
+- [object.rs:TextObject::normalize_ruby] & [object.rs:TextObject::ruby_after_replace] Clamps ruby spans to plain-text byte length, ensures `start < end`, trims ruby reading text (dropping empty spans), and sorts by `(start, end)`.
+- [object.rs:TextObject::normalize_paras] & [object.rs:TextObject::splice_paras] When non-empty, `paras` has `paragraph_count()` entries, `paras[0] == para`, and clears if all match `para`; `splice_paras` must run before editing runs to preserve paragraph styles and `ParaList::start` numbering.
+- [object.rs:TextObject::reshape_local] Guarding `transform_area`, `move_area_anchors`, `move_path_anchors`, and `set_path_handle_with_symmetry`: refuses edits when `xf.determinant()` is non-finite or `abs < 1e-12`, or when any resulting anchor point/handle is non-finite.
+- [object.rs:TextObject::ink] Returns `cached_ink` only when its stored bounds match the current `cached_bounds`.
+- [object.rs:Document::keep_type_values_in_range] & [object.rs:Document::fix_ruby] Walks `layers`, `symbols`, `graph_designs`, `patterns`, and `pattern_edit.original` (caller must uphold `crate::depth::MAX_DEPTH`) to clamp tab positions to `0.0..=100_000.0`, indents/spacing to `-crate::MAX_COORD..=crate::MAX_COORD`, `warichuLines` to `WARICHU_LINES`, and normalize ruby spans.
+- [para_style.rs:JustificationOptions::keep_in_range] Clamps `word_spacing` to `(0.0, 1000.0)`, `letter_spacing` to `(-100.0, 500.0)`, `glyph_scaling` to `(50.0, 200.0)`, and `auto_leading` to `(0.0, 500.0)`; non-finite values revert to defaults, and any `[min, desired, max]` triple violating `v[0] <= v[1] <= v[2]` reverts to defaults (also enforced on deserialization via `From<ParaStyleFile>`).
+- [para_style.rs:ParaStyle::keep_spacing_in_range] Clamps `left_indent`, `right_indent`, `first_line_indent`, `space_before`, and `space_after` to `[-crate::MAX_COORD, crate::MAX_COORD]` and `TabStop::position` to `[0.0, 100_000.0]`, replacing `NaN` with `0.0`.
+- [para_style.rs:From<ParaStyleFile>] Drops deserialized `kinsoku_set` unless `!s.name.is_empty() && kinsoku == Kinsoku::Hard`, and restores `Justify::Auto` from `justify_auto`.
+- [para_style.rs:ParaStyle::effective_leading] Falls back to `CharStyle::effective_leading` when `st.leading` is `Some`, `auto_leading` equals the `120.0` default, or `auto_leading_for(st.size)` is non-finite.
+- [runs.rs:InlineArt::safe_scale] Returns `scale` clamped to `(0.0, INLINE_MAX_SCALE]` (`100.0`), defaulting to `1.0` if non-finite or `<= 0.0`.
+- [runs.rs:InlineArt::safe_shift] Clamps finite `baseline_shift` to `[-1e5, 1e5]`, defaulting to `0.0` if non-finite.
+- [runs.rs:RubySpan::safe_size_percent] Clamps finite `size_percent` to `[1.0, 100.0]`, defaulting to `50.0` if non-finite.
+- [runs.rs:TextKind::path_span] Clamps finite fractions to `[0.0, 1.0]` (non-finite -> `0.0`); closed paths wrap span length with `rem_euclid(1.0)` and use `1.0` when `end` is `None` or `run < 1e-9`; open paths clamp `end >= start` (default `1.0`).
+- [runs.rs:TextKind::path_text_start] On open paths with finite `start < 0.0`, caps negative lead-in at `-PATH_LEAD_MAX` (`-1e6`).
+- [runs.rs:reverse_from_end] Reverses subpaths and anchors while rotating closed non-empty subpaths right by `1` to preserve the starting anchor.
+- [tabs_lists.rs:NumberStyle::format] Falls back to Arabic `n.to_string()` when `n == 0` or when `n > MAX_LETTERS_OR_ROMAN` (`3999`) for letter and Roman styles, preventing `n - 1` underflow and out-of-range Roman output.
+- [tabs_lists.rs:ParaList::read_level] Rejects non-integer JSON values and clamps list level to `1..=LIST_LEVELS` (`1..=9`); `ParaList::depth` also clamps to `1..=LIST_LEVELS`.
+- [tabs_lists.rs:ParaList::read_start] Rejects non-null/non-integer JSON values and clamps list start to `1..=MAX_LIST_START` (`1..=999_999_999`); `ParaList::next_marker` clamps explicit start to `1..=MAX_LIST_START` and uses `saturating_add(1)`.
+- [tabs_lists.rs:read_level_counts] Stores at most `LIST_LEVELS - 1` (`8`) counts from a JSON sequence and skips remaining elements without allocating.
+- [tabs_lists.rs:ParaList::next_marker] Resets all `ListCounts` to `0` when `list` is `None`, leaves counts unchanged when `empty` is `true`, and resets deeper levels (`level + 1..`) to `0` on non-empty list paragraphs.
+- [wrap.rs:outline] Non-guide paths contribute only subpaths where `sp.closed || sp.anchors.len() > 2`; compounds and non-clip groups recurse only into `visible` children; clip groups wrap by `children.first()`; other nodes fall back to `shapes::rectangle` of `geometric_bounds()` or remain empty if `None`.
+- [wrap.rs:collect] Invisible nodes (`!n.visible`) are skipped, `NodeKind::Layer` nodes are never treated as wrap objects even when `extras().wrap.is_some()`, wrap nodes stop recursion into their own subtree, and only `NodeKind::Text` with `TextKind::Area` is collected as a wrap target.
+- [wrap.rs:outline_size] Anchor and subpath counts use `saturating_add` and count `geometric_bounds()` fallbacks as `(4, 1)` when `Some` or `(0, 0)` when `None`.
+- [wrap.rs:work] Accumulates cost using `saturating_add` and ignores wrap objects whose `outline_size` has `anchors == 0`.
+- [wrap.rs:each_text] Processes collected layer items in reverse (top-down), skips outline construction for wrap objects below all area text objects (`first_text.is_none_or(|t| i < t)`), and excludes empty outlines (`pd.is_empty()`).
+- [wrap.rs:shapes_of] Transforms each wrap path from document space to text space using `t.xf.inverse()` and emits shapes in bottom-first order.
+- [wrap.rs:resolve_wrap] When `before` is `Some`, layers unchanged by `Arc::ptr_eq` (at the same index or with matching `layer.id`) are skipped; only `TextObject` nodes whose computed `shapes != t.wrap` are updated and returned.
+
+## Side Effects
+- [wrap.rs:resolve_wrap] Mutates `t.wrap` on affected area `NodeKind::Text` nodes in `doc` via `doc.node_mut(id)`.
+- [wrap.rs:each_text] Under `#[cfg(test)]`, increments the `OUTLINES_MADE` thread-local `Cell<usize>` for each wrap outline constructed.
+
+## Verification
+- Run: `cargo test -p vectorcraft-doc`

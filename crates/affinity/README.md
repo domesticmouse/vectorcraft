@@ -179,3 +179,55 @@ crate has no panics outside tests.
 
 Affinity documents can hold the folder they were saved in, user names, original image paths and
 XMP metadata. This reader never imports those fields.
+
+## Subdirectories & Boundaries
+- [fuzz](./fuzz/README.md) - The `crates/affinity/fuzz` directory defines the `vectorcraft-affinity-fuzz` Cargo fuzzing package, which groups `libfuzzer-sys` targets under `fuzz_targets/` for testing `vectorcraft-affinity` decoding and parsing on arbitrary byte inputs. Its two fuzz targets (`container.rs` and `stream.rs`) exercise container header/preview decoding, stream parsing, synthetic container assembly, and bounded document reading.
+- [src](./src/README.md) - `crates/affinity/src` contains a single `lib.rs` file that re-exports `craft_affinity::*` under strict `#![forbid(unsafe_code)]` and clippy panic-prevention lints, preserving the `vectorcraft-affinity` crate boundary for tests, fuzzers, and CI.
+
+## Interface
+- [src/lib.rs:craft_affinity::*] Re-exports all public items from the external `craft_affinity` crate (`vectorcraft-affinity` crate boundary in `crates/affinity/Cargo.toml`).
+- [fuzz] ./fuzz_targets/README.md — `vectorcraft-affinity-fuzz` Cargo fuzzing package (`crates/affinity/fuzz`) grouping `libfuzzer-sys` targets `container` (`container.rs`) and `stream` (`stream.rs`) under `fuzz_targets/`, invoked via `cargo +nightly fuzz run` under `crates/affinity`.
+- `craft-affinity` — Upstream Affinity document reader crate in `storytold/craft-libs`.
+- `Limits` — Default import size and resource limit configuration (256 MiB per archive entry, 1 GiB per import).
+- `Error` — Error type returned on malformed input, checksum mismatch, or limit violations.
+- `overlay::MAX_WORK` — Per-import work budget for baking colour and gradient overlays.
+- `MAX_COORD` — Maximum coordinate distance from origin for imported VectorCraft objects.
+- `synth` — Cargo feature enabling synthetic Affinity container builders for tests and fuzzing.
+- `crates/engine/src/cmd/fileio/affinity` — Engine importer mapping decoded Affinity documents into VectorCraft art.
+- Supported file formats & container versions: `.af` (Affinity 3), `.afdesign`, `.afphoto`, `.afpub` (Affinity 1 and 2, container versions 8 to 12).
+- Archive & stream entries: `doc.dat`, `CMYP`, `EmDc`.
+- Affinity document object tags: `MpCh`, `MPIN`, `ABEn`, `phrp`, `aprp`, `Scop`, `Grup`, `PCrv`, `CnrD`, `Comp`, `AdCh`, `MRst`, `LDeP`, `FRst`, `FTxS`, `TxtT`, `ImgN`, `Rstr`, `EmbN`.
+- `AFFINITY_SAMPLES` — Environment variable pointing to a local sample folder for `engine/tests/it/affinity_local.rs`.
+- `AFFINITY_CORPUS_REQUIRED` — Environment variable enabling strict corpus test gating.
+- `cargo xtask corpus --affinity` — Fetches and SHA-256 verifies pinned corpus files against `xtask/affinity-corpus.sha256`.
+
+## Invariants
+- [src/lib.rs:#![forbid(unsafe_code)]] Forbids all unsafe code within the crate.
+- [src/lib.rs:#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]] Enforces panic-free lints at compile time via clippy denies on `unwrap`, `expect`, `panic`, `unimplemented`, `todo`, and `unreachable`.
+- Read-only: never writes Affinity files, and Save never writes back over an imported Affinity file.
+- Clean-room & repository hygiene: contains no Affinity software, assets, or documents; corpus fixtures are fetched at pinned commits and SHA-256 verified against `xtask/affinity-corpus.sha256`, never committed.
+- No panics outside tests: malformed input returns `Error`; every archive entry CRC-32 and size must match, and every object-stream field names its own type so misread layouts fail loudly.
+- Pre-allocation checking & transform composition: all sizes are checked before allocation; decoded documents are handed to the engine in pixels with every transform composed.
+- Container & stream bounds (`Limits`): 256 MiB max per archive entry, 1 GiB max per import, 64 MiB zstd window, 4096 max saved revisions, array lengths cannot exceed remaining bytes, 16,777,216 max decoded values per document stream, 384 max object nesting levels, 128 max layer nesting levels, and 500,000 max layers.
+- Geometry & angle bounds: 4,000,000 max curve nodes per curve; compound outlines (`Comp`) cap recursion at 128 levels, operand visits at 100,000, and cumulative geometry work at 4,000,000, rejecting cycles and partial results on limits; pie sweeps normalize finite angles in constant time.
+- Raster & mask bounds: pixel layers (`Rstr`) decode at <= 64 megapixels each (cropped to content first, downsampled by powers of two if larger) and <= 512 megapixels per document; pixel masks (`MRst`) are read only over the masked bounds (or full area under artistic text).
+- Shared read budget: one budget per import covers layers, pixels, 16,000,000 story characters, and 262,144 table cells so shared links or repeated embeddings cannot multiply resource usage.
+- Embedded documents (`EmbN`/`EmDc`): nest at most 4 levels deep, charge both readings to the shared budget and importing archive limits even on partial failure, use their artboards only for clipping, and omit their master pages.
+- Tables, effects, strokes & gradients: tables (`TxtT`) allow at most 4096 rows, 4096 columns, and 65,536 cells; at most 64 layer effects per node; gradients allow at most 1024 stops; pressure curves (`LDeP`) sample 2 to 8 points per segment up to 256 segments with widths up to full stroke weight; strokes with style `None` are omitted.
+- Text bounds & layout: text collection is capped at 1,000,000 characters per node before allocation with a cumulative 16 MiB budget for owned font names (<= 256 bytes each), OpenType features, and gradient stops; paragraph formats match runs via binary search; automatic leading equals font size plus font line gap; exhaustion warns and falls back to default attributes while preserving characters.
+- Overlay & engine import caps: colour and gradient overlays share one per-import work budget (`overlay::MAX_WORK`), omitting and warning past the limit; master pages copy onto at most a small multiple of document object, character, and pixel limits; objects beyond `MAX_COORD` from the origin are omitted.
+- No silent drops: unsupported features (e.g., bevel/blur, adjustments/live filters, brush strokes, special shapes as bounding ellipses, unsupported blend modes as Normal) are always reported in import warnings (one line per kind with count).
+- Fallback preview invariant: when native reading fails completely, the engine opens the embedded PNG preview with a warning naming the reason, and prohibits placing it, using it as a template, or mining it for swatches and styles.
+- Privacy invariant: save-folder paths, user names, original image paths, and XMP metadata are never imported.
+
+## Side Effects
+- Allocates in-memory decoded document, path, text, gradient, and raster pixel buffers bounded by `Limits` and shared per-import budgets during parsing.
+- Engine import (`crates/engine/src/cmd/fileio/affinity`) populates VectorCraft document state (artboards, spreads, layers, paths, clip/opacity masks, images, text, styles) and emits import warnings for unsupported features, budget exhaustion, or fallback preview usage.
+- When native parsing fails completely, loads the embedded PNG preview in a restricted read-only preview mode with an explanatory warning.
+- Bakes colour and gradient overlays directly into fills, strokes, text colours, and pixel data up to `overlay::MAX_WORK`.
+- Converts CMYK pixel layers via the document `CMYP` profile (relative colorimetric with black-point compensation) or via VectorCraft's working CMYK profile when transparent without `CMYP`.
+- Strips private metadata (save folders, user names, original image paths, XMP metadata) from imported documents.
+- `cargo xtask corpus --affinity` downloads 51 pinned public corpus files and verifies their SHA-256 hashes against `xtask/affinity-corpus.sha256`; `engine/tests/it/affinity_local.rs` reads local files from `AFFINITY_SAMPLES` when set.
+
+## Verification
+- Run: `cargo test -p vectorcraft-affinity`

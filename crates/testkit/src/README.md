@@ -1,0 +1,175 @@
+# crates/testkit/src
+
+## Overview
+crates/testkit/src implements the vectorcraft-testkit crate, organizing test support into: (1) core temp-directory management, SVG shape counting, panic suppression, and crate re-exports (lib.rs); (2) synthetic binary and text fixture builders for Illustrator/EPS/PDF editing data and XML variables (ai.rs), Adobe Swatch Exchange palettes (ase.rs), renamed TrueType and Mac font suitcase forks (fonts.rs), custom/encrypted PDFs (pdf.rs), and uncompressed/Group-3 TIFFs (tiff.rs); (3) deterministic engine Session and Document builders (fixtures.rs); (4) geometric proximity, Hausdorff distance, and area assertions (geom.rs); (5) document, session, native-format, and SVG round-trip invariant checkers (invariants.rs); (6) raster rendering, PNG I/O, and perceptual image diff assertions (raster.rs); and (7) proptest strategies for geometry, engine command sequences, and sanitized junk command parameters (strategies.rs).
+
+## Interface
+- [lib.rs:ai] pub mod ai; [lib.rs:ase] pub mod ase; [lib.rs:fixtures] pub mod fixtures; [lib.rs:fonts] pub mod fonts; [lib.rs:geom] pub mod geom; [lib.rs:invariants] pub mod invariants; [lib.rs:pdf] pub mod pdf; [lib.rs:raster] pub mod raster; [lib.rs:strategies] pub mod strategies; [lib.rs:tiff] pub mod tiff
+- [lib.rs:Value] pub use serde_json::{Value, json}; [lib.rs:Session] pub use vectorcraft_engine::{Session, doc::NodeId}; [lib.rs:doc] pub use {vectorcraft_doc as doc, vectorcraft_format as format, vectorcraft_render as render, vectorcraft_svg as svg}
+- [lib.rs:temp_dir] pub fn temp_dir(tag: &str) -> std::path::PathBuf
+- [lib.rs:TempDir] pub struct TempDir(std::path::PathBuf) with TempDir::new(tag: &str) -> Self, Deref<Target = PathBuf>, AsRef<Path>, Drop
+- [lib.rs:svg_shapes] pub fn svg_shapes(svg: &str) -> usize
+- [lib.rs:catch_quiet] pub fn catch_quiet<T>(f: impl FnOnce() -> T) -> Result<T, String>
+- [ai.rs:editing_data] pub fn editing_data(width: f64, height: f64, body: &str) -> String
+- [ai.rs:editing_data_in] pub fn editing_data_in(art: [f64; 4], board: [f64; 4], body: &str) -> String
+- [ai.rs:layer] pub fn layer(name: &str, art: &str) -> String
+- [ai.rs:rect] pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> String
+- [ai.rs:named] pub fn named(name: &str) -> String
+- [ai.rs:XmlValue] pub enum XmlValue<'a> { Str(&'a str), Unicode(&'a str), Bool(bool), Raw(&'a str) }
+- [ai.rs:xml_node] pub fn xml_node(kind: u8, name: &str, value: XmlValue, attributes: &[(&str, XmlValue)], children: &[String]) -> String
+- [ai.rs:xml_element] pub fn xml_element(name: &str, attributes: &[(&str, &str)], children: &[String]) -> String
+- [ai.rs:xml_text] pub fn xml_text(value: XmlValue) -> String
+- [ai.rs:variable_library_data] pub fn variable_library_data(library: &str) -> String
+- [ai.rs:variable_library] pub fn variable_library(variables: &[&str], data_sets: &[&str]) -> String
+- [ai.rs:SAMPLE_MISSING_FILE] pub const SAMPLE_MISSING_FILE: &str
+- [ai.rs:sample_variable_sets] pub fn sample_variable_sets(locked: &str, more: &[String]) -> String
+- [ai.rs:on_path_record] pub fn on_path_record(name: &str, ids: &[&str], options: &str) -> String
+- [ai.rs:on_path_options] pub fn on_path_options(members: usize, pivot: u8, rotation: f64, more: &str) -> String
+- [ai.rs:on_path_member] pub fn on_path_member(id: &str, order: Option<usize>, angle: f64) -> String
+- [ai.rs:sample_data] pub fn sample_data() -> Vec<u8>
+- [ai.rs:page_ps] pub fn page_ps() -> &'static str
+- [ai.rs:page_pdf] pub fn page_pdf() -> &'static str
+- [ai.rs:eps] pub fn eps(data: &[u8], page: &str) -> Vec<u8>
+- [ai.rs:ai] pub fn ai(private: &[u8], page: &str) -> Vec<u8>
+- [ai.rs:ai_with] pub fn ai_with(private: &[u8], page: &str, entries: &str) -> Vec<u8>
+- [ai.rs:ai_with_content] pub fn ai_with_content(private: &[u8], page: &str, content: &str) -> Vec<u8>
+- [ai.rs:ai_with_entries_and_content] pub fn ai_with_entries_and_content(private: &[u8], page: &str, entries: &str, content: &str) -> Vec<u8>
+- [ai.rs:ai_with_private_streams] pub fn ai_with_private_streams(private: &[u8], page: &str, content: &str, streams: &str) -> Vec<u8>
+- [ai.rs:pdf] pub fn pdf(private: &[u8], page: &str) -> Vec<u8>
+- [ai.rs:pdf_with_content] pub fn pdf_with_content(private: &[u8], page: &str, content: &str) -> Vec<u8>
+- [ase.rs:Block] pub enum Block<'a> { GroupStart(&'a str), GroupEnd, Color(&'a str, &'a [u8; 4], &'a [f32], u16) }
+- [ase.rs:ase] pub fn ase(blocks: &[Block]) -> Vec<u8>
+- [ase.rs:sample] pub fn sample() -> Vec<u8>
+- [fixtures.rs:exec] pub fn exec(s: &mut Session, id: &str, params: Value) -> Value
+- [fixtures.rs:id_of] pub fn id_of(v: &Value) -> NodeId
+- [fixtures.rs:CREATED] pub const CREATED: i64 = 1_767_225_600
+- [fixtures.rs:session_with] pub fn session_with(w: f64, h: f64) -> Session
+- [fixtures.rs:session] pub fn session() -> Session
+- [fixtures.rs:rect] pub fn rect(s: &mut Session, x: f64, y: f64, w: f64, h: f64) -> NodeId
+- [fixtures.rs:ellipse] pub fn ellipse(s: &mut Session, x: f64, y: f64, w: f64, h: f64) -> NodeId
+- [fixtures.rs:star] pub fn star(s: &mut Session, cx: f64, cy: f64, r1: f64, r2: f64) -> NodeId
+- [fixtures.rs:select] pub fn select(s: &mut Session, ids: &[NodeId])
+- [fixtures.rs:place_cut_png] pub fn place_cut_png(s: &mut Session, png: &[u8], params: Value) -> Value
+- [fixtures.rs:Fixture] pub enum Fixture { Empty, Single, Multi } with Fixture::ALL and Fixture::session(self) -> Session
+- [fixtures.rs:rich_session] pub fn rich_session() -> Session
+- [fixtures.rs:DocBuilder] pub struct DocBuilder { pub doc: Document, pub layer: NodeId } with new, alloc, path_node, rect_node, add, rect, path, group, layer, build
+- [fixtures.rs:art_nodes] pub fn art_nodes(doc: &Document) -> Vec<&Node>
+- [fixtures.rs:top_level_ids] pub fn top_level_ids(doc: &Document) -> Vec<NodeId>
+- [fixtures.rs:all_ids] pub fn all_ids(doc: &Document) -> Vec<NodeId>
+- [fonts.rs:renamed] pub fn renamed(family: &str) -> Vec<u8>
+- [fonts.rs:suitcase_fork] pub fn suitcase_fork(fonts: &[Vec<u8>]) -> Vec<u8>
+- [geom.rs:approx] pub fn approx(a: f64, b: f64, eps: f64) -> bool
+- [geom.rs:rel_close] pub fn rel_close(a: f64, b: f64, rel: f64) -> bool
+- [geom.rs:assert_approx] pub fn assert_approx(a: f64, b: f64, eps: f64)
+- [geom.rs:assert_rect_approx] pub fn assert_rect_approx(a: Rect, b: Rect, eps: f64)
+- [geom.rs:rect_contains] pub fn rect_contains(outer: Rect, inner: Rect, eps: f64) -> bool
+- [geom.rs:sample] pub fn sample(bp: &BezPath, n: usize) -> Vec<Point>
+- [geom.rs:sample_path] pub fn sample_path(p: &PathData, n: usize) -> Vec<Point>
+- [geom.rs:distance_to] pub fn distance_to(bp: &BezPath, p: Point) -> f64
+- [geom.rs:directed_hausdorff] pub fn directed_hausdorff(a: &BezPath, b: &BezPath, n: usize) -> f64
+- [geom.rs:hausdorff] pub fn hausdorff(a: &BezPath, b: &BezPath, n: usize) -> f64
+- [geom.rs:assert_paths_close] pub fn assert_paths_close(a: &PathData, b: &PathData, tol: f64)
+- [geom.rs:polygon_area] pub fn polygon_area(pts: &[Point]) -> f64
+- [geom.rs:signed_area] pub fn signed_area(p: &PathData) -> f64
+- [geom.rs:all_finite] pub fn all_finite(p: &PathData) -> bool
+- [geom.rs:grid] pub fn grid(r: Rect, n: usize) -> Vec<Point>
+- [invariants.rs:doc_json] pub fn doc_json(doc: &Document) -> Value
+- [invariants.rs:check_document] pub fn check_document(doc: &Document) -> Result<(), String>
+- [invariants.rs:check_session] pub fn check_session(s: &Session) -> Result<(), String>
+- [invariants.rs:check_native_roundtrip] pub fn check_native_roundtrip(doc: &Document) -> Result<(), String>
+- [invariants.rs:check_native_roundtrip_exact] pub fn check_native_roundtrip_exact(doc: &Document) -> Result<(), String>
+- [invariants.rs:json_approx_eq] pub fn json_approx_eq(a: &Value, b: &Value, rel: f64) -> bool
+- [invariants.rs:check_svg_roundtrip] pub fn check_svg_roundtrip(doc: &Document) -> Result<Document, String>
+- [invariants.rs:check_inspect] pub fn check_inspect(s: &mut Session) -> Result<(), String>
+- [invariants.rs:check_all] pub fn check_all(s: &mut Session) -> Result<(), String>
+- [invariants.rs:first_diff] pub fn first_diff(a: &Value, b: &Value, path: &str) -> String
+- [invariants.rs:undo_all] pub fn undo_all(s: &mut Session) -> usize
+- [invariants.rs:redo_all] pub fn redo_all(s: &mut Session) -> usize
+- [pdf.rs:PdfPage] (struct with fields media, crop, bleed, trim, art, rotate, resources, content, entries; method PdfPage::new)
+- [pdf.rs:pdf]
+- [pdf.rs:first_extra]
+- [pdf.rs:pdf_with]
+- [pdf.rs:pdf_with_catalog]
+- [raster.rs:Image] (struct with fields width, height, rgba; methods from_rendered, from_png, pixel, over_white, count, ink, save_png)
+- [raster.rs:DiffStats] (struct with fields max, mean, bad_pixels, pixels)
+- [raster.rs:render_region]
+- [raster.rs:render_artboard]
+- [raster.rs:render_view]
+- [raster.rs:channel_diff]
+- [raster.rs:assert_pixel]
+- [raster.rs:assert_rgb]
+- [raster.rs:diff]
+- [raster.rs:perceptual_diff]
+- [raster.rs:assert_similar]
+- [strategies.rs:Op] (enum with 55 variants and methods Op::command, Op::apply)
+- [strategies.rs:PATHFINDER] (pub const [&str; 10])
+- [strategies.rs:arb_point]
+- [strategies.rs:arb_rect]
+- [strategies.rs:arb_star_polygon]
+- [strategies.rs:arb_convex_polygon]
+- [strategies.rs:polygon_path]
+- [strategies.rs:arb_ellipse]
+- [strategies.rs:arb_closed_shape]
+- [strategies.rs:arb_path_data]
+- [strategies.rs:arb_smooth_curve]
+- [strategies.rs:arb_op]
+- [strategies.rs:arb_ops]
+- [strategies.rs:_top_level]
+- [strategies.rs:junk_values]
+- [strategies.rs:all_param_keys]
+- [strategies.rs:param_keys]
+- [strategies.rs:command_param_keys]
+- [strategies.rs:safe_location]
+- [strategies.rs:safe_value]
+- [strategies.rs:safe_value_for_command]
+- [strategies.rs:junk_params]
+- [strategies.rs:junk_params_for_command]
+- [tiff.rs:Tiff] (struct with fields width, height, photometric, bits, extra, planar, ppi, channels)
+- [tiff.rs:tiff]
+- [tiff.rs:Group3] (struct with fields rows, compression, t4_options, photometric, fill_order, rows_per_strip, tile, rtc)
+- [tiff.rs:group3]
+
+## Invariants
+- [lib.rs:forbid(unsafe_code)] Crate forbids unsafe code via #![forbid(unsafe_code)] and allows unwrap/expect/panic for test helpers.
+- [lib.rs:temp_dir] Creates directories with mode 0o700 on Unix; rejects pre-existing paths unless they are real directories (not symlinks via symlink_metadata), have no group/other permissions on Unix (mode & 0o077 == 0), and pass an ownership probe (create_new probe file + matching uid on Unix). Holds SEEN mutex while emptying stale contents on first use per tag.
+- [lib.rs:TempDir::new] Uses process-wide atomic NEXT counter so concurrent TempDir instances get distinct directory tags.
+- [ai.rs:ps_strings] Escapes '\\', '(', ')' and splits PostScript string literals into chunks of at most 40 bytes on '%_' lines without splitting UTF-8 characters.
+- [ai.rs:with_private_streams] Splits private payload into two numbered streams ({key}1, {key}2 with /NumBlock 2) and builds a byte-offset PDF 1.5 xref table.
+- [ase.rs:ase] Writes big-endian ASE v1.0 ('ASEF\0\x01\0\0') and panics via unwrap if block count or block body length exceeds u32::MAX, or in [ase.rs:name] if UTF-16 code units (with trailing NUL) exceed u16::MAX.
+- [fixtures.rs:exec] Panics on command error; [fixtures.rs:session_with] fixes document creation time to CREATED (1_767_225_600) for deterministic equality.
+- [fixtures.rs:place_cut_png] Truncates placed PNG data 8 bytes after the first 'IDAT' chunk tag, re-keys the ImageBlob by its new content_key(), and removes the original key if unreferenced.
+- [fixtures.rs:DocBuilder::group] When clip is true, sets clipping = true on the first child if it is a NodeKind::Path.
+- [fonts.rs:renamed] Asserts family.len() == 13 (matching 'Source Sans 3') so in-place replacement preserves font table offsets; [fonts.rs:suitcase_fork] encodes resource count as (n - 1) as u16 (requires non-empty fonts slice).
+- [geom.rs:rel_close] Applies an absolute floor of 1.0 (rel * a.abs().max(b.abs()).max(1.0)); [geom.rs:assert_paths_close] asserts symmetric sampled Hausdorff distance at n = 16 per segment is <= tol.
+- [invariants.rs:check_document] Enforces unique node IDs, walked count (excluding ruler guides) == doc.node_count(), doc.peek_next_id() > max_id, all top-level entries are layers, ruler guides only at the end of layer children (Node::guide_run_start), no layers inside groups, only Path children inside Compound nodes, Image nodes have pixels.is_none(), finite opacity in 0.0..=1.0, and doc.node(id).is_some() for all walked IDs.
+- [invariants.rs:check_session] Enforces check_document, no duplicate or missing IDs in selection.objects, no missing IDs in selection.anchors or selection.key, and interaction.is_none().
+- [invariants.rs:native_roundtrip] Enforces vectorcraft_format save -> load preserves all in-use Image/PlacedDocument image bytes identically; [invariants.rs:check_native_roundtrip] compares non-images JSON within 1e-12 relative tolerance and [invariants.rs:check_native_roundtrip_exact] enforces exact JSON equality.
+- [invariants.rs:check_svg_roundtrip] Enforces vectorcraft_svg::export succeeds without panic and vectorcraft_svg::import returns Ok.
+- [invariants.rs:undo_all] / [invariants.rs:redo_all] Assert fewer than 10_000 iterations to guard against non-terminating undo/redo history.
+- [pdf.rs:padded] truncates passwords to 32 bytes and pads to 32 bytes with the fixed PAD table; [pdf.rs:first_extra] defines extra object numbering starting at 3 + 2 * pages (1=Catalog, 2=Pages, 2 objects per page); [pdf.rs:pdf_with_catalog] emits %PDF-1.4 with optional Standard V=1 R=2 40-bit RC4 encryption (/P -4).
+- [raster.rs:Image::from_png] returns Result<Image, String> on decode failure.
+- [raster.rs:render_artboard] indexes doc.artboards[0].rect directly (panics if empty).
+- [raster.rs:diff] and [raster.rs:perceptual_diff] assert (a.width, a.height) == (b.width, b.height).
+- [raster.rs:assert_pixel] and [raster.rs:assert_rgb] panic if any channel difference exceeds tol.
+- [raster.rs:assert_similar] box-blurs (radius 1) both images over white, checks Rec. 601 luma and half-weight chroma difference against tol, and panics if bad_pixels / pixels exceeds max_bad_fraction.
+- [strategies.rs:arb_star_polygon] filters angular steps so every step satisfies 2.0 * a < total (below half a turn).
+- [strategies.rs:arb_op] filters Op::Batch elements to exclude Op::Undo and Op::Redo.
+- [strategies.rs:Op::command] excludes NodeKind::Compound children from selection indices, substitutes document.inspect when Op::Arrange(0 | 1) is invoked with a multi-parent selection, and remaps Op::Arrange inside Op::Batch to indices 2..5.
+- [strategies.rs:Op::apply] returns vectorcraft_engine::Result<Value>.
+- [strategies.rs:safe_location], [strategies.rs:safe_value], [strategies.rs:safe_value_for_command], [strategies.rs:junk_params], and [strategies.rs:junk_params_for_command] redirect string values under file/folder location keys (including nested arrays and objects) to safe_path or "{safe_path}-folder" via ParamsPlace / key_location.
+- [tiff.rs:tiff] asserts every channel length equals width * height and bits is 8 or 16; [tiff.rs:file] emits little-endian ("II*\0") TIFF with ascending IFD tags, word-aligned (even) offsets, and asserts out.len() == at.
+- [tiff.rs:group3] asserts equal row widths across non-empty rows and compression in {2, 3}, using fax::encoder and fax::maps (unwrapping encoding lookups).
+
+## Side Effects
+- [lib.rs:temp_dir] Reads std::env::temp_dir() and process ID, mutates static SEEN (Mutex) and PROBES (AtomicUsize), creates/probes/deletes directories and files under the system temp directory.
+- [lib.rs:TempDir::new] Increments static NEXT (AtomicUsize); [lib.rs:TempDir::drop] removes the temporary directory tree via std::fs::remove_dir_all (ignoring errors).
+- [lib.rs:catch_quiet] Installs a global panic hook once via std::panic::set_hook and toggles thread-local QUIET Cell<bool> around catch_unwind.
+- [fonts.rs:renamed] Reads ../../assets/fonts/SourceSans3-Regular.ttf relative to CARGO_MANIFEST_DIR from disk via std::fs::read.
+- [fixtures.rs:exec] / [fixtures.rs:place_cut_png] Mutate in-memory Session and Document state via Session::execute and Arc::make_mut.
+- [invariants.rs:check_inspect] / [invariants.rs:undo_all] / [invariants.rs:redo_all] Execute engine commands (document.inspect, edit.undo, edit.redo) on the provided Session.
+- [raster.rs:Image::save_png] writes an encoded PNG file to path via std::fs::write (ignoring errors).
+- [raster.rs:assert_similar] creates crate::temp_dir("raster") and saves a.png and b.png on failure via Image::save_png.
+- [strategies.rs:Op::apply] mutates the provided vectorcraft_engine::Session by executing the resolved command.
+
+## Verification
+- Run: `cargo test -p vectorcraft-testkit`

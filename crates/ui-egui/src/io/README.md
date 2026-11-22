@@ -1,0 +1,139 @@
+# crates/ui-egui/src/io
+
+## Overview
+`crates/ui-egui/src/io` implements the egui frontend's file I/O orchestration across four modules: `open.rs` handles document/preset/script/library opening, plug-in inspection and approval-gated installation, import size checks, recent-file tracking, and revert/place entry points; `save.rs` handles Save/Save As/Save a Copy/Save as Template workflows, format and PDF options dialogs, sidecar-overwrite and content-loss confirmations, path/extension resolution, background save serialization, and desktop write vs. web download dispatch; `read_only_save.rs` manages Save As retry flows when saving to a read-only location; and `export.rs` handles synchronous and background exports, selection/PDF/screen/asset export commands, host file reveal/open actions, and status/error reporting.
+
+## Interface
+- [export.rs:EXPORT_CANCELLED] pub const EXPORT_CANCELLED: &str
+- [export.rs:EXPORT_SELECTION] pub(crate) const EXPORT_SELECTION: &str
+- [export.rs:take_selection] pub(crate) fn take_selection(params: &Value) -> Result<(bool, Value), String>
+- [export.rs:cancel_exports] pub fn cancel_exports(app: &mut VectorcraftApp) -> Value
+- [export.rs:hide_exports] pub fn hide_exports(app: &mut VectorcraftApp) -> Value
+- [export.rs:export] pub fn export(app: &mut VectorcraftApp, format: Option<&str>, path: Option<String>, params: &Value) -> Result<Value, String>
+- [export.rs:exported_with_notes] pub(crate) fn exported_with_notes(what: &str, n: usize, first: &str) -> String
+- [export.rs:save_command_output] pub fn save_command_output(app: &mut VectorcraftApp, id: &str, ext: &str, params: Value) -> Result<String, String>
+- [export.rs:save_command_output_named] pub fn save_command_output_named(app: &mut VectorcraftApp, id: &str, name: &str, params: Value) -> Result<String, String>
+- [export.rs:selection_path] pub(crate) fn selection_path(app: &mut VectorcraftApp) -> Result<String, String>
+- [export.rs:run_to_file] pub(crate) fn run_to_file(app: &mut VectorcraftApp, id: &str, ext: &str, mut params: Value) -> Result<(String, Value), String>
+- [export.rs:export_pdf] pub fn export_pdf(app: &mut VectorcraftApp, mut params: Value) -> Result<Value, String>
+- [export.rs:file_url] pub(crate) fn file_url(path: &str) -> String
+- [export.rs:reveal] pub fn reveal(app: &mut VectorcraftApp) -> Result<Value, String>
+- [export.rs:reveal_path] pub(crate) fn reveal_path(app: &mut VectorcraftApp, path: &str) -> Result<(), String>
+- [export.rs:open_in_app] pub(crate) fn open_in_app(app: &mut VectorcraftApp, path: &str) -> Result<(), String>
+- [export.rs:open_original] pub(crate) fn open_original(app: &mut VectorcraftApp, path: &str) -> Result<(), String>
+- [export.rs:export_for_screens] pub fn export_for_screens(app: &mut VectorcraftApp, params: Value) -> Result<Value, String>
+- [export.rs:export_files] pub(crate) fn export_files(app: &mut VectorcraftApp, id: &str, params: Value) -> Result<Value, String>
+- [open.rs:open_bytes] pub fn open_bytes(app: &mut VectorcraftApp, name: &str, bytes: &[u8], path: Option<String>) -> Result<Value, String>
+- [open.rs:OpensAs] pub enum OpensAs { Plugin, ShortcutSet, Script, Presets { import: &'static str, what: &'static str }, Library, SwatchLibrary, StyleLibrary }
+- [open.rs:EXPORT_PRESETS] pub(crate) const EXPORT_PRESETS: &str
+- [open.rs:import_presets] pub(crate) fn import_presets(app: &mut VectorcraftApp, import: &str, what: &str, p: Value) -> Result<Value, String>
+- [open.rs:opens_as] pub fn opens_as(name: &str) -> Option<OpensAs>
+- [open.rs:open_document] pub fn open_document(app: &mut VectorcraftApp, name: &str, bytes: &[u8], path: Option<String>, p: &Value) -> Result<Value, String>
+- [open.rs:asks_first] pub(crate) fn asks_first(r: &Value) -> bool
+- [open.rs:opened] pub(crate) fn opened(app: &mut VectorcraftApp, r: &Value)
+- [open.rs:show_opened] pub(crate) fn show_opened(app: &mut VectorcraftApp, notice: Option<String>, notes: Vec<String>)
+- [open.rs:open_notes] pub(crate) fn open_notes(app: &VectorcraftApp, r: &Value) -> Vec<String>
+- [open.rs:opened_with_notes] pub(crate) fn opened_with_notes(n: usize, first: &str) -> String
+- [open.rs:opened_after_notice] pub(crate) fn opened_after_notice(notice: &str, n: usize, first: &str) -> String
+- [open.rs:install_plugin] pub fn install_plugin(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [open.rs:install_module] pub fn install_module(app: &mut VectorcraftApp, module: Value) -> Result<Value, String>
+- [open.rs:report_installed] pub(crate) fn report_installed(app: &mut VectorcraftApp, r: &Value)
+- [open.rs:open_dialog] pub fn open_dialog(app: &mut VectorcraftApp) -> Result<(), String>
+- [open.rs:open_with] pub fn open_with(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [open.rs:open_with_on] pub(crate) fn open_with_on(app: &mut VectorcraftApp, p: &Value, background: bool) -> Result<Value, String>
+- [open.rs:report_open_error] pub fn report_open_error(app: &mut VectorcraftApp, name: &str, e: &str)
+- [open.rs:open_reporting] pub fn open_reporting(app: &mut VectorcraftApp, path: &str) -> Result<Value, String>
+- [open.rs:open_path] pub fn open_path(app: &mut VectorcraftApp, path: &str) -> Result<Value, String>
+- [open.rs:open_path_with] pub fn open_path_with(app: &mut VectorcraftApp, path: &str, params: &Value) -> Result<Value, String>
+- [open.rs:open_file] pub(crate) fn open_file(app: &mut VectorcraftApp, path: &str, background: bool) -> Result<Value, String>
+- [open.rs:new_from_template] pub fn new_from_template(app: &mut VectorcraftApp, path: Option<String>) -> Result<Value, String>
+- [open.rs:open_options] pub(super) fn open_options(app: &mut VectorcraftApp, action: &str, f: &Format, path: &str, pick: bool) -> Value
+- [open.rs:MAX_RECENT_FILES] pub const MAX_RECENT_FILES: usize
+- [open.rs:note_recent] pub fn note_recent(app: &mut VectorcraftApp, path: &str)
+- [open.rs:recent_files] pub fn recent_files(app: &VectorcraftApp) -> &[String]
+- [open.rs:ask_revert] pub fn ask_revert(app: &mut VectorcraftApp) -> Result<Value, String>
+- [open.rs:place_bytes] pub fn place_bytes(app: &mut VectorcraftApp, name: &str, bytes: &[u8]) -> Result<(), String>
+- [read_only_save.rs:Retry] pub(super) struct Retry; pub(super) fn new(plan: &SavePlan, folder: Option<String>) -> Self; pub(super) fn instead(self, app: &mut VectorcraftApp, uid: u64) -> Option<Result<Value, String>>
+- [save.rs:SAVE_CANCELED] Public constant status string ("Save canceled") for canceled background saves.
+- [save.rs:cancel_saves] Public fn cancelling background saves and returning `{cancelled: n}`.
+- [save.rs:hide_saves] Public fn moving active save progress into background status-bar mode and returning `{hidden: n}`.
+- [save.rs:report_write_error] Crate-visible fn showing a write/export failure dialog unless answering a control-channel request.
+- [save.rs:write_reporting] Crate-visible fn calling `write_to` and reporting failures via `report_write_error`.
+- [save.rs:write_to] Crate-visible fn writing bytes via `services.download` (web) or `services.write` (desktop).
+- [save.rs:is_web] Crate-visible fn returning `true` when `services.download` is present.
+- [save.rs:write_named] Crate-visible fn writing bytes to an explicit or save-panel-picked path with extension filtering.
+- [save.rs:suggested] Super-visible fn computing `(suggested_filename, parent_folder)` from the active document and extension.
+- [save.rs:target_path] Crate-visible fn resolving a target save path (explicit or picked) while enforcing the given extension.
+- [save.rs:export_path] Crate-visible fn resolving an export path, preserving `.svgz` when exporting SVG.
+- [save.rs:target_path_keeping] Super-visible fn resolving a target path while keeping extensions accepted by `keeps`.
+- [save.rs:remember_view] Public fn persisting the active view's fitted camera and all open documents' active artboards before saving.
+- [save.rs:remember_active_artboard] Public fn syncing each open document's `active_artboard` ID from its view index.
+- [save.rs:write_encoded] Super-visible fn writing all encoded output and linked-image files, returning the primary output file paths.
+- [save.rs:save_current] Crate-visible fn running `file.save` with the resolved Documents dialog folder for read-only-location retry.
+- [save.rs:save_current_in] Super-visible fn implementing `file.save` with read-only retry eligibility checks and loss confirmation.
+- [save.rs:save] Public fn executing Save, Save As, Save a Copy, or Save as Template workflows.
+- [save.rs:save_suggesting] Super-visible fn implementing `save` with an optional pre-filled `FilePick` suggestion.
+- [save.rs:with_path] Super-visible fn cloning a JSON object (or creating `{}`) with `"path"` set.
+- [save.rs:replaced_files] Super-visible fn finding existing sidecar paths (excluding `path` and `known`) using `ExistsFn`.
+- [save.rs:checks_replaced] Super-visible fn returning `(exists_fn, replace_files_ok)` disabled on web.
+- [save.rs:ask_to_replace_files] Super-visible fn opening a confirmation dialog before overwriting sidecar files and returning `{pending}`.
+- [save.rs:ask_before_losing] Super-visible fn prompting before overwriting the original source file when opening omitted unreadable content.
+- [save.rs:ask_format_options] Public fn opening PDF, SVG, or generic format-options dialogs prior to saving.
+- [save.rs:ask_pdf_options] Public fn opening the Save PDF dialog pre-populated with planned PDF options.
+- [save.rs:save_pdf] Public fn completing a PDF save from Save PDF dialog params and optionally viewing the result.
+- [save.rs:view_file] Super-visible fn opening a saved file URL in the system viewer when not on web or automation.
+- [save.rs:report_saved] Crate-visible fn displaying the saved status message and hover warning notes.
+- [save.rs:notes_of] Crate-visible fn extracting string entries from a reply's `"warnings"` array.
+- [save.rs:show_with_notes] Crate-visible fn setting the status bar text and storing `ui.status_notes` when non-empty.
+- [save.rs:clear_notes_left] Crate-visible fn clearing status text and `ui.status_notes` only if `ui.status` and `ui.status_sets` still match `left`.
+- [save.rs:saved_status] Crate-visible fn formatting `"Saved {path}"` with warning count and first warning if present.
+
+## Invariants
+- [export.rs:take_selection] Rejects non-boolean, non-null `exportSelection` values with an error; when true, strips `exportSelection`, `fileio::ARTBOARD_PARAMS`, `"useArtboards"`, and `"selectedOnly"` from top-level params and any nested `"svg"` object.
+- [export.rs:export] Validates linked scripts (`check_linked_scripts`) and linked images (`check_linked_images`), checks `cancel::check()` before and after `fileio::encode_all`, checks `replaced_files` before writing so overwrite prompts prevent partial writes, disables `viewAfterSaving` when `app.automation_asked()` is true, and promotes `"svg"` to `"svgz"` when the path ends in `.svgz`.
+- [export.rs:take_output] Requires command output JSON to be an object containing a valid base64 `"dataBase64"` string or `"data"` text string, returning `Err("no data")` otherwise.
+- [export.rs:file_url] Normalizes backslashes to `/` and percent-encodes all bytes outside ASCII alphanumeric and `/-._~:` when constructing `file://` URLs.
+- [export.rs:export_files] Runs in the background only when `prefs.background_export` is true, `services.write_shared.is_some()`, `!is_web(app)`, `!folder.is_empty()`, and `id != "assets.export3D"`; synchronous runs call `background::wait_all(app)` first.
+- [open.rs:install_module] Routes plug-ins requiring permission grants (`needsApproval`), heavy budget (`budget == "heavy"`), or replacement (`needsReplace`, unless `replace: false` by a person) through `dialogs::plugin::ask_install`; pins `install["hash"]` to `info["hash"]`, ignores caller-supplied `grant`/`allowHeavy`, sanitizes manifest strings with `permissions::display_text`, and prevents automation `replace: true` from bypassing the replacement prompt.
+- [open.rs:check_import_size] On non-`wasm32` targets, rejects files larger than `vectorcraft_plugins::import::MAX_INPUT_BYTES` when handled only by an importer plug-in (or with `explicit == true`) and a 64 KiB header read does not match a built-in format (`fileio::detect`).
+- [open.rs:open_file_with] Enforces `vectorcraft_engine::file_access::check_read(path)` before any read or tab switch, activates already-open documents matching by `same_open_path` (canonicalized comparison) instead of opening duplicates, defers activation via `app.opening.activate` with `ScopeHandle::capture()` if `!crate::opening::may_switch(app)`, and skips files already in `app.opening.pending`.
+- [open.rs:note_recent] Deduplicates entries, inserts the latest path at index 0, truncates `app.ui.recent_files` to `MAX_RECENT_FILES` (30), and `recent_files` caps the returned slice by `prefs.recent_files_count as usize`; `open_file_with` skips `note_recent` while `asks_first(&r)` is true.
+- [read_only_save.rs:Retry::instead] Returns `None` if `app.automation_asked()`, `services.pick_save.is_none()`, `app.picks.is_waiting()`, `is_web(app)`, or no document matches `(uid, self.path)`; inside the save-picker callback, re-verifies the active document still matches `(uid, self.path)` before invoking `save_suggesting`, returning `Err("cancelled")` otherwise.
+- [save.rs:write_plan] Saves for the same document UID are serialized: if `app.background.busy_with(uid)` is true, `background::wait_all(app)` completes prior jobs before starting the next.
+- [save.rs:write_plan] Background execution is enabled only when `app.session.prefs.background_save && target.is_some()`, so in-memory saves without a path never run on a background worker.
+- [save.rs:write_plan] On cancellation (`EngineError::Cancelled`) or pending sidecar-overwrite confirmation (`replaces`), `done.complete` is skipped so the document retains its previous path, format, and modified state.
+- [save.rs:report_write_error] UI error dialogs are suppressed when `app.ui.answering_control` is true (and `write_plan` captures `by_control = app.automation_asked()` before background dispatch so late worker errors never open dialogs).
+- [save.rs:view_file] The external file viewer is never launched when `is_web(app)` or `app.automation_asked()` is true.
+- [save.rs:checks_replaced] Sidecar file existence checks (`replaced_files`) are disabled on web (`is_web(app)` filters `services.exists` to `None`) and exclude the primary `path` plus `allowed` and `app.picks.written_beside.get(&uid)`.
+- [save.rs:writer_error] A string error from `Writer` maps to `EngineError::Cancelled` only when `vectorcraft_engine::cancel::is_cancelled()` is true and the error string equals or ends after `": "` with `EngineError::Cancelled` or `cancel::Cancelled`; all other errors remain `EngineError::Other`.
+- [save.rs:save_current_in] Read-only retry (`read_only_save::Retry`) is attached only for non-automated, non-web `file.save` calls without an explicit `path` where the active document is neither `converted` nor `recovered` and `st.path == first.path && st.format == first.format.id`.
+- [save.rs:pick_finished] If `finish` alters the picked path (`path != picked`) and `crate::picks::ask_to_replace` prompts the user, `pick_finished` returns `Err("cancelled")` without writing.
+- [save.rs:remember_active_artboard] View artboard indices are clamped with `.min(st.doc.artboards.len().saturating_sub(1))` before resolving `active_artboard`.
+- [save.rs:clear_notes_left] Status-bar updates (`cancel_line_shown`, `background::status_unchanged`, and `clear_notes_left`) guard against overwriting newer messages by checking `app.ui.status_sets` (and `app.ui.status` in `clear_notes_left`).
+- [save.rs:save_suggesting] A file type picked in the save dialog overrides any `"format"` param in `p`, and switching formats during a read-only retry strips carried-over `"options"` so the new format runs its own options flow.
+
+## Side Effects
+- [export.rs:export] Completes pending tool edits (`finish_tool_edit` + `canvas::apply_requests`), records active artboard (`remember_active_artboard`), spawns background jobs via `background::run_with_progress`, writes exported files through `Writer`/`write_encoded`, updates `app.status` and warning notes, may open overwrite/loss confirmation dialogs, and may open the exported file via `view_file`.
+- [export.rs:cancel_exports] Cancels running background exports in `app.background` and updates `app.status` to `EXPORT_CANCELLED` when any were cancelled.
+- [export.rs:hide_exports] Hides background export progress dialogs via `app.background.hide_exports()`.
+- [export.rs:run_to_file] Executes engine commands (`app.session.execute`), opens save dialogs via `target_path`/`target_path_keeping`, and writes files via `write_reporting` (and `write_named` in `save_command_output_named`).
+- [export.rs:export_pdf] Executes `document.exportPdf`, may open save dialogs and `ask_before_losing` prompts, writes PDF bytes via `write_reporting`, updates status/notes via `report_saved`, and launches the viewer via `view_file` when `viewAfterSaving` is set.
+- [export.rs:reveal_path] Invokes host service `app.services.reveal` to show a path in the OS file manager; `open_in_app` invokes `app.services.open_file`; `open_original` may invoke `crate::original_editor::try_open` or `app.services.open_in_photocraft` for raster files before falling back to `open_in_app`.
+- [export.rs:export_files] Executes `document.exportForScreens` / `assets.export` / `assets.export3D` or prepares and runs background screen exports via `background::run_with_progress`; `report_exported` triggers browser downloads via `app.services.download`, reveals output paths via `reveal_path`, and updates status/notes.
+- [open.rs:open_file_with] Reads files via `app.services.read` (and `std::fs::metadata`/`File::open` in `check_import_size`), activates documents via `document.activate`, updates `app.ui.recent_files`, `app.ui.home`, and `app.opening.activate`, spawns background opening via `crate::opening::start_with`, and dispatches modal/panel workflows (`shortcut_import`, `script_check`, `tracing_presets`, `import_pdf`, `dxf_import`, `psd_import`, `profile_mismatch`, `missing_links`).
+- [open.rs:install_module] Executes `plugin.inspect` and `plugin.install`, updates `app.status` via `report_installed`, or opens the plug-in approval dialog (`dialogs::plugin::ask_install`).
+- [open.rs:open_dialog] Opens async or synchronous OS file pickers (`crate::picks::open_async`, `crate::picks::open`) and triggers `open_reporting`; `report_open_error` sets `app.status` and opens `dialogs::confirm::tell`.
+- [open.rs:ask_revert] Opens `dialogs::confirm::ask` targeting `file.revert`; `open_options` mutates `app.ui.dialog` for save options; `place_bytes` invokes `crate::place::run_for_user` to embed placed file bytes.
+- [read_only_save.rs:Retry::instead] Activates the matching document via `document.activate`, sets `app.status`, and runs a custom Save As picker entry (`picks::as_own_entry` -> `super::save::save_suggesting`).
+- [save.rs:write_to] Writes file bytes to disk via `services.write` on desktop or triggers a browser download via `services.download` on web.
+- [save.rs:write_plan] Spawns/dispatches background save work (`background::run_saving`), streams or writes files via `services.save_stream`, `services.save_write`, `services.stream_shared`, or `Writer`, updates `app.session` (`done.complete`), updates `app.picks.written_beside` and recent files (`note_recent`), and updates `app.ui.status` / `app.ui.status_notes`.
+- [save.rs:checks_replaced] Probes host filesystem path existence via `app.services.exists`.
+- [save.rs:save_current] Queries the host Documents folder via `fileio::documents_dialog_folder()`.
+- [save.rs:pick_finished] Opens an OS save file panel (`crate::picks::save_with_type`) and may trigger a replacement confirmation prompt (`crate::picks::ask_to_replace`).
+- [save.rs:report_write_error] Opens modal error, confirmation, or format-options dialogs (`dialogs::confirm::tell`, `ask_replace_files`, `ask`, `svg_options::open`, `dialogs::open_save_pdf`, `open_options`), mutating `app.ui.dialog`.
+- [save.rs:view_file] Launches the external OS file viewer via `app.open_url(&file_url(path))`.
+- [save.rs:cancel_saves] Mutates `app.background` cancellation/visibility state (`cancel_saves`, `hide_saves`, `save_cancel_line`) and sets `app.ui.status`.
+- [save.rs:remember_view] Mutates `st.view` and `st.active_artboard` across open documents in `app.session`.
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

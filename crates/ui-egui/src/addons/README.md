@@ -1,0 +1,203 @@
+# crates/ui-egui/src/addons
+
+## Overview
+`crates/ui-egui/src/addons` (within `vectorcraft-ui-egui`) provides the menu items, egui panels, Control bar widgets, folder-picker prompts, and live-preview dialogs for VectorCraft's built-in add-ons. Covered domains include object arrangement (`arrange.rs`), artwork cleanup (`cleanup.rs`), color effects and swatch tools (`color.rs`, `./color`: `legend.rs`, `nearest.rs`), compound shapes (`compounds.rs`), contours (`contour.rs`), cutting (`cutting.rs`), document batch operations (`document.rs`), enclosing and polygonal lassos (`enclosing_lasso.rs`, `polygonal_lasso.rs`), image masking (`image.rs`), packaging fold lines and 3D fold preview (`packaging.rs`, `./packaging/preview.rs`), path precision tools (`pathtools.rs`, `./pathtools`: `bridge.rs`, `corner.rs`, `dashes.rs`, `set_corners.rs`, `shape.rs`, `shared_edge.rs`, `tangent_circle.rs`), Smart Pen (`pen.rs`), artboard and link-status selection (`select.rs`, `./select/link_status.rs`), customizable/3D shapes (`shapes.rs`), Type Tools / Text Tweaker (`typetools.rs`), and the East Asian Unit Converter (`units.rs`). Across these modules, UI interactions validate and clamp parameters, store transient state in `Dialog.fields` or egui `pstate` caches, and delegate document or tool mutations to engine commands (`addon.*`, `tool.setOption`, `object.setBounds`, `view.*`, `effect.apply`, `select.set`).
+
+## Interface
+- [arrange.rs:ZOOM] pub const ZOOM: &str = "addon.arrange.zoomSelection"
+- [arrange.rs:GRID] pub const GRID: &str = "arrangeGrid"
+- [arrange.rs:REPLACE] pub const REPLACE: &str = "arrangeReplace"
+- [arrange.rs:SIZE] pub const SIZE: &str = "arrangeSize"
+- [arrange.rs:OPACITY] pub const OPACITY: &str = "arrangeOpacity"
+- [arrange.rs:SORT] pub const SORT: &str = "arrangeSort"
+- [arrange.rs:menu] pub fn menu() -> Vec<Item>
+- [arrange.rs:dialog] pub(crate) fn dialog(app: &VectorcraftApp, id: &str) -> Option<(&'static str, Value)>
+- [arrange.rs:SPEC] pub(crate) const SPEC: DialogSpec
+- [arrange.rs:zoom] pub(crate) fn zoom(app: &mut VectorcraftApp) -> Result<Value, String>
+- [cleanup.rs:ID] pub const ID: &str = "artworkCleanup"
+- [cleanup.rs:menu] pub fn menu() -> Vec<Item>
+- [cleanup.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui)
+- [color.rs:legend] pub mod legend
+- [color.rs:nearest] pub mod nearest
+- [color.rs:ID] pub const ID: &str = "colorEffects"
+- [color.rs:menu] pub fn menu() -> Vec<Item>
+- [color.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui)
+- [compounds.rs:menu] pub fn menu() -> Vec<Item>
+- [contour.rs:menu] pub fn menu() -> Vec<Item>
+- [cutting.rs:BRIDGES] pub const BRIDGES: &str = "addon.cutting.bridges"
+- [cutting.rs:BRIDGE_DIRECTIONS] pub const BRIDGE_DIRECTIONS: &[(&str, &str)]
+- [cutting.rs:WEED] pub const WEED: &str = "addon.cutting.weed"
+- [cutting.rs:WEED_DIRECTIONS] pub const WEED_DIRECTIONS: &[(&str, &str)]
+- [cutting.rs:BANNER] pub const BANNER: &str = "addon.cutting.banner"
+- [cutting.rs:NEST] pub const NEST: &str = "addon.cutting.nest"
+- [cutting.rs:menu] pub fn menu() -> Vec<Item>
+- [document.rs:SAVE_COPY] pub const SAVE_COPY: &str = "addon.document.saveTimestampedCopy"
+- [document.rs:EXPORT_ALL] pub const EXPORT_ALL: &str = "addon.document.exportAllOpen"
+- [document.rs:BATCH_TRACE] pub const BATCH_TRACE: &str = "addon.document.batchTraceFolder"
+- [document.rs:menu] pub fn menu() -> Vec<Item>
+- [document.rs:save_copy] pub(crate) fn save_copy(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [document.rs:export_all] pub(crate) fn export_all(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [document.rs:batch_trace] pub(crate) fn batch_trace(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [enclosing_lasso.rs:menu] pub fn menu() -> Vec<Item>
+- [image.rs:REMOVE_BACKGROUND] pub const REMOVE_BACKGROUND: &str = "addon.image.removeBackground"
+- [image.rs:COLOR_MASK] pub const COLOR_MASK: &str = "addon.image.colorMask"
+- [image.rs:REMOVE_COLOR_MASK] pub const REMOVE_COLOR_MASK: &str = "addon.image.removeColorMask"
+- [image.rs:APPLY_COLOR_MASK] pub const APPLY_COLOR_MASK: &str = "addon.image.applyColorMask"
+- [image.rs:BACKGROUNDS] pub const BACKGROUNDS: &[(&str, &str)]
+- [image.rs:MATCHES] pub const MATCHES: &[(&str, &str)]
+- [image.rs:menu] pub fn menu() -> Vec<Item>
+- [packaging.rs:ID] pub const ID: &str = "foldLines"
+- [packaging.rs:SET_ROLE] pub const SET_ROLE: &str = "addon.packaging.setRole"
+- [packaging.rs:SET_ROLE_SWATCH] pub const SET_ROLE_SWATCH: &str = "addon.packaging.setRoleSwatch"
+- [packaging.rs:CHECK] pub const CHECK: &str = "addon.packaging.check"
+- [packaging.rs:PREVIEW] pub const PREVIEW: &str = "ui.foldPreview"
+- [packaging.rs:ROLES] pub const ROLES: &[(&str, &str)]
+- [packaging.rs:menu] pub fn menu() -> Vec<Item>
+- [packaging.rs:Issue] pub(crate) struct Issue
+- [packaging.rs:Checked] pub(crate) struct Checked
+- [packaging.rs:check] pub(crate) fn check(app: &mut VectorcraftApp, p: Value)
+- [packaging.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui)
+- [packaging.rs:follow_role] pub(crate) fn follow_role(app: &mut VectorcraftApp, d: &mut crate::state::Dialog)
+- [packaging.rs:panel_menu] pub fn panel_menu(app: &mut VectorcraftApp, ui: &mut Ui)
+- [packaging.rs:preview] pub mod preview
+- [pathtools.rs:bridge] pub mod bridge
+- [pathtools.rs:corner] pub mod corner
+- [pathtools.rs:dashes] pub mod dashes
+- [pathtools.rs:set_corners] pub mod set_corners
+- [pathtools.rs:shape] pub mod shape
+- [pathtools.rs:shared_edge] pub mod shared_edge
+- [pathtools.rs:tangent_circle] pub mod tangent_circle
+- [pathtools.rs:ID] pub const ID: &str = "anchorInspector"
+- [pathtools.rs:KIND] pub const KIND: &str = "pathToolOptions"
+- [pathtools.rs:COMMON_TANGENTS] pub const COMMON_TANGENTS: &str = "addon.pathtools.commonTangents"
+- [pathtools.rs:TANGENT_KINDS] pub const TANGENT_KINDS: &[(&str, &str)] mapping tangent modes ("all", "external", "internal") to labels
+- [pathtools.rs:BOUNDING_RECTANGLE] pub const BOUNDING_RECTANGLE: &str = "addon.pathtools.boundingRectangle"
+- [pathtools.rs:BOUNDING_CIRCLE] pub const BOUNDING_CIRCLE: &str = "addon.pathtools.boundingCircle"
+- [pathtools.rs:effect_choices] pub(crate) fn effect_choices(effect: &str, key: &str) -> Option<&'static [(&'static str, &'static str)]>
+- [pathtools.rs:menu] pub fn menu() -> Vec<Item>
+- [pathtools.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) rendering the Anchor Inspector panel
+- [pathtools.rs:has_options] pub fn has_options(tool: &str) -> bool
+- [pathtools.rs:open_options] pub fn open_options(app: &mut VectorcraftApp, tool: &str) -> Result<Value, String>
+- [pathtools.rs:OPTIONS_SPEC] pub(crate) const OPTIONS_SPEC: DialogSpec for the pathToolOptions dialog
+- [pen.rs:ID] pub const ID: &str = "smartPen"
+- [pen.rs:menu] pub fn menu() -> Vec<Item>
+- [pen.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) rendering the Smart Pen panel
+- [polygonal_lasso.rs:menu] pub fn menu() -> Vec<Item> selecting the polygonal lasso tool
+- [select.rs:link_status] pub mod link_status
+- [select.rs:COMMAND] pub const COMMAND: &str = "addon.select.byArtboards"
+- [select.rs:KIND] pub const KIND: &str = "selectByArtboards"
+- [select.rs:menu] pub fn menu() -> Vec<Item>
+- [select.rs:fields] pub(crate) fn fields(app: &VectorcraftApp) -> Value
+- [select.rs:SPEC] pub(crate) const SPEC: DialogSpec for the Select by Artboards dialog
+- [select.rs:shown] pub(crate) fn shown(names: &[String], query: &str) -> Vec<usize>
+- [select.rs:click] pub(crate) fn click(chosen: &mut Vec<usize>, anchor: Option<usize>, i: usize, shown: &[usize], shift: bool, command: bool) -> Option<usize>
+- [select.rs:choose_shown] pub(crate) fn choose_shown(chosen: &mut Vec<usize>, shown: &[usize], on: bool)
+- [select.rs:row_clicked] pub(crate) fn row_clicked(d: &mut Dialog, i: usize, shown: &[usize], m: egui::Modifiers)
+- [select.rs:row_double_clicked] pub(crate) fn row_double_clicked(app: &mut VectorcraftApp, d: &mut Dialog, i: usize)
+- [shapes.rs:menu] pub fn menu() -> Vec<Item>
+- [shapes.rs:control_bar] pub fn control_bar(app: &mut VectorcraftApp, ui: &mut Ui, reserve: f32) -> bool
+- [typetools.rs:COMMAND] pub const COMMAND: &str = "addon.type.textTweaker"
+- [typetools.rs:KIND] pub const KIND: &str = "textTweaker"
+- [typetools.rs:RELEASE] pub const RELEASE: &str = "addon.type.releasePath"
+- [typetools.rs:RELEASE_MODES] pub const RELEASE_MODES: &[(&str, &str)] mapping mode labels to "both", "path", and "text"
+- [typetools.rs:menu] pub fn menu() -> Vec<Item>
+- [typetools.rs:fields] pub(crate) fn fields(app: &VectorcraftApp) -> Value
+- [typetools.rs:SPEC] pub(crate) const SPEC: DialogSpec for the Text Tweaker dialog (preview: true, min_width: 320.0)
+- [units.rs:ID] pub const ID: &str = "unitConverter"
+- [units.rs:SELECTION_SIZE] pub const SELECTION_SIZE: &str = "addon.units.selectionSize"
+- [units.rs:menu] pub fn menu() -> Vec<Item>
+- [units.rs:Side] pub(crate) enum Side { Width, Height }
+- [units.rs:Converter] pub(crate) struct Converter with methods pick, set, follow, and copied
+- [units.rs:ReadAt] pub(crate) type ReadAt = (u64, u64, vectorcraft_effects::preview::Measure)
+- [units.rs:document_now] pub(crate) fn document_now(app: &VectorcraftApp) -> Option<ReadAt>
+- [units.rs:from_selection] pub(crate) fn from_selection(app: &mut VectorcraftApp, st: &mut Converter) -> Result<(), String>
+- [units.rs:apply] pub(crate) fn apply(app: &mut VectorcraftApp, ui: &Ui, st: &Converter) -> Result<(), String>
+- [units.rs:show] pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) rendering the Unit Converter panel
+
+### Subdirectories
+- [color](./color/README.md) — Implements the egui dialog specifications for the "Create Swatch Legend" (legend.rs) and "Find Nearest Swatch" (nearest.rs) color add-on commands.
+- [packaging](./packaging/README.md) — `crates/ui-egui/src/addons/packaging/preview.rs` implements the Fold Preview egui panel (`foldPreview`), folding document blanks into 3D with off-thread print rasterization, interactive camera/base-panel controls, and the `ui.foldPreview` automation command.
+- [pathtools](./pathtools/README.md) — Egui panels, inspector sections, and live-preview dialog specs for VectorCraft's Path Precision Tools (`addon.pathtools.*`), translating UI controls and selection state into engine commands and tool option updates.
+- [select](./select/README.md) — Implements the `addon.select.byLinkStatus` UI addon in `link_status.rs`, providing menu items, throttled link-status polling (`Present`), the `selectByLinkStatus` filterable selection dialog, and status-bar reporting.
+
+## Invariants
+- [arrange.rs:SIZES] Bounds Set Size of Each widths and heights to 0.001..=1e6 pt; [arrange.rs:GAPS] bounds Arrange in Grid gaps to -1e6..=1e6; [arrange.rs:SEEDS] caps seeds to 0..1_000_000 (st.revision % SEEDS)
+- [arrange.rs:dialog] Returns None if id is not in DIALOGS or no document is active; clamps initial SIZE width/height to SIZES (defaulting to 100.0)
+- [arrange.rs:SPEC] Enables OK only when __width || __height for SIZE dialogs and min <= max for OPACITY dialogs
+- [arrange.rs:params] Omits "width" or "height" from emitted command parameters unless the corresponding "__width" or "__height" dialog flag is true
+- [arrange.rs:body] Clamps columns to 1.0..=10_000.0, min/max opacity to 0.0..=100.0, and reference to 0.0..=8.0; disables columns when layout != "grid", distribute when apply == "stacking", and scaleStrokes in SORT unless apply is "width", "height", or "area"
+- [arrange.rs:zoom] Returns Err("nothing selected") when there is no active document or selection.objects is empty
+- [cleanup.rs:modified] Maps Shift-click on addon.cleanup.breakText ("by": "lines") to "paragraphs", and Alt-click on addon.cleanup.resetTextTransform to set "scale": true
+- [cleanup.rs:fix] Skips re-running addon.cleanup.check when r.scope == "selection" and the post-fix active selection is empty
+- [cleanup.rs:show] Resets cached Results when active_index changes; disables one-click tools() buttons when nothing is selected
+- [cleanup.rs:text_tools] Enables addon.cleanup.splitText only when tool_options().get("editing") is non-null, always enables addon.cleanup.replaceFonts, and requires a selection for all other text tool buttons
+- [cleanup.rs:results] Enables Show only when r.picked.len() == 1, Fix Selected when !r.picked.is_empty(), and Fix All when !r.rows.is_empty()
+- [color.rs:adjustment] Falls back to ADJUSTMENTS[0] when adjustment index i is out of bounds
+- [color.rs:Picked::params] Fills unset adjustment keys with the field's default value from ADJUSTMENTS
+- [color.rs:show] Renders empty state when no document is active or selection is empty, and bounds numeric inputs to each Field's (min, max) range
+- [document.rs:save_copy] Coerces non-object params to {} and returns Err("cancelled") if "folder" is omitted on an unsaved document (st.path.is_none()) and the folder picker is cancelled
+- [document.rs:export_all] Coerces non-object params to {} and returns Err("cancelled") if "folder" is omitted and the folder picker is cancelled
+- [document.rs:batch_trace] Coerces non-object params to {} and returns Err("cancelled") if "folder" or "destinationFolder" is omitted and a folder picker is cancelled
+- [packaging.rs:last_check] Returns cached Checked only if its DocKey matches the active document's uid and Arc::ptr_eq on the current Weak<Document>
+- [packaging.rs:run_check] Evicts cached checks whose Weak<Document> has strong_count() == 0 before inserting a new check
+- [packaging.rs:rows] Re-queries addon.packaging.roles only when (uid, revision, selection object ids) changes from the cached Rows::key
+- [packaging.rs:show] Disables role-assignment rows when st.selection.is_empty()
+- [packaging.rs:show_check] Disables an issue's Select button and row-click selection when issue.ids.is_empty()
+- [packaging.rs:follow_role] Updates dialog field "swatch" only when d.str("__role") differs from d.str("role"), caching the handled role in "__role"
+- [pathtools.rs:polar] Returns None when handle vector length hypot() <= 1e-9
+- [pathtools.rs:show] Bounds "Points per segment" input to 1.0..=100.0, disables coordinate/handle fields when no anchor is selected, disables path edit buttons when selection is empty, and clamps close-mode button widths to .max(40.0)
+- [pathtools.rs:body] Bounds tangent circle radius to tangent_circle_tool::RADIUS_RANGE and anchor eraser size and tolerance to anchor_eraser::SIZE_RANGE and anchor_eraser::TOLERANCE_RANGE
+- [pathtools.rs:confirm] Strips "__"-prefixed internal fields before sending values to "tool.setOption", and closes app.ui.dialog only if app.run returns Ok
+- [pen.rs:show] Disables edit buttons when st.selection.is_empty() and renders empty state when no active document exists
+- [select.rs:SPEC] Enables the dialog OK button only when !chosen(d).is_empty()
+- [select.rs:chosen] Parses "artboards" indices as usize and maintains sorted, deduplicated order
+- [select.rs:click] Preserves selection state of rows hidden by the search filter on plain click, supports Shift range selection from anchor within shown and Cmd/Ctrl toggle, and keeps chosen sorted and deduplicated
+- [select.rs:choose_shown] Modifies only indices present in shown, leaving hidden rows unchanged
+- [select.rs:row_double_clicked] Restores "artboards" from "__before" so the first click of a double-click does not alter the chosen artboards, and keeps the dialog open
+- [shapes.rs:control_bar] Returns false unless the active tool is one of "rectangle", "roundedRectangle", "ellipse", "polygon", "star", "spiral", or "box3d", and hides controls sequentially once Fit::room fails against remaining width and reserve
+- [shapes.rs:draw_rectangle_controls] Clamps edited corner radii with v.max(0.0)
+- [shapes.rs:draw_polygon_controls] Clamps polygon sides/star points to 3..=1000 (rounded), spoke ratio to 0.01..=1.0, rounded to -10.0..=10.0, and randomized to -10.0..=10.0
+- [shapes.rs:draw_spiral_controls] Clamps spiral turns to 0.01..=1024.0, divergence to 0.0..=1000.0, and inner radius to 0.0..=0.999
+- [typetools.rs:attribute] Falls back to ATTRIBUTES[0] ("size") for unknown attribute keys
+- [typetools.rs:fields] Initializes seed to st.revision % 1_000_000 (or 0 when no document is active)
+- [typetools.rs:body] Bounds "from" and "to" inputs to the selected attribute's range in ATTRIBUTES, resets "from" and "to" to that attribute's defaults when "attribute" changes, and bounds "seed" to 0.0..=999_999.0 (enabled only when shape == "random")
+- [units.rs:Converter::follow] Drops cached size and read_at whenever document_now(app) differs from read_at while preserving points
+- [units.rs:show] Updates Converter::points on live numeric edits only when vectorcraft_doc::finite_in_every_unit(pt) holds; temporarily sets bare_numbers_are_points to false during Unit::EAST_ASIAN rendering and restores the prior value afterwards; disables Copy when points is None, From Selection when selection is empty, and Apply when selection is empty or points is None
+- [units.rs:apply] Returns Ok(()) without running any command when st.points is None
+
+## Side Effects
+- [arrange.rs:body] Mutates d.fields on input and triggers live canvas preview via form::preview
+- [arrange.rs:confirm] Commits preview and runs the dialog's addon.arrange.* command via form::commit_preview
+- [arrange.rs:zoom] Calls crate::canvas::fit(app, ZOOM) to fit the active viewport to the selection
+- [cleanup.rs:show] Reads and writes egui panel state under STATE ("artwork-cleanup") and TEXT_HIDDEN ("artwork-cleanup-text-hidden"), executes addon.cleanup.show via app.run, and dispatches tool commands via crate::menus::invoke
+- [cleanup.rs:check] Executes addon.cleanup.check via app.session.execute and writes error messages to app.status
+- [cleanup.rs:fix] Executes addon.cleanup.fix via app.run and reports errors via app.status
+- [color.rs:show] Reads and writes egui panel state Picked under STATE ("color-effects"), executes "effect.apply" or "addon.color.filter" via app.run, reports errors via app.status, and invokes Duotone / Print Ink Fixes dialogs via crate::menus::invoke
+- [document.rs:save_copy] May prompt for a folder via crate::picks::folder, executes SAVE_COPY via app.session.execute, and reports saved path via crate::io::report_saved
+- [document.rs:export_all] May prompt for a folder via crate::picks::folder, executes EXPORT_ALL via app.session.execute, and updates app.status
+- [document.rs:batch_trace] May prompt for source and destination folders via crate::picks::folder, executes BATCH_TRACE via app.session.execute, and updates app.status
+- [packaging.rs:run_check] Executes CHECK ("addon.packaging.check") via app.run, updates app.status, and reads/writes Checks in egui panel state under CHECKED ("fold-lines-check")
+- [packaging.rs:check] Runs run_check and reveals the "foldLines" panel via crate::panel_docking::reveal_panel
+- [packaging.rs:rows] Executes "addon.packaging.roles" via app.session.execute on cache miss and persists Rows in egui panel state under STATE ("fold-lines")
+- [packaging.rs:show] Executes SET_ROLE ("addon.packaging.setRole") via app.run and reports errors via app.status
+- [packaging.rs:show_check] Executes PREVIEW ("ui.foldPreview") or "select.set" via app.run and reports errors via app.status
+- [packaging.rs:follow_role] Executes "addon.packaging.roles" via app.session.execute and mutates d.fields ("swatch", "__role")
+- [packaging.rs:panel_menu] Invokes SET_ROLE_SWATCH ("addon.packaging.setRoleSwatch") dialog via crate::menus::invoke
+- [pathtools.rs:show] Reads and persists "anchor-inspector-count" in egui context via pstate/set_pstate, executes "addon.pathtools.*" commands via app.run, sets app.status on error, and delegates to corner::section and shared_edge::section
+- [pathtools.rs:open_options] Mutates app.ui.dialog to open the pathToolOptions dialog
+- [pathtools.rs:confirm] Executes "tool.setOption" via app.run and clears app.ui.dialog on success
+- [pen.rs:show] Executes "addon.pen.nextSegment", "addon.pathtools.*", or "addon.pen.closeJoin" via app.run and reports errors via app.status
+- [select.rs:body] Mutates Dialog fields ("__search", "artboards", "__before", "__anchor", "relation") during UI rendering
+- [select.rs:row_double_clicked] Mutates Dialog fields ("__before", "artboards") and executes "view.goToArtboard" via app.run
+- [select.rs:confirm] Clears app.ui.dialog and executes "addon.select.byArtboards" via app.run
+- [shapes.rs:shape_widgets_button] Executes "view.shapeWidgets" via app.run when clicked
+- [shapes.rs:control_bar] Executes "tool.setOption" via app.run when a box3d sub-shape button is clicked
+- [shapes.rs:apply_shape] Executes "tool.setOption" via app.run and, when a selection is non-empty, executes "addon.shapes.configure" via app.run
+- [typetools.rs:body] Mutates Dialog fields and executes live canvas preview of "addon.type.textTweaker" via form::preview
+- [typetools.rs:confirm] Commits preview and executes "addon.type.textTweaker" via form::commit_preview
+- [units.rs:show] Reads and persists Converter in egui context via pstate/set_pstate ("unit-converter"), toggles widgets::set_bare_numbers_are_points on ui.ctx(), writes formatted/numeric strings to the clipboard via ui.ctx().copy_text, and reports errors via app.status
+- [units.rs:from_selection] Executes "addon.units.selectionSize" via app.run and mutates st.size, st.read_at, and st.points
+- [units.rs:apply] Executes "object.setBounds" via app.run using Transform panel reference, proportional, and pattern switches
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

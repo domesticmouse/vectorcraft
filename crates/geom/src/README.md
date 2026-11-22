@@ -1,0 +1,160 @@
+# crates/geom/src
+
+## Overview
+`crates/geom/src` (`vectorcraft-geom`) provides pure geometric data structures and algorithms built on `kurbo` with `#![forbid(unsafe_code)]`, explicit parameter clamping, and non-finite/degenerate guards:
+- `lib.rs`: crate root, `kurbo` and core type re-exports, curve flattening, angle/axis constraints, and bounding-rectangle helpers.
+- `anchors.rs`: copy-on-write chunked `Anchors` storage (`CHUNK = 256`).
+- `arc.rs`: arc-length path parameterization (`ArcPath`).
+- `bez.rs`: `BezPath` stroke-walking, tangent, and kink helpers.
+- `corners.rs`: Live Corners detection, radius fitting, and path cutting.
+- `curvature.rs`: osculating curvature circle computation and circular arc detection.
+- `hit.rs`: fill, stroke, convex polygon coverage, and rectangle intersection hit-testing primitives.
+- `path.rs`: anchor-based editable `PathData`/`SubPath`/`Anchor` model with bounded deserialization, safe bounds/arclength helpers, and geometric editing operations.
+- `projective.rs`: 3x3 projective `Homography` transformations with exponent-split numerical stability.
+- `recognize.rs`: freehand stroke shape recognition (`Recognized`).
+- `shapes.rs`: pure geometric shape, arc, convex hull, enclosing circle, spiral, 3D box, and grid constructors.
+- `snap.rs`: grid and guide snapping helpers.
+
+## Interface
+- [lib.rs:anchors] (pub mod), [lib.rs:arc] (pub mod), [lib.rs:bez] (pub mod), [lib.rs:corners] (pub mod), [lib.rs:curvature] (pub mod), [lib.rs:hit] (pub mod), [lib.rs:path] (pub mod), [lib.rs:projective] (pub mod), [lib.rs:recognize] (pub mod), [lib.rs:shapes] (pub mod), [lib.rs:snap] (pub mod)
+- [lib.rs:Anchors], [lib.rs:ArcPath], [lib.rs:kurbo], [lib.rs:Affine], [lib.rs:BezPath], [lib.rs:CubicBez], [lib.rs:Line], [lib.rs:ParamCurve], [lib.rs:PathEl], [lib.rs:PathSeg], [lib.rs:Point], [lib.rs:Rect], [lib.rs:Shape], [lib.rs:Size], [lib.rs:Vec2], [lib.rs:Anchor], [lib.rs:AnchorKind], [lib.rs:FillRule], [lib.rs:PathData], [lib.rs:SubPath], [lib.rs:Homography] (pub re-exports)
+- [lib.rs:EPS], [lib.rs:MAX_FLATTEN_PER_CURVE], [lib.rs:MAX_FLATTEN_LENGTH]
+- [lib.rs:flatten], [lib.rs:union_opt], [lib.rs:normalize_deg], [lib.rs:constrain_angle], [lib.rs:constrain_angle_from], [lib.rs:constrain_axes], [lib.rs:rotate_deg], [lib.rs:constrain_rotation], [lib.rs:rect_from_points], [lib.rs:reference_point]
+- [anchors.rs:anchors!] (macro), [anchors.rs:CHUNK], [anchors.rs:Anchors] (with new, len, is_empty, get, get_mut, first, last, first_mut, last_mut, iter, iter_mut, contiguous, get_range, to_vec, into_vec, with_vec, push, pop, insert, try_remove, remove, truncate, clear, extend_from_slice, retain, retain_mut, reverse, rotate_left, rotate_right, drain, splice, pairs_not_shared, chunk_allocations, table_bytes, and Index/IndexMut/From/FromIterator/Extend/IntoIterator/PartialEq/Debug/Serialize/Deserialize impls), [anchors.rs:Iter], [anchors.rs:IterMut]
+- [arc.rs:ArcPath] (with new, len, is_empty, is_closed, at, nearest, fraction_at, topmost)
+- [bez.rs:CORNER_COS], [bez.rs:subpaths], [bez.rs:segments], [bez.rs:has_length], [bez.rs:tangent], [bez.rs:unit], [bez.rs:kink]
+- [corners.rs:Side], [corners.rs:Corner] (with cos, sin, angle_deg, setback, radius_at_setback, max_radius, max_radius_beside, max_shared_radius, on_bisector, radius_change), [corners.rs:path_corners], [corners.rs:fitted_radii], [corners.rs:cut_corners]
+- [curvature.rs:NoCircle] pub enum NoCircle { Straight, Cusp, Corner }
+- [curvature.rs:CurvatureCircle] pub struct CurvatureCircle { pub at: Point, pub center: Point, pub radius: f64, pub nominal: bool }
+- [curvature.rs:curvature_circle] pub fn curvature_circle(c: CubicBez, t: f64, convex: bool) -> Result<CurvatureCircle, NoCircle>
+- [curvature.rs:curvature_circle_on] pub fn curvature_circle_on(sp: &SubPath, seg: usize, t: f64, convex: bool) -> Result<CurvatureCircle, NoCircle>
+- [curvature.rs:circular_arc] pub fn circular_arc(c: CubicBez) -> Option<(Point, f64)>
+- [hit.rs:polygon_covers_rect] pub fn polygon_covers_rect(path: &BezPath, r: Rect, tol: f64) -> bool
+- [hit.rs:fill_contains] pub fn fill_contains(path: &BezPath, rule: FillRule, p: Point) -> bool
+- [hit.rs:distance_to_outline] pub fn distance_to_outline(path: &BezPath, p: Point) -> f64
+- [hit.rs:stroke_contains] pub fn stroke_contains(path: &BezPath, width: f64, tol: f64, p: Point) -> bool
+- [hit.rs:intersects_rect] pub fn intersects_rect(path: &PathData, r: Rect) -> bool
+- [path.rs:FillRule] pub enum FillRule { NonZero, EvenOdd }
+- [path.rs:AnchorKind] pub enum AnchorKind { Corner, Smooth }
+- [path.rs:Anchor] pub struct Anchor { pub p: Point, pub h_in: Point, pub h_out: Point, pub kind: AnchorKind } + pub methods (corner, smooth, with_handles, has_in, has_out, transform, translate, set_handle, link_handle, reversed, smooth_between, retract)
+- [path.rs:MAX_READ_ANCHORS] pub const MAX_READ_ANCHORS: usize (4 << 20 on wasm32, 32 << 20 otherwise)
+- [path.rs:with_anchor_budget] pub fn with_anchor_budget<T>(max: usize, f: impl FnOnce() -> T) -> T
+- [path.rs:measured_segments] pub fn measured_segments() -> u64
+- [path.rs:SubPath] pub struct SubPath { pub anchors: Anchors, pub closed: bool } + pub methods (new, of, polyline, has_segment, segment_count, segment, segment_is_line, anchor_arc_positions, to_bezpath_into, reverse, signed_area, bend_segment, bend_segment_perpendicular, insert_anchor, smooth_anchor, cut_at, area)
+- [path.rs:PathData] pub struct PathData { pub subpaths: Vec<SubPath> } + pub methods (new, single, is_empty, anchor_count, to_bezpath, from_bezpath, bounds, control_bounds, transform, transformed, is_closed, nearest, anchors, anchor_mut, reverse, length)
+- [path.rs:measured_arclen] pub fn measured_arclen(seg: &PathSeg, accuracy: f64) -> f64
+- [path.rs:curve_bounds] pub fn curve_bounds(path: &BezPath) -> Rect
+- [path.rs:segment_bounds] pub fn segment_bounds(seg: PathSeg) -> Rect
+- [projective.rs:Homography] 3x3 row-major projective transform struct wrapping `[[f64; 3]; 3]`
+- [projective.rs:Homography::IDENTITY] Identity homography constant
+- [projective.rs:Homography::from_cols] Constructs a `Homography` from three column vectors
+- [projective.rs:Homography::from_affine] Converts a `kurbo::Affine` into a `Homography`
+- [projective.rs:Homography::from_array] Constructs a `Homography` from 9 row-major `f64` values, normalizing if determinant overflows
+- [projective.rs:Homography::to_array] Exports the 9 row-major `f64` entries
+- [projective.rs:Homography::apply] Projects a `kurbo::Point`, returning `Option<Point>`
+- [projective.rs:Homography::det] Computes the 3x3 matrix determinant
+- [projective.rs:Homography::inverse] Computes the inverse `Homography` if invertible
+- [projective.rs:Homography::then_after] Composes two homographies (`self ∘ other`)
+- [projective.rs:Homography::checked_then_after] Checked composition returning `None` on non-finite entries
+- [projective.rs:Homography::affine_is_invertible] Checks whether a `kurbo::Affine` is finite and non-singular
+- [projective.rs:Homography::conjugated] Conjugates `self` by an affine map (`a ∘ self ∘ a⁻¹`)
+- [projective.rs:Homography::affine_at] Computes the first-order `kurbo::Affine` derivative at a point
+- [projective.rs:Homography::map_rect_bbox] Computes the bounding `kurbo::Rect` of a transformed rectangle's corners
+- [recognize.rs:Recognized] Enum of recognized freehand shapes (`Line`, `Rectangle`, `Ellipse`, `Polygon`, `Scribble`)
+- [recognize.rs:recognize] Recognizes a `Recognized` shape from a slice of document `Point`s
+- [shapes.rs:KAPPA] pub const KAPPA: f64 = 0.552_284_749_830_793_6
+- [shapes.rs:GRID_SKEW_MAX] pub const GRID_SKEW_MAX: f64 = 500.0
+- [shapes.rs:CornerKind] pub enum CornerKind { Round, InvertedRound, Chamfer } with ALL, next(), previous()
+- [shapes.rs:EllipseMode] pub enum EllipseMode { Slice, Arc, Chord, Whole }
+- [shapes.rs:CircularArc] pub struct CircularArc { pub start: Point, pub end: Point, pub center: Point, pub radius: f64, pub sweep: f64 } with through(), leaving(), arriving(), at(), to_path(), to_path_via()
+- [shapes.rs:rectangle] pub fn rectangle(r: Rect) -> PathData
+- [shapes.rs:rounded_rectangle] pub fn rounded_rectangle(r: Rect, radius: f64) -> PathData
+- [shapes.rs:max_corner_radius] pub fn max_corner_radius(w: f64, h: f64) -> f64
+- [shapes.rs:fitted_corner_radii] pub fn fitted_corner_radii(w: f64, h: f64, radii: [f64; 4]) -> [f64; 4]
+- [shapes.rs:rectangle_with_corners] pub fn rectangle_with_corners(r: Rect, radii: [f64; 4], kinds: [CornerKind; 4]) -> PathData
+- [shapes.rs:ellipse] pub fn ellipse(r: Rect) -> PathData
+- [shapes.rs:ellipse_with_anchors] pub fn ellipse_with_anchors(r: Rect, n: u32) -> PathData
+- [shapes.rs:ellipse_pie] pub fn ellipse_pie(r: Rect, start: f64, end: f64) -> PathData
+- [shapes.rs:ellipse_arc] pub fn ellipse_arc(r: Rect, start: f64, end: f64, mode: EllipseMode) -> PathData
+- [shapes.rs:apply_shape_arc] pub fn apply_shape_arc(path: PathData, center: Point, start_deg: f64, end_deg: f64, mode: EllipseMode) -> PathData
+- [shapes.rs:circle_through] pub fn circle_through(a: Point, b: Point, c: Point) -> Option<(Point, f64)>
+- [shapes.rs:circle_through_points] pub fn circle_through_points(points: &[Point]) -> Option<(Point, f64)>
+- [shapes.rs:circle_with_anchors_at] pub fn circle_with_anchors_at(center: Point, radius: f64, points: &[Point]) -> PathData
+- [shapes.rs:polygon] pub fn polygon(center: Point, radius: f64, sides: u32, rotation_deg: f64) -> PathData
+- [shapes.rs:polygon_configured] pub fn polygon_configured(center: Point, radius: f64, sides: u32, rotation_deg: f64, rounded: f64, randomized: f64) -> PathData
+- [shapes.rs:star] pub fn star(center: Point, r1: f64, r2: f64, points: u32, rotation_deg: f64) -> PathData
+- [shapes.rs:star_configured] pub fn star_configured(center: Point, r1: f64, r2: f64, points: u32, rotation_deg: f64, rounded: f64, randomized: f64) -> PathData
+- [shapes.rs:straight_star_inner_radius] pub fn straight_star_inner_radius(r1: f64, points: u32) -> f64
+- [shapes.rs:enclosing_circle] pub fn enclosing_circle(points: &[Point]) -> Option<(Point, f64)>
+- [shapes.rs:convex_hull] pub fn convex_hull(mut points: Vec<Point>) -> Vec<Point>
+- [shapes.rs:line] pub fn line(a: Point, b: Point) -> PathData
+- [shapes.rs:arc_bbox] pub fn arc_bbox(anchor: Point, reference: usize, length_x: f64, length_y: f64) -> Rect
+- [shapes.rs:arc_segment] pub fn arc_segment(anchor: Point, reference: usize, length_x: f64, length_y: f64, base_along_x: bool, slope: f64, closed: bool) -> PathData
+- [shapes.rs:arc] pub fn arc(a: Point, b: Point, slope: f64, closed: bool, _base_along_x: bool) -> PathData
+- [shapes.rs:spiral] pub fn spiral(center: Point, radius: f64, decay_percent: f64, segments: u32, clockwise: bool) -> PathData
+- [shapes.rs:spiral_configured] pub fn spiral_configured(center: Point, radius: f64, turns: f64, divergence: f64, inner_radius: f64, clockwise: bool) -> PathData
+- [shapes.rs:box3d] pub fn box3d(r: Rect, angle_x: f64, angle_y: f64, angle_z: f64, parallel_x: bool, parallel_y: bool, parallel_z: bool) -> PathData
+- [shapes.rs:rectangular_grid] pub fn rectangular_grid(r: Rect, (h_dividers, h_skew): (u32, f64), (v_dividers, v_skew): (u32, f64), frame: bool) -> Vec<PathData>
+- [shapes.rs:polar_grid] pub fn polar_grid(r: Rect, (concentric, c_skew): (u32, f64), (radial, r_skew): (u32, f64), compound: bool) -> Vec<PathData>
+- [snap.rs:snap_to_grid] pub fn snap_to_grid(v: f64, spacing: f64, origin: f64) -> f64
+- [snap.rs:snap_point_to_grid] pub fn snap_point_to_grid(p: Point, spacing: f64) -> Point
+- [snap.rs:Axis] pub enum Axis { X, Y }
+- [snap.rs:closest] pub fn closest(v: f64, targets: impl IntoIterator<Item = f64>, tol: f64) -> Option<(f64, f64)>
+
+## Invariants
+- [lib.rs:lib.rs] enforces `#![forbid(unsafe_code)]` across the crate.
+- [lib.rs:flatten] clamps per-curve tolerance to at least `length / (MAX_FLATTEN_PER_CURVE * MAX_FLATTEN_PER_CURVE)` and emits `PathEl::LineTo(to)` when curve coordinates or control-polygon length are non-finite or exceed `MAX_FLATTEN_LENGTH` (`1e60`).
+- [lib.rs:normalize_deg] normalizes angles into `(-180.0, 180.0]`; [lib.rs:constrain_axes] and [lib.rs:constrain_rotation] return `None` for non-finite angles or whole turns (`0.0` after normalization), and [lib.rs:constrain_angle_from] returns `v` unchanged when `v.hypot() < EPS`.
+- [anchors.rs:Anchors] maintains non-empty `Arc<Vec<Anchor>>` chunks of at most `CHUNK` (`256`) elements ([anchors.rs:Anchors::reindex], [anchors.rs:Anchors::insert]), uses copy-on-write (`Arc::make_mut`) on mutations, returns `Option` on [anchors.rs:Anchors::get]/[anchors.rs:Anchors::get_mut]/[anchors.rs:Anchors::get_range]/[anchors.rs:Anchors::try_remove], and panics on out-of-bounds [anchors.rs:Anchors::index]/[anchors.rs:Anchors::index_mut]/[anchors.rs:Anchors::remove]/[anchors.rs:Anchors::drain]/[anchors.rs:Anchors::splice].
+- [arc.rs:ArcPath::new] retains only segments with finite `measured_arclen` > `1e-9`; [arc.rs:ArcPath::at] wraps `s` with `rem_euclid` when closed and clamps to `[0.0, len]` when open (returning `(Point::ZERO, Vec2::new(1.0, 0.0))` if empty); [arc.rs:ArcPath::topmost] returns `None` for empty/non-finite paths or closed paths whose entire perimeter is topmost within tolerance.
+- [bez.rs:subpaths] drops single-element subpaths (`r.len() > 1`); [bez.rs:unit] falls back to `Vec2::new(1.0, 0.0)` when `v.hypot() <= 1e-12`.
+- [corners.rs:path_corners] emits [corners.rs:Corner] items in ascending anchor-index order (`Corner::index`), excluding `AnchorKind::Smooth` anchors, open subpath endpoints, sides with non-finite or `<= 1e-9` length, and angles with sine `<= 1e-6` (`MIN_SINE`).
+- [corners.rs:fitted_radii] clamps negative radii to `0.0` and caps each corner's radius via [corners.rs:Corner::max_radius_beside] so neighbouring corner cuts never overlap; [corners.rs:cut_corners] omits cuts with fitted radius `<= 1e-9` and splits each active cut corner into two `AnchorKind::Corner` anchors.
+- [curvature.rs:curvature_circle] Returns Err(NoCircle::Cusp) when any control point is non-finite, t is outside 0.0..=1.0, or the radial offset on a circular arc is zero or non-finite.
+- [curvature.rs:curvature_circle_on] Returns Err(NoCircle::Cusp) when seg >= sp.segment_count(), and Err(NoCircle::Corner) at t == 0.0 or t == 1.0 when a non-zero-length neighbor fails the smooth join check (AnchorKind::Smooth with both handles, no skipped zero-length segments, and turn < 90°, or turn within SMOOTH_TURN = 0.5°).
+- [curvature.rs:osculating] Returns Err(NoCircle::Cusp) when control polygon length is <= 0.0 or non-finite, or speed <= CUSP_SHARE * polygon (1e-9); returns Err(NoCircle::Straight) when control points are collinear, cross <= STRAIGHT_SIN * speed * dd.hypot().max(polygon) (1e-10), or center/radius is non-finite.
+- [curvature.rs:circular_arc] Matches only cubic segments turning 0 < turn <= MAX_ARC (FRAC_PI_2 * (1.0 + 1e-9)) with forward-pointing finite handles, end radii within RADIUS_TOL (1e-4), and handle lengths within HANDLE_TOL (1e-3) of 4/3 * tan(turn/4) * radius.
+- [hit.rs:polygon_covers_rect] Returns false unless path is a single straight-edged subpath forming a simple convex polygon (>= 3 vertices, consistent turn sign, total turning angle within 1e-6 of TAU), and checks all four corners of r.inflate(-tol, -tol) against fill_contains.
+- [hit.rs:fill_contains] Implicitly closes open subpaths before evaluating kurbo winding under FillRule::NonZero (w != 0) or FillRule::EvenOdd (w % 2 != 0).
+- [hit.rs:intersects_rect] Returns false when path.bounds() is None or non-degenerate bounds and r have intersect(r).area() <= 0.0; otherwise checks anchor containment and segment intersections with the four edges of r.
+- [path.rs:Anchor] Represents absent handles as equal to p (checked with distance > EPS; skipped in AnchorRepr serialization along with AnchorKind::Corner); set_handle and link_handle guard against non-finite outputs and length overflow via hypot.
+- [path.rs:with_anchor_budget] Enforces a thread-local anchor count cap (ANCHORS_LEFT) across SubPath::anchors deserialization via anchors_within, failing serde deserialization on exhaustion and restoring the prior budget on Drop.
+- [path.rs:SubPath::cut_at] Ignores out-of-range indices and open-path endpoints, returning vec![self.clone()] if anchors.len() < 2 or no cuts apply, and retracts handles at cut points as AnchorKind::Corner.
+- [path.rs:PathData::from_bezpath] Elevates QuadTo segments to cubics and on ClosePath merges a closing anchor within 1e-7 of the start anchor.
+- [path.rs:PathData::nearest] Only skips a segment via box_gap when p and all control points have coordinate magnitudes <= NEAREST_SKIP_LIMIT (1e100), subtracting a max * 1e-9 margin from box_gap.
+- [path.rs:measured_arclen] Returns 0.0 if any control point is non-finite or exceeds MEASURE_LIMIT (1e9) in |x| or |y|, or if kurbo::ParamCurveArclen::arclen yields a non-finite result.
+- [path.rs:segment_bounds] Uses ParamCurveExtrema::bounding_box only when all control point coordinates have magnitude <= EXTREMA_LIMIT (f64::MAX / 16.0); otherwise computes the control-point bounding box.
+- [projective.rs:Homography::from_array] Requires all 9 inputs to be finite and the resulting matrix invertible; when `det` is non-finite, scales by the `w`-row max magnitude `k > 0.0` and re-checks finiteness and invertibility.
+- [projective.rs:Homography::apply] Returns `None` when `w <= 1e-9 * k` (horizon cutoff relative to `w`-row max magnitude `k`) or when intermediate/final coordinates are non-finite.
+- [projective.rs:significant_det] Scale-invariant singularity check requiring `|det| > 1e-15 * largest` among the 6 determinant product terms (returns `false` if all terms are zero).
+- [projective.rs:Homography::inverse] Returns `None` unless `has_significant_det` holds and the computed inverse is finite with `has_significant_det` satisfied.
+- [projective.rs:Homography::checked_then_after] Returns `None` if any entry of `self.then_after(other)` is non-finite.
+- [projective.rs:Homography::conjugated] Requires `affine_is_invertible(a)` and returns `None` if the conjugated homography (or its `w`-row-normalized exponent-split fallback) has non-finite entries or is not invertible.
+- [projective.rs:Homography::affine_at] Returns `None` if `p` is beyond the horizon or the Jacobian `Affine` has non-finite entries.
+- [projective.rs:Homography::map_rect_bbox] Returns `None` if any of the 4 rectangle corners fails `apply`.
+- [recognize.rs:recognize] Returns `None` if `pts.len() < 2`, any point is non-finite, bounding box max extent `size < 2.0` or non-finite, or `path_len(pts)` is non-finite or `<= 0.0`; requires `chord <= 0.25 * size` for closed shapes (`Polygon`, `Rectangle`, `Ellipse`) and snaps near-equal width/height (`(w - h).abs() < 0.1 * w.max(h)`) to squares/circles.
+- [recognize.rs:resample] Resamples input strokes to at most 256 (`SAMPLES`) distance-spaced points before shape fitting.
+- [shapes.rs:ellipse_with_anchors] Clamps anchor count to at least 2 and scales non-zero bounds to match r.abs().
+- [shapes.rs:ellipse_arc] Falls back to ellipse(r) when mode is EllipseMode::Whole, angles are non-finite, or span is within 1e-9 of a full/empty turn (unless mode is EllipseMode::Arc); splits arcs into 1..=4 cubic pieces of at most 90 degrees each.
+- [shapes.rs:apply_shape_arc] Returns path unchanged if mode is EllipseMode::Whole, angles are non-finite, no subpath exists, or the subpath is open or has 0 segments; clamps fractional span du to (1e-6, 1.0 - 1e-6).
+- [shapes.rs:circle_through] Returns None if the cross product is NaN or abs(cross) <= 1e-10 * longest_side_sq, or if the computed center or radius is non-finite.
+- [shapes.rs:circle_through_points] Returns Some((center, radius)) only for 2 distinct points or 3 non-collinear points whose resulting center and positive radius are finite.
+- [shapes.rs:polygon] Clamps sides to at least 3; [shapes.rs:polygon_configured] clamps sides to 3..=1000, randomized to 0.0..=10.0, rounded (via contour_with_rounding) to -10.0..=10.0, and perturbed vertex radii to at least 0.01.
+- [shapes.rs:star] Clamps points to at least 2; [shapes.rs:star_configured] clamps points to 2..=1000, randomized to 0.0..=10.0, rounded (via contour_with_rounding) to -10.0..=10.0, and perturbed vertex radii to at least 0.01; [shapes.rs:straight_star_inner_radius] clamps points to at least 3.
+- [shapes.rs:enclosing_circle] Filters out non-finite points, returns None when empty or non-finite, shuffles deterministically with a fixed seed, and guarantees radius covers the farthest finite point from center.
+- [shapes.rs:convex_hull] Drops non-finite points, normalizes -0.0 to 0.0, deduplicates, and returns counter-clockwise hull vertices without collinear interior points.
+- [shapes.rs:arc_bbox] Clamps width and height to at least 1e-9 and reference index to 0..=8; [shapes.rs:arc] clamps slope to -100.0..=100.0.
+- [shapes.rs:CircularArc::checked] Enforces center.is_finite(), radius.is_finite(), radius > 0.0, sweep.is_finite(), sweep != 0.0, and sweep.abs() < TAU across CircularArc::{through, leaving, arriving}.
+- [shapes.rs:CircularArc::to_path] Splits the arc into 1..=4 cubic segments of at most a quarter turn each, preserving start and end points exactly.
+- [shapes.rs:spiral] Clamps decay_percent / 100.0 to 0.05..=0.9999 and reverses the subpath to start at the inner end; [shapes.rs:spiral_configured] clamps turns to 0.25..=50.0, divergence to 0.05..=20.0, inner_radius to 0.0..=0.99, radius to abs().max(0.01), and steps to 1..=200 (with finite fallbacks).
+- [shapes.rs:box3d] Falls back to rectangle(r) when width or height <= 1e-9 or no faces survive culling; clamps perspective divisor to at least 0.2 and sorts emitted faces back-to-front by average depth.
+- [shapes.rs:skewed] Clamps grid divider skew magnitude to GRID_SKEW_MAX (500.0) in rectangular_grid and polar_grid.
+- [snap.rs:snap_to_grid] Returns v unchanged when spacing <= 0.0.
+- [snap.rs:closest] Filters targets to those within abs(target - v) <= tol and returns the minimum-distance (target, delta) pair.
+
+## Side Effects
+- [path.rs:with_anchor_budget] Mutates thread-local ANCHORS_LEFT (std::cell::Cell<Option<usize>>) before/during/after running f and during SubPath::anchors deserialization in anchors_within.
+- [path.rs:PathData::bounds] Increments thread-local MEASURED_SEGMENTS (std::cell::Cell<u64>) via saturating_add by sp.segment_count() for each subpath measured.
+
+## Verification
+- Run: `cargo test -p vectorcraft-geom`

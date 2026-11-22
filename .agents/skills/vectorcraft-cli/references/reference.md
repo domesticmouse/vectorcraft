@@ -34,6 +34,7 @@ vectorcraft-cli mcp [--connect ADDR | --headless] \
 **Conflict rules for `mcp`:**
 - `--headless` cannot be combined with `--connect`.
 - `--safe-mode` cannot be combined with `--connect`.
+- `--allow-plugin-grants` implies `--headless` and cannot be combined with `--connect`.
 - `--automation-read-root` and `--automation-write-root` imply `--headless` and cannot be combined with `--connect` (start the desktop app itself with `--control <port> --automation-read-root DIR --automation-write-root DIR`) or with `--allow-plugin-grants`.
 
 ### `run`
@@ -141,7 +142,7 @@ vectorcraft-cli perf [--paths N] [--deep] [--native-io [--artboards 1..4]]
 
 ## 2. Step References (`$N` / `$last`)
 
-Implemented in `crates/engine/src/steps.rs` for both `vectorcraft-cli run` and MCP `command_batch`.
+Implemented in `crates/engine/src/steps.rs` for both `vectorcraft-cli run` and MCP `command_batch` (note: `run --commands` accepts either `"command"` or `"id"`, whereas MCP `command_batch` steps require `"id"`).
 
 - **Step index:** 0-based across all `--cmd`, `--commands`, and `--export` steps executed in the run (`app.open` from `--in` is before step 0).
 - **Syntax** (must match the entire JSON string value):

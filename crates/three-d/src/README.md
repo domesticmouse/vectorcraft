@@ -1,0 +1,169 @@
+# crates/three-d/src
+
+## Overview
+`crates/three-d/src` implements the `vectorcraft-three-d` crate (`#![forbid(unsafe_code)]`, depending on `vectorcraft-geom` and `vectorcraft-pathops`), providing portable 3D effect geometry and projected vector shading across the following layers:
+
+- **Revolve & curved end caps (`lib.rs`, `caps.rs`)**: `lib.rs` defines the crate root re-exports, `Revolve` configuration/sanitization, Euler/perspective/lighting helpers, surface UV mapping (`SurfaceCell`, `SurfaceQuads`), hole discovery (`HoleSearch`), partial-sweep cut-side region helpers (`cut_region`, `cut_loops`), and the main sweep driver `revolve_sweep`. `caps.rs` fits cubic Bezier rim arcs (`Ring`, `RingArc`) and curves adjoining face edges (`curve_edges`) with optional quad-strip `visibility_pieces` under strict face and curve budgets.
+- **Extrude, Bevel, Inflate, and Plane (`solid.rs` and child `./solid`)**: `solid.rs` defines shared public options and projection structs (`View`, `Bevel`, `BevelShape`, `BevelProfile`, `Extrude`, `Inflate`, `PlanarFace`, `Facet`, `DepthPlane`, `MapCell`, `SolidSurface`, `SurfaceKind`) and re-exports the `./solid` submodule's 3D solid geometry generation, inflation, projective/mesh face mapping, adaptive Bezier outline fitting, profile ring preparation, and side-wall UV unrolling (`build.rs`, `inflate.rs`, `face_map.rs`).
+- **Lighting, shading, meshes, and shadows (`lights.rs`, `shading.rs`, `mesh.rs`, `shadow.rs`)**: `lights.rs` provides bounded directional light sets (`Lights`, `MAX_LIGHTS`); `shading.rs` implements stepped `ClassicShading` (`ClassicSurface`) and vector gradients (`ShadeGradient`, `LightGradient`, `RgbGradient`); `mesh.rs` builds flat-shaded triangle `Mesh`/`MeshedSolid`/`SurfaceMesh` outputs via hole-bridging and ear-clipping triangulation; and `shadow.rs` projects and clips planar cast shadows (`ShadowCaster`, `ShadowPlane`, `SolidFaces`) for Extrude, Plane, Inflate, and Revolve objects.
+- **Vector visibility clipping (`visibility.rs`, `visibility_parts.rs`)**: `visibility_parts.rs` decomposes projected `Face` geometry into convex polygon `pieces` (splitting self-intersecting boundaries and triangulating with holes), and `visibility.rs` performs bounded front-to-back spatial-grid occlusion clipping (`visible_faces` -> `Vec<VisibleFace>`).
+- **Packaging blank extraction, folding, and rasterization (`fold.rs` and child `./fold`)**: `fold.rs` extracts planar-map packaging `Blank`s (`blanks`), classifying cuts, creases, holes, panels, hinges, and 15 `IssueCode` diagnostics under segment, panel, and spatial-grid budgets, and exposes the `./fold` submodules `pose.rs` (pure-CPU 3D rigid-pose folding solver, hinge-gap and collision checks) and `raster.rs` (projective scanline rasterizer for mipmapped prints).
+
+## Interface
+- [lib.rs:fold] Public submodule for 3D packaging blank folding and rasterization.
+- [lib.rs:solid] Re-exports public 3D solid types and builders: Bevel, BevelProfile, BevelShape, DepthPlane, Extrude, FaceMap, Facet, Inflate, MapCell, MeshFace, PlanarFace, SolidSurface, SurfaceKind, TOO_COMPLEX_SOLID, View, extrude, extrude_face_map, extrude_mesh_face, extrude_side_size, extrude_surfaces, inflate, inflate_each, inflate_together, plane, plane_face_map, plane_mesh_face.
+- [lib.rs:visibility] Re-exports VisibleFace and visible_faces.
+- [lib.rs:shading] Re-exports ClassicShading, ClassicSurface, LightGradient, RgbGradient, and ShadeGradient.
+- [lib.rs:lights] Re-exports Light, Lights, and MAX_LIGHTS.
+- [lib.rs:mesh] Re-exports Mesh, MeshedSolid, extrude_mesh, extrude_meshed, inflate_meshed, inflate_meshes, plane_mesh, revolve_mesh, and revolve_mesh_surface.
+- [lib.rs:shadow] Re-exports MAX_SHADOW_FACES, Shadow, ShadowCaster, ShadowPlane, ShadowPosition, SolidFaces, TOO_COMPLEX_SHADOW, extrude_shadowed, inflate_shadowed, plane_shadowed, revolve_facets_shadowed, and revolve_shadowed.
+- [lib.rs:MAX_OBJECT_FACES] Public usize constant (163_840, equal to MAX_SOLID_FACES / MAX_REVOLVE_FACES) bounding total faces per 3D effect object.
+- [lib.rs:Edge] Public enum (Left [default], Right) selecting which side of profile bounds the vertical revolve axis offsets from.
+- [lib.rs:Revolve] Public configuration struct (with Default) for revolve sweep angle, axis offset/edge, Euler rotations, perspective, segments, lighting/ambient, shading, end caps, fill rule, curve_samples, and map_surface.
+- [lib.rs:DEFAULT_LIGHT] Public (f64, f64) constant (125.264_389_682_754_65, 30.0) giving default light rotation and height in degrees.
+- [lib.rs:MAX_PERSPECTIVE] Public f64 constant (160.0) giving maximum perspective angle in degrees.
+- [lib.rs:perspective_from_strength] Public fn(f64) -> f64 converting legacy 0..1 perspective strength into a perspective angle in degrees.
+- [lib.rs:light_from_azimuth_elevation] Public fn(f64, f64) -> (f64, f64, bool) converting legacy (azimuth, elevation) into (light_rotation, light_height, light_behind).
+- [lib.rs:Revolve::rotation_planes] Public fn(self) -> [[[f64; 3]; 2]; 3] returning unit basis pairs for interactive Euler X/Y/Z rotation rings.
+- [lib.rs:Revolve::rotation_origin] Public fn(self, Rect) -> Point returning the fixed center of view rotation in document space.
+- [lib.rs:Revolve::view_axes] Public fn(self) -> [Point; 3] returning projected X/Y/Z unit axis vectors.
+- [lib.rs:Revolve::projected_axis] Public fn(self, Rect) -> [Point; 2] returning the projected vertical revolve axis endpoints.
+- [lib.rs:Revolve::light_direction] Public fn(self) -> [f64; 3] returning the directional light vector in view space.
+- [lib.rs:Revolve::light_orbits] Public fn(self) -> [[[f64; 3]; 3]; 2] returning light-guide orbit frames (center, cos basis, sin basis).
+- [lib.rs:Revolve::light_at_on_side] Public fn(self, Point) -> [f64; 2] mapping a 2D light-guide drag point to [light_rotation, light_height].
+- [lib.rs:Face] Public struct representing a projected 3D face (points, depth, normal, brightness, gradient, illumination, light_gradient, rgb_gradient, outline, cap, visibility_pieces, surface, plane) with pub fn path(&self) -> PathData.
+- [lib.rs:SurfaceCell] Public struct holding page: Vec<Point>, uv: Vec<Point>, and outward: bool for mapped side-surface coordinates.
+- [lib.rs:revolve_surface_size] Public fn(&PathData, Rect, Revolve) -> Option<(f64, f64)> computing unrolled (width, length) of the longest swept contour.
+- [lib.rs:revolve] Public fn(&PathData, Rect, Revolve) -> Result<Vec<Face>, String> evaluating a revolve surface into projected faces.
+- [lib.rs:revolve_facets] Public fn(&PathData, Rect, Revolve) -> Result<Vec<Facet>, String> converting revolve(&PathData, Rect, Revolve) faces via Facet::of_face.
+- [lib.rs:revolve_curve_samples] Public fn<'a>(impl IntoIterator<Item = &'a PathData>, Revolve) -> Result<usize, String> computing a uniform curve sample count within face/profile budgets before building faces.
+- [lib.rs:revolve_surface_faces] Crate-internal pub(crate) fn populating pre-projection Face3 faces and SurfaceQuads without drawing.
+- [lib.rs:SurfaceQuads] Crate-internal pub(crate) type alias Vec<(usize, [Point; 4])> mapping face indices to surface UV corners.
+- [caps.rs:RingArc] Crate-internal (`pub(super)`) struct storing fitted `CubicBez` segments and sampled projected `Point`s for one revolve step of a cap rim.
+- [caps.rs:Ring] Crate-internal (`pub(super)`) struct with `pub arcs: Vec<RingArc>`, `Ring::new(end: Point, bounds: Rect, o: Revolve, steps: usize, budget: &mut usize) -> Result<Self, String>`, and `Ring::face(&self, bounds: Rect, o: Revolve, light: V3, outward: f64) -> Result<Option<Face>, String>`.
+- [caps.rs:curve_edges] Crate-internal (`pub(super)`) fn(&mut Face, &[(usize, &RingArc, bool)]) substituting `RingArc` cubic outlines onto matching face edges and optionally populating quad-strip `visibility_pieces`.
+- [fold.rs:MAX_PANELS] Public constant (256) capping the maximum panels per blank.
+- [fold.rs:MAX_SEGMENTS] Public constant (SHAPE_BUILDER_MAX_SEGMENTS) capping total usable fold-line segments.
+- [fold.rs:LineKind] Public enum (Cut, Crease, PartialCut, Perforation) with fold_angle(self) -> Option<f64> returning None for Cut, Some(90.0) for Crease/Perforation, and Some(-90.0) for PartialCut.
+- [fold.rs:FoldLine] Public struct holding path: PathData, kind: LineKind, and key: u64.
+- [fold.rs:Blank] Public struct holding panels: Vec<Panel>, hinges: Vec<Hinge>, and holes: Vec<PathData>.
+- [fold.rs:Panel] Public struct holding outline: PathData and area: f64, with point_inside(&self) -> Option<Point>.
+- [fold.rs:Hinge] Public struct holding a: usize, b: usize, from: Point, to: Point, keys: Vec<u64>, straight: bool, and angle: f64.
+- [fold.rs:IssueCode] Public enum (NoCut, Open, LooseEnd, Gap, TooComplex, CutOverCrease, Duplicate, DanglingCrease, NoSplit, Outside, NotStraight, Sliver, Ambiguous, LoosePanel, NonPrinting) with ALL: [IssueCode; 15], id(self) -> &'static str, and is_error(self) -> bool.
+- [fold.rs:Issue] Public struct holding code: IssueCode, keys: Vec<u64>, and at: Option<Point>.
+- [fold.rs:blanks] Public fn(&[FoldLine], f64) -> (Vec<Blank>, Vec<Issue>) building packaging blanks and sorted validation issues from fold lines.
+- [fold.rs:base_panel] Public fn(&[Panel]) -> Option<usize> selecting a blank's largest-area base panel with deterministic tie-breaking.
+- [fold.rs:raster] Public submodule re-exporting crates/three-d/src/fold/raster.rs.
+- [fold.rs:pose] Public re-exports from fold::pose: Folded, FoldedHinge, FoldedPanel, MAX_POLYGON_POINTS, Pose, fold, panel_at, pick, and polygon.
+- [lights.rs:MAX_LIGHTS] Public constant (10) bounding the maximum number of directional lights.
+- [lights.rs:Light] Public struct (rotation, height, behind, color, intensity, softness) with Default, direction(), and crate-internal sanitized() and direct().
+- [lights.rs:Lights] Public fixed-capacity collection of sanitized Light entries with new(&[Light]) -> Result<Self, String> and iter().
+- [mesh.rs:Mesh] Public triangle mesh struct (positions, normals, triangles) with is_empty(), bounds(), and join().
+- [mesh.rs:MeshedSolid] Public struct pairing Vec<Facet> with unprojected faces and mesh() -> Result<Mesh, String>.
+- [mesh.rs:SurfaceMesh] Public type alias (Mesh, Vec<Option<[Point; 3]>>) pairing a mesh with per-triangle surface UVs.
+- [mesh.rs:extrude_mesh] Public fn(&PathData, FillRule, Rect, Extrude, View) -> Result<Mesh, String>.
+- [mesh.rs:plane_mesh] Public fn(&PathData, FillRule, Rect, View) -> Result<Mesh, String>.
+- [mesh.rs:inflate_meshes] Public fn(&[(&PathData, FillRule)], Rect, Inflate, View) -> impl Iterator<Item = Result<Mesh, String>>.
+- [mesh.rs:extrude_meshed] Public fn(&PathData, FillRule, Rect, Extrude, View) -> Result<MeshedSolid, String>.
+- [mesh.rs:inflate_meshed] Public fn(&[(&PathData, FillRule)], Rect, Inflate, View) -> impl Iterator<Item = Result<MeshedSolid, String>>.
+- [mesh.rs:revolve_mesh] Public fn(&PathData, FillRule, Rect, Revolve) -> Result<Mesh, String>.
+- [mesh.rs:revolve_mesh_surface] Public fn(&PathData, FillRule, Rect, Revolve) -> Result<SurfaceMesh, String>.
+- [mesh.rs:newell] Crate-internal fn(&[Vec<V3>]) -> V3 computing Newell area-weighted normal.
+- [mesh.rs:triangulate] Crate-internal fn(&[Vec<V3>], V3, &mut usize) -> Result<Vec<[V3; 3]>, String>.
+- [mesh.rs:flat_triangles] Crate-internal fn(&[Vec<Point>], &mut usize, usize) -> Option<Vec<[Point; 3]>>.
+- [shading.rs:ClassicSurface] Public enum (Wireframe, NoShading, Diffuse, Plastic) with ALL, id(), and parse().
+- [shading.rs:ClassicShading] Public struct (surface, ambient, highlight_intensity, highlight_size, blend_steps) with Default and tone().
+- [shading.rs:ShadeGradient] Public struct (start, end, brightness) with at(), and crate-internal triangle().
+- [shading.rs:LightGradient] Public struct (diffuse, ambient, color) with at(), stops(), and crate-internal is_finite().
+- [shading.rs:RgbGradient] Public struct (channels: [ShadeGradient; 3]) with at(), and crate-internal triangle() and is_finite().
+- [shadow.rs:ShadowPosition] Public enum (Behind, Below) with ALL, id(), and parse().
+- [shadow.rs:Shadow] Public struct (position, distance, bounds, softness) with Default.
+- [shadow.rs:MAX_SHADOW_BLUR] Public constant (1000.0) capping shadow blur radius in points.
+- [shadow.rs:MAX_SHADOW_FACES] Public constant (2 * MAX_SOLID_FACES) capping faces gathered in ShadowCaster.
+- [shadow.rs:TOO_COMPLEX_SHADOW] Public error string constant returned when shadow face count exceeds MAX_SHADOW_FACES.
+- [shadow.rs:Projection] Crate-internal struct holding view: Revolve, origin: Point, and eye: Option<f64>.
+- [shadow.rs:ShadowPlane] Public struct describing a cast shadow plane with blur(&self) -> f64.
+- [shadow.rs:ShadowCaster] Public struct with new(), len(), is_empty(), extrude(), plane(), inflate(), revolve(), add_solid(), path(), shadow_plane(), and path_on().
+- [shadow.rs:SolidFaces] Public struct holding kept pre-projection faces and Projection for deferred shadow casting.
+- [shadow.rs:extrude_shadowed] Public fn(&PathData, FillRule, Rect, Extrude, View) -> Result<(Vec<Facet>, SolidFaces), String>.
+- [shadow.rs:plane_shadowed] Public fn(&PathData, FillRule, Rect, View) -> Result<(Vec<Facet>, SolidFaces), String>.
+- [shadow.rs:inflate_shadowed] Public fn(&[(&PathData, FillRule)], Rect, Inflate, View) -> impl Iterator<Item = Result<(Vec<Facet>, SolidFaces), String>>.
+- [shadow.rs:revolve_shadowed] Public fn(&PathData, Rect, Revolve) -> Result<(Vec<Face>, SolidFaces), String>.
+- [shadow.rs:revolve_facets_shadowed] Public fn(&PathData, Rect, Revolve) -> Result<(Vec<Facet>, SolidFaces), String>.
+- [solid.rs:View] Public struct holding rotation, perspective, and directional light settings, with Default and pub fn has_colored_lights(self) -> bool.
+- [solid.rs:BevelShape] Public enum (Classic, Rounded, Cove, Step, Ogee, Custom(BevelProfile)) with ALL, id(), and parse().
+- [solid.rs:BevelProfile] Public Copy struct storing up to MAX_POINTS (64) quantized (u16, u16) cross-section points, with new() and points().
+- [solid.rs:Bevel] Public struct configuring bevel shape, width, height, repeat, space, inside, and both_sides (with Default).
+- [solid.rs:Extrude] Public struct configuring depth, twist, taper, cap, bevel, hidden, map_surfaces, and map_surface (with Default).
+- [solid.rs:MapCell] Public struct mapping a facet onto a numbered surface (surface: usize, page: Vec<Point>, uv: Vec<Point>).
+- [solid.rs:SurfaceKind] Public enum classifying numbered solid surfaces (End(PlanarFace), Wall, Bevel, Side).
+- [solid.rs:SolidSurface] Public struct describing a numbered surface's kind, flat width/height, and optional center.
+- [solid.rs:Inflate] Public struct configuring depth, volume, both_sides, twist, taper, cap, and map_surface (with Default).
+- [solid.rs:PlanarFace] Public enum (Front, Back, Side) with ALL, id(), and parse().
+- [solid.rs:Facet] Public projected polygon struct (contours, depth, brightness, illumination, normal, rgb_gradient, outline, side, away, end, surface, membrane, plane, cell) with depth_at(), thickness(), path(), and pub(crate) fn of_face(crate::Face) -> Self.
+- [solid.rs:DepthPlane] Public struct (normal, offset, center, eye) with pub fn depth_at(&self, p: Point) -> Option<f64>.
+- [solid.rs:TOO_COMPLEX_SOLID] Public re-export of rings::TOO_COMPLEX_SURFACE; solid.rs also re-exports public items from build (extrude, extrude_side_size, extrude_surfaces, plane), face_map (FaceMap, MeshFace, extrude_face_map, extrude_mesh_face, plane_face_map, plane_mesh_face), and inflate (inflate, inflate_each, inflate_together), plus pub(crate) Face3, Keep, extrude_faces, plane_faces, inflate_faces (and #[cfg(test)] pub(crate) EXTRUDED, PLANES, INFLATED, PUFFED, SOLVE_FIRST).
+- [visibility.rs:VisibleFace] Public struct holding clipped/visible PathData, brightness, depth, illumination, and optional ShadeGradient, LightGradient, and RgbGradient.
+- [visibility.rs:visible_faces] Public fn(&[Face]) -> Result<Vec<VisibleFace>, String> performing back-to-front vector occlusion clipping on projected faces.
+- [visibility_parts.rs:pieces] pub(super) fn(&Face, f64, &mut usize) -> Result<Vec<Vec<Point>>, String> decomposing a Face into convex polygon pieces for visibility clipping.
+
+### Subdirectories
+- [fold](./fold/README.md) — Pure-CPU 3D folding solver (`pose.rs`) and projective scanline rasterizer (`raster.rs`) for `Blank` panels, hinges, and mipmapped prints.
+- [solid](./solid/README.md) — Implements 3D solid geometry generation, inflation, projective/mesh face mapping, adaptive Bezier outline fitting, profile ring preparation, and side-wall UV unrolling under strict complexity budgets for `crates/three-d/src/solid`.
+
+## Invariants
+- [lib.rs:#![forbid(unsafe_code)]] Forbids all unsafe code across the crate.
+- [lib.rs:Revolve::sanitized] Clamps and replaces non-finite inputs with defaults (angle 0..=360, offset 0..=1e5, rotations -360..=360, perspective 0..=MAX_PERSPECTIVE [160.0], segments 8..=128, light_rotation wrapped to [-180, 180), light_height 0..=90, light_intensity 0..=1, light_softness 0..=1, light_color channels 0..=1, ambient 0..=2); [lib.rs:Revolve::steps] guarantees at least 1 step.
+- [lib.rs:perspective_scale] Clamps (eye - z) to at least eye * 1e-3 so points reaching or passing the eye sphere cannot invert or divide by zero.
+- [lib.rs:brightness] and [lib.rs:illumination] Return 1.0 / [1.0; 3] when shade is false, and clamp per-channel illumination to 0.0..=1.0.
+- [lib.rs:revolve_curve_samples] Enforces MAX_PROFILE_POINTS (16_384) on anchors and contours and MAX_REVOLVE_FACES (163_840) across all paths, returning CURVE_SAMPLES (16) or scaling down to at least MIN_CURVE_SAMPLES (4), or returning Err(TOO_COMPLEX_PROFILE / TOO_COMPLEX_SURFACE) before generating faces.
+- [lib.rs:HoleSearch] Caps subpath count at MAX_PROFILE_POINTS (16_384), grid dimensions at 1..=MAX_HOLE_GRID (256), and total grid/winding/intersection operations at MAX_HOLE_WORK (16_000_000), returning Err(TOO_COMPLEX_PROFILE) if exceeded.
+- [lib.rs:revolve_face_limit] Caps mesh face count at MAX_REVOLVE_FACES (163_840) plus o.steps().saturating_mul(2) when map_surface is enabled (accounting for an extra ring_cut edge).
+- [lib.rs:project_face] Drops degenerate faces (normal.dot(normal) < 0.5 or projected area.abs() < 1e-10), orients normals toward the viewer (normal.2 >= 0.0), returns Err on non-finite projected points, and omits DepthPlane when any vertex is within e * 1e-3 of the eye or > 1e-3 off the best-fit plane.
+- [lib.rs:keep_profile] Rejects non-finite profile coordinates or coordinates with abs() > 1e8 with Err.
+- [lib.rs:cut_region] and [lib.rs:cut_loops] Filter out loops with fewer than 3 vertices or ring_area(l).abs() <= 1e-10.
+- [lib.rs:lose_mesh] Propagates Err when draw is false; when draw is true, drops the mesh (*mesh = None) and records the error in lost so drawn face generation can continue.
+- [lib.rs:revolve_sweep] Rejects bounds and profile edge coordinates that are non-finite or abs() > 1e8 with Err, clamps explicit options.curve_samples to 1..=CURVE_SAMPLES (16), and enforces MAX_PROFILE_POINTS on subpath segments, drawn profile points, and kept mesh profile points (excluding the extra cut point inserted by ring_cut).
+- [lib.rs:revolve_sweep] Enforces face_limit (revolve_face_limit(o)) on kept mesh faces (mesh.len() > face_limit) and emitted drawn faces (mesh_cost > face_limit, counting each cap as steps work); when draw is true, mesh errors (HoleSearch::new, search.parts, keep_profile, or mesh point/face limit overflow) invoke [lib.rs:lose_mesh] to return drawn faces alongside Option<String>, while draw overflow or draw == false errors return Err; sorts returned Faces by depth via f64::total_cmp.
+- [caps.rs:fit_arc] Subdivides cubic arc approximations recursively up to depth < 10 until sample error at t = 0.25, 0.5, 0.75 is <= CURVE_TOLERANCE (0.001), and increments *budget, returning Err if *budget > MAX_RING_CURVES (32_768).
+- [caps.rs:Ring::new] Computes at least 1 dense visibility sample per step ((512.0 * o.angle / 360.0 / steps as f64).ceil().max(1.0) as usize) and reuses the same RingArc curves and points for caps and adjoining body faces.
+- [caps.rs:Ring::face] Returns Ok(None) if project_face returns None, self.arcs has no first point, or path.area().abs() < 1e-10; otherwise sets face.cap = true and selects self.near when o.rotate(V3(0.0, outward, 0.0)).2 >= 0.0 else self.far.
+- [caps.rs:curve_edges] For 4-point faces with curved edges at indices 1 and 3, sets face.visibility_pieces to radial quad strips only when strip signed areas do not mix > 1e-10 and < -1e-10, and pops the duplicated closing vertex from face.points after closing the BezPath.
+- [fold.rs:blanks] Non-finite or <= 0.0 tolerance falls back to DEFAULT_PRECISION; subpaths are filtered by [fold.rs:usable] to require >= 2 anchors with finite p, h_in, and h_out.
+- [fold.rs:blanks] Enforces segment budget <= MAX_SEGMENTS and gap-candidate budget <= MAX_GAP_CANDIDATES (1 << 24) via [fold.rs:gap_work_fits], returning empty blanks with IssueCode::TooComplex on overflow or planar-map failure, NoCut when cuts are empty, and Open when no blanks enclose material.
+- [fold.rs:Context::build] Returns empty blanks and emits IssueCode::TooComplex if any built blank exceeds MAX_PANELS (256) panels.
+- [fold.rs:Issue::new] Sorts and deduplicates issue keys; [fold.rs:sorted] orders returned issues deterministically by IssueCode.
+- [fold.rs:Cells] Spatial grid clamps cell indices to [-CELL_LIMIT, CELL_LIMIT] (1_048_576.0) and routes items exceeding SPAN (1024) cells or total CELL_ENTRIES (1 << 21) into a fallback wide list to bound memory.
+- [fold.rs:Context::hinge] Requires longest-piece chord length > 1e-9 (non-NaN), finite extent hi - lo >= tolerance, and total arclength >= tolerance (else emits IssueCode::NoSplit); sets straight = true only if all segments stay within tolerance perpendicular to the longest piece, and [fold.rs:Context::edges] orders panel indices so a < b.
+- [fold.rs:base_panel] Returns None when no panel has a finite area; ties within 1e-9 * top.abs() of the max area are broken by minimum (point_in.y, point_in.x) via total_cmp.
+- [fold.rs:bridges] Uses an explicit iterative stack rather than recursion to identify graph bridges without stack overflow.
+- [fold.rs:chains] Clamps spatial node keys at NEAR (1e-6) to [-1e15, 1e15] so +/-1 neighbor lookups cannot overflow i64.
+- [lights.rs:Light::sanitized] Normalizes rotation into [-180.0, 180.0) (after finite check in [-1e6, 1e6]) and clamps height to 0.0..=90.0 and color, intensity, and softness to 0.0..=1.0.
+- [lights.rs:Lights::new] Requires 1..=MAX_LIGHTS (1..=10) lights, returning Err on empty or oversized slices, and sanitizes every stored Light.
+- [mesh.rs:spend] Caps triangulation steps at MAX_WORK (400_000_000) via saturating addition, returning Err when exceeded; [mesh.rs:flat_triangles] further caps work to budget.min(MAX_WORK) and returns None on budget overflow or crossing holes.
+- [mesh.rs:mesh_on] Skips faces with normal squared length < 0.5 and triangles with cross-product squared length < 1e-24, flips triangle winding to align with the face normal, converts view-space y-down to mesh y-up, and rejects vertex counts exceeding u32::MAX.
+- [mesh.rs:triangulate_keeping] Deduplicates adjacent ring points within 1e-9, ignores rings with < 3 points or area.abs() <= 1e-12, assigns holes to smallest enclosing outlines sorted rightmost-first, and rejects crossing holes or unbridgeable holes with Err.
+- [mesh.rs:clip] Ear-clips rings and falls back to fan triangulation when tried > left (self-crossing rings).
+- [shading.rs:ClassicShading::tone] Returns (1.0, 0.0) for Wireframe/NoShading or non-finite results, clamps inputs to 0.0..=1.0 and blend_steps to 1..=256, and rounds outputs to discrete blend_steps levels in [0.0, 1.0].
+- [shading.rs:ShadeGradient::triangle] Returns None for non-3-point slices, degenerate triangles (det.abs() < 1e-10), near-constant brightness (hi - lo < 1e-10 or g.hypot2() < 1e-30), or non-finite endpoints.
+- [shading.rs:LightGradient::stops] Produces at most 5 sorted, 1e-10-deduplicated gradient stops (endpoints 0.0 and 1.0 plus up to 3 channel-saturation points) with clamped [0.0, 1.0] RGB factors.
+- [shadow.rs:Shadow::sanitized] Clamps distance to 0.0..=1.0, bounds to 0.1..=4.0, and softness to 0.0..=1.0 with finite fallbacks.
+- [shadow.rs:ShadowCaster::add] Enforces self.faces.len() + faces.len() <= MAX_SHADOW_FACES (2 * MAX_SOLID_FACES), returning Err(TOO_COMPLEX_SHADOW) on overflow, and preserves the first non-empty solid's Projection.
+- [shadow.rs:ShadowCaster::shadow_plane] Returns None when no projection or corners exist, shading is off or first light intensity <= 0.0, or light-to-plane cosine is non-finite or < MIN_LIGHT (1e-3); clamps blur to MAX_SHADOW_BLUR (1000.0) or 0.0 if non-finite.
+- [shadow.rs:ShadowCaster::path_on] Clips projected contours to [-half, half] on both axes, reverses contours with negative total signed area for nonzero fill, drops degenerate contours via flat_area (non-finite or area.abs() <= 1e-14 * size), and returns None if no subpaths remain.
+- [solid.rs:BevelProfile::new] Returns None unless points.len() is in 2..=MAX_POINTS (64), all shares lie in 0.0..=1.0, points[0] is within 1e-6 of (0, 0), and the last point is within 1e-6 of (1, 1); quantizes coordinates to 1/32,768 (ONE = 1 << 15) and pins endpoints to (0, 0) and (ONE, ONE).
+- [solid.rs:DepthPlane::depth_at] Returns None when the plane is edge-on (denominator abs <= 1e-9), when perspective depth z >= eye, or when the computed depth is non-finite.
+- [solid.rs:Facet::of_face] Attaches a MapCell (surface: 0) only when face.surface has outward == true and !face.cap, and always leaves end and surface as None.
+- [solid.rs:Extrude::sanitized] Clamps finite fields (fallback on non-finite) to depth 0.0..=2000.0 (50.0), twist 0.0..=360.0 (0.0), taper 0.01..=1.0 (1.0), and bevel width/height 0.0..=1000.0 (4.0), repeat 1..=32, space 0.0..=0.9 (0.0); [solid.rs:Inflate::sanitized] clamps depth 0.0..=2000.0 (0.0), volume 0.0..=100.0 (50.0), twist 0.0..=360.0 (0.0), and taper 0.01..=1.0 (1.0).
+- [visibility.rs:visible_faces] Returns Err if faces.len() > MAX_FACES, any polygon/piece exceeds 1026 points, total input or output anchors exceed MAX_OUTPUT_POINTS (262_144), any float/gradient/coordinate is non-finite, or any coordinate has abs() > 1e8; returns Ok(vec![]) if total bounds have width <= 0.0 or height <= 0.0.
+- [visibility.rs:visible_faces] Uses a 32x32 (GRID) spatial grid in front-to-back order (reversing out at the end) while enforcing MAX_GRID_REFS (2_000_000), MAX_WORK (16_000_000), and MAX_FRAGMENTS (1024 per face), skips grid insertion for fully covered faces, and preserves face.path() when unclipped.
+- [visibility.rs:clean] Deduplicates adjacent/closing points within epsilon, drops rings with < 3 points or abs(area) <= epsilon * epsilon, and reverses negative-area rings; [visibility.rs:subtract] uses separating-axis early exit (epsilon * edge length) and enforces MAX_WORK before splitting.
+- [visibility_parts.rs:pieces] Requires every <= 128-edge fan sector of a cap face (face.cap) to satisfy convex(&points, epsilon), returning Err otherwise.
+- [visibility_parts.rs:triangulate] Splits self-intersecting boundaries up to recursion depth < 8 before ear-clipping and errors on depth >= 8, missing ears, or work > MAX_WORK (16_000_000); [visibility_parts.rs:with_holes] pre-charges work by 4 * corners^2 against MAX_WORK before calling crate::mesh::triangulate.
+
+## Side Effects
+- [lib.rs:REVOLVED] and [lib.rs:revolve_sweep] Under #[cfg(test)], [lib.rs:REVOLVED] declares a thread_local! Cell<usize> counter incremented by [lib.rs:revolve_sweep] to track swept Revolve surfaces; no file I/O, network, or production global state mutations exist in these files.
+- Child `./solid` test-only instrumentation: [build.rs:EXTRUDED], [build.rs:PLANES], [inflate.rs:PUFFED], [inflate.rs:INFLATED], [inflate.rs:GRID_WORK], [inflate.rs:FLAT_WORK], and [inflate.rs:SOLVE_FIRST] are #[cfg(test)] thread-local Cell counters/flags read or updated by solid build/inflate entry points with no production I/O, network, or global state mutations.
+
+## Verification
+- Run: `cargo test -p vectorcraft-three-d`

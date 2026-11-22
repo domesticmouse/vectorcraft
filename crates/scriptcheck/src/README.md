@@ -1,0 +1,175 @@
+# crates/scriptcheck/src
+
+## Overview
+`crates/scriptcheck/src` implements `vectorcraft-scriptcheck`, a `#![forbid(unsafe_code)]` static analyzer (depending on `unicode-properties`) that inspects ExtendScript/reference-app scripts without executing them and produces a deterministic `Report` under configurable `Limits`:
+
+- **Entry & Pipeline (`lib.rs`)**: Exposes `check`, `Limits`, `Kind`, `Need`, and re-exported loader/report types. Pre-classifies inputs (`is_compiled`, `is_text`, `decode`), short-circuits oversized, compiled (`.jsxbin` / `@JSXBIN@`), non-text, or ES-module inputs, performs bounded fixed-point propagation of `Known` bindings across the root script and followed `#include` files (or local convergence via `settle` when `loader` is `None`), and finishes the report.
+- **Lexing (`lex.rs`)**: Non-recursive ExtendScript/ES3/E4X `Lexer` producing contiguous `Token`s while tracking line-break styles (`Breaks`), bounded bracket/ternary/XML nesting, Unicode identifier characters (`ident_start`, `ident_part`), code-point escapes (`escape`), expression contexts (`expr_after`), and directive vs. private-name `#` lines (`private_line`).
+- **Analysis (`analyze.rs` & `./analyze/`)**: Performs identifier `\u`-escape normalization (`unescaped`) and non-recursive single-pass token analysis (`scan`) over a 4-token lookback window, tracking scopes, `Known` variable/`File` bindings, DOM member chains, directives, features, and syntax/bracket problems. Delegates shared significant-token helpers (`sig.rs`), hoisted function/variable declaration pre-pass (`declared.rs`), and ExtendScript platform feature and post-ES3 syntax recognition (`features.rs`) to `./analyze/README.md`.
+- **Catalogs & Directives (`catalog.rs`, `directives.rs`)**: Defines known ExtendScript directives, built-in objects, file/folder/UI/external-API/DOM-root symbol catalogs, and `FeatureId`-to-`Need` mappings; parses `#` / `//@` directives (`parse`), `#target` specifiers (`target`), and `;`-delimited `#includepath` lists (`include_paths`).
+- **Include Resolution (`includes.rs`)**: Iteratively follows `#include` directives via `follow` using a caller-supplied `Loader`, validating candidate relative paths (`candidates`), enforcing byte/count/depth/lookup limits, detecting direct and indirect cycles with iterative Tarjan SCC (`components`), or recording unread includes via `not_read` when no loader is provided.
+- **Tallying & Reporting (`report.rs`)**: Accumulates bounded counts, line lists, truncated string echoes (`echo` / `echo_cow`), and problems (`PROBLEMS`, `OUTSIDE`) into `Acc`, assembling a deterministically ordered `Report`.
+
+## Interface
+- [lib.rs:check] pub fn check(name: &str, bytes: &[u8], loader: Option<&mut dyn Loader>, limits: &Limits) -> Report
+- [lib.rs:Limits] pub struct Limits { pub file_bytes: usize, pub total_bytes: usize, pub includes: usize, pub include_depth: usize, pub lookups: usize, pub nesting: usize, pub entries: usize, pub lines: usize, pub echo: usize } (implements Default)
+- [lib.rs:Kind] pub enum Kind { Script, Compiled, Module, NotText, TooLarge } with pub fn id(self) -> &'static str
+- [lib.rs:Need] pub enum Need { Language, Dom, Files, MenuCommands, Dialogs, HostOnly } with pub const ALL: [Need; 6] and pub fn id(self) -> &'static str
+- [lib.rs:Loaded] pub use includes::{Loaded, Loader}
+- [lib.rs:Loader] pub use includes::{Loaded, Loader}
+- [lib.rs:Directive] pub use report::{Directive, Feature, Include, IncludeStatus, MenuString, Named, Outside, Problem, Report, Target}
+- [lib.rs:Feature] pub use report::Feature
+- [lib.rs:Include] pub use report::Include
+- [lib.rs:IncludeStatus] pub use report::IncludeStatus
+- [lib.rs:MenuString] pub use report::MenuString
+- [lib.rs:Named] pub use report::Named
+- [lib.rs:Outside] pub use report::Outside
+- [lib.rs:Problem] pub use report::Problem
+- [lib.rs:Report] pub use report::Report
+- [lib.rs:Target] pub use report::Target
+- [lib.rs:OUTSIDE] pub use report::OUTSIDE
+- [lib.rs:PROBLEMS] pub use report::PROBLEMS
+- [lib.rs:base_name] pub(crate) fn base_name(name: &str) -> &str
+- [lib.rs:is_compiled] pub(crate) fn is_compiled(name: &str, bytes: &[u8]) -> bool
+- [lib.rs:is_text] pub(crate) fn is_text(bytes: &[u8]) -> bool
+- [lib.rs:decode] pub(crate) fn decode(bytes: &[u8]) -> (std::borrow::Cow<'_, str>, bool)
+- [analyze.rs:Declared] pub(crate) re-export of declared::Declared
+- [analyze.rs:declarations] pub(crate) re-export of declared::declarations
+- [analyze.rs:IncludeRef] pub(crate) struct with pub value: String, pub line: usize, pub paths: Rc<[String]>
+- [analyze.rs:Known] pub(crate) struct tracking bound: HashMap<String, String> and files: HashSet<String>, with pub methods len(&self) -> usize and add(&mut self, other: Known, entries: usize)
+- [analyze.rs:Scan] pub(crate) struct with pub includes: Vec<IncludeRef>, pub module: bool, pub lines: usize, pub known: Known
+- [analyze.rs:scan] pub(crate) fn scan<'s>(src: &'s str, declared: &Declared<'s>, braced: &[Braced], file: Option<&str>, paths: Rc<[String]>, known: &Known, acc: &mut Acc) -> Scan
+- [analyze.rs:Braced] pub(crate) type alias for (usize, String)
+- [analyze.rs:unescaped] pub(crate) fn unescaped<'a>(src: Cow<'a, str>, acc: &mut Acc) -> (Cow<'a, str>, Vec<Braced>)
+- [catalog.rs:DIRECTIVES] pub(crate) const DIRECTIVES: &[&str]
+- [catalog.rs:DOLLAR] pub(crate) const DOLLAR: &str
+- [catalog.rs:DOLLAR_ENV] pub(crate) const DOLLAR_ENV: &[&str]
+- [catalog.rs:DOLLAR_EVAL_FILE] pub(crate) const DOLLAR_EVAL_FILE: &str
+- [catalog.rs:NOTIFY] pub(crate) const NOTIFY: &[&str]
+- [catalog.rs:LOCALIZE] pub(crate) const LOCALIZE: &[&str]
+- [catalog.rs:UNIT_VALUE] pub(crate) const UNIT_VALUE: &str
+- [catalog.rs:FILE] pub(crate) const FILE: &str
+- [catalog.rs:FOLDER] pub(crate) const FOLDER: &str
+- [catalog.rs:FILE_READS] pub(crate) const FILE_READS: &[&str]
+- [catalog.rs:FOLDER_READS] pub(crate) const FOLDER_READS: &[&str]
+- [catalog.rs:FILE_WRITES] pub(crate) const FILE_WRITES: &[&str]
+- [catalog.rs:FILE_SETTERS] pub(crate) const FILE_SETTERS: &[&str]
+- [catalog.rs:FILE_DIALOGS] pub(crate) const FILE_DIALOGS: &[&str]
+- [catalog.rs:FOLDER_DIALOGS] pub(crate) const FOLDER_DIALOGS: &[&str]
+- [catalog.rs:INSTANCE_DIALOGS] pub(crate) const INSTANCE_DIALOGS: &[&str]
+- [catalog.rs:FOLDER_PLACES] pub(crate) const FOLDER_PLACES: &[&str]
+- [catalog.rs:EXECUTE] pub(crate) const EXECUTE: &str
+- [catalog.rs:OPEN] pub(crate) const OPEN: &str
+- [catalog.rs:WRITE_MODES] pub(crate) const WRITE_MODES: &[&str]
+- [catalog.rs:WINDOW] pub(crate) const WINDOW: &str
+- [catalog.rs:ON_DRAW] pub(crate) const ON_DRAW: &str
+- [catalog.rs:DRAWING] pub(crate) const DRAWING: &[&str]
+- [catalog.rs:BRIDGE_TALK] pub(crate) const BRIDGE_TALK: &str
+- [catalog.rs:SOCKET] pub(crate) const SOCKET: &str
+- [catalog.rs:EXTERNAL_OBJECT] pub(crate) const EXTERNAL_OBJECT: &str
+- [catalog.rs:XMP] pub(crate) const XMP: &[&str]
+- [catalog.rs:XML] pub(crate) const XML: &[&str]
+- [catalog.rs:OPERATORS] pub(crate) const OPERATORS: &[&str]
+- [catalog.rs:REFLECT] pub(crate) const REFLECT: &str
+- [catalog.rs:DOM_ROOTS] pub(crate) const DOM_ROOTS: [&str; 4]
+- [catalog.rs:MENU_COMMAND] pub(crate) const MENU_COMMAND: &str
+- [catalog.rs:ACTIONS] pub(crate) const ACTIONS: &[&str]
+- [catalog.rs:SELECT_TOOL] pub(crate) const SELECT_TOOL: &str
+- [catalog.rs:APP_METHODS] pub(crate) const APP_METHODS: &[&str]
+- [catalog.rs:ACTION_TEXT] pub(crate) const ACTION_TEXT: &str
+- [catalog.rs:CONSTRUCTORS] pub(crate) const CONSTRUCTORS: &[&str]
+- [catalog.rs:FeatureId] pub(crate) enum FeatureId with id(self) -> &'static str, need(self) -> Need, and #[cfg(test)] ALL: &[FeatureId]
+- [directives.rs:Line] pub(crate) struct Line<'s> { pub form: &'static str, pub name: &'s str, pub known: Option<&'static str>, pub value: &'s str }
+- [directives.rs:parse] pub(crate) fn parse(text: &str) -> Line<'_>
+- [directives.rs:Specifier] pub(crate) struct Specifier<'s> { pub app: &'s str, pub instance: Option<&'s str>, pub version: Option<&'s str>, pub locale: Option<&'s str> }
+- [directives.rs:target] pub(crate) fn target(value: &str) -> Specifier<'_>
+- [directives.rs:MAX_PATH] pub(crate) const MAX_PATH: usize = 4096
+- [directives.rs:include_paths] pub(crate) fn include_paths(value: &str) -> Vec<String>
+- [includes.rs:ReadFile] pub(crate) struct ReadFile { pub path: String, pub bytes: Vec<u8>, pub paths: Rc<[String]> }
+- [includes.rs:Loaded] pub enum Loaded { Bytes(Vec<u8>), Missing, Refused }
+- [includes.rs:Loader] pub trait Loader { fn load(&mut self, path: &str, max: usize) -> Loaded; }
+- [includes.rs:follow] pub(crate) fn follow(acc: &mut Acc, includes: Vec<IncludeRef>, loader: &mut dyn Loader, script: &str, bytes: usize, known: &mut Known) -> Vec<ReadFile>
+- [includes.rs:not_read] pub(crate) fn not_read(acc: &mut Acc, includes: Vec<IncludeRef>)
+- [lex.rs:T] pub(crate) enum T { Space, Newline, Comment, Directive, Ident, Number, Str, Template, RegExp, Xml, XmlMore, Punct, Other }
+- [lex.rs:Token] pub(crate) struct Token<'s> with pub fields kind, text, line, problem, stmt, expr, start
+- [lex.rs:Breaks] pub(crate) struct Breaks with pub fields lf, crlf, cr
+- [lex.rs:Lexer] pub(crate) struct Lexer<'s> with pub fields unclosed_xml, breaks, steps, pub methods new, lines, private_line, and Iterator<Item = Token<'s>> impl
+- [lex.rs:ident_start] pub(crate) fn ident_start(c: char) -> bool
+- [lex.rs:ident_part] pub(crate) fn ident_part(c: char) -> bool
+- [lex.rs:escape] pub(crate) fn escape(s: &str) -> Option<(char, usize)>
+- [lex.rs:expr_after] pub(crate) fn expr_after(kind: T, text: &str) -> bool
+- [report.rs:UNTERMINATED_STRING] pub(crate) const UNTERMINATED_STRING: &str = "unterminatedString"
+- [report.rs:UNTERMINATED_COMMENT] pub(crate) const UNTERMINATED_COMMENT: &str = "unterminatedComment"
+- [report.rs:UNTERMINATED_REGEXP] pub(crate) const UNTERMINATED_REGEXP: &str = "unterminatedRegExp"
+- [report.rs:UNTERMINATED_TEMPLATE] pub(crate) const UNTERMINATED_TEMPLATE: &str = "unterminatedTemplate"
+- [report.rs:UNTERMINATED_XML] pub(crate) const UNTERMINATED_XML: &str = "unterminatedXml"
+- [report.rs:UNCLOSED_BRACKET] pub(crate) const UNCLOSED_BRACKET: &str = "unclosedBracket"
+- [report.rs:UNEXPECTED_BRACKET] pub(crate) const UNEXPECTED_BRACKET: &str = "unexpectedBracket"
+- [report.rs:NEWER_SYNTAX] pub(crate) const NEWER_SYNTAX: &str = "newerSyntax"
+- [report.rs:UNKNOWN_DIRECTIVE] pub(crate) const UNKNOWN_DIRECTIVE: &str = "unknownDirective"
+- [report.rs:NOT_UTF8] pub(crate) const NOT_UTF8: &str = "notUtf8"
+- [report.rs:MIXED_LINE_ENDINGS] pub(crate) const MIXED_LINE_ENDINGS: &str = "mixedLineEndings"
+- [report.rs:TOO_DEEP] pub(crate) const TOO_DEEP: &str = "tooDeep"
+- [report.rs:PROBLEMS] pub const PROBLEMS: &[&str]
+- [report.rs:OUTSIDE] pub const OUTSIDE: &[&str]
+- [report.rs:OutsideId] pub(crate) enum OutsideId with pub(crate) fn id(self) -> &'static str
+- [report.rs:Report] pub struct Report with pub fields kind, needs, lines, targets, directives, includes, features, members, types, menu_strings, menu_dynamic, outside, problems, truncated, and pub(crate) steps
+- [report.rs:Target] pub struct Target with pub fields value, app, instance, version, locale, line, file
+- [report.rs:Directive] pub struct Directive with pub fields name, value, line, form, file
+- [report.rs:IncludeStatus] pub enum IncludeStatus { Checked, Missing, NotFollowed, Cycle, NotRead, Limit, Unreadable } with ALL and id(self) -> &'static str
+- [report.rs:Include] pub struct Include with pub fields value, line, file, status, path
+- [report.rs:Feature] pub struct Feature with pub fields id, count, lines
+- [report.rs:Named] pub struct Named with pub fields name, count
+- [report.rs:MenuString] pub struct MenuString with pub fields value, count, lines
+- [report.rs:Outside] pub struct Outside with pub fields id, count, lines, modes
+- [report.rs:Problem] pub struct Problem with pub fields code, line, file, detail
+- [report.rs:Acc] pub(crate) struct Acc<'l> with pub fields limits, steps, and pub methods new, echo, room, feature, outside, menu_string, menu_dynamic, member, type_name, declared, problem, directive, target, include, finish
+- [report.rs:echo] pub(crate) fn echo(s: &str, max: usize) -> String
+
+### Subdirectories
+- [analyze](./analyze/README.md) — Implements shared significant-token helpers, a pre-pass collecting hoisted function and variable declarations, and ExtendScript platform feature and post-ES3 syntax recognition for the `scriptcheck` analyzer.
+
+## Invariants
+- [lib.rs:crate] #![forbid(unsafe_code)] forbids all unsafe code in the crate.
+- [lib.rs:Limits::default] Default limits are file_bytes=8<<20, total_bytes=32<<20, includes=64, include_depth=16, lookups=1024, nesting=4096, entries=1000, lines=20, echo=120.
+- [lib.rs:check] Short-circuits before scanning with Kind::TooLarge if bytes.len() > limits.file_bytes, Kind::Compiled if is_compiled(base_name(name), bytes), and Kind::NotText if !is_text(bytes).
+- [lib.rs:check] When the initial scan detects scan.module == true, returns Kind::Module with scan.lines and accumulated steps while discarding all other scan findings.
+- [lib.rs:check] Fixed-point propagation of analyze::Known across the root script and followed includes runs at most 3 additional passes (stopping early when known.len() stops growing), capped per merge by limits.entries, with steps combined via saturating_add.
+- [lib.rs:settle] When loader is None and known.len() > 0, runs at most 3 convergence scans (stopping early when known.len() == before) plus a fallback report scan if still growing, accumulating steps via saturating_add.
+- [lib.rs:is_compiled] Classifies input as compiled if base_name(name) has ASCII case-insensitive extension 'jsxbin' or if, after stripping an optional UTF-8 BOM and ASCII whitespace, bytes start with '@JSXBIN@'.
+- [lib.rs:is_text] Inspects at most the first 8 KiB (8<<10 bytes): rejects any NUL byte (0) and requires control bytes (< 0x20 other than \t, \n, \r, 0x0b, 0x0c, 0x1b) to satisfy controls * 10 <= head.len().
+- [lib.rs:decode] Strips an optional leading UTF-8 BOM (\xEF\xBB\xBF) and decodes via String::from_utf8_lossy, returning invalid=true whenever replacement occurs (which check records as report::NOT_UTF8).
+- [analyze.rs:Known::add] Variable bindings (bound, files), function parameters (Analyzer::params), outer scope saves (Scope::saved), and collected includes (Analyzer::includes) are bounded by entries / acc.limits.entries; in unescape_names, braced \u{…} escapes are capped at acc.limits.entries.saturating_add(1) and deduplicated when consecutive entries share (line, source).
+- [analyze.rs:Brackets::open] Bracket tracking (Brackets::open) and auxiliary analyzer stacks (Analyzer::suspended, catches, file_calls, scopes, groups, parens, conds) are capped at acc.limits.nesting; deeper brackets are counted in Brackets::overflow and report::TOO_DEEP is emitted at most once per file via Analyzer::deep.
+- [analyze.rs:Chain::append] Member chain path strings (Chain::path) are capped at acc.limits.echo characters, truncating with '…' and setting cut = true.
+- [analyze.rs:unescaped] Identifier unescaping only decodes \uXXXX/\u{…} escapes valid for ident_start/ident_part, leaves a leading private name (#name) escaped when unescaping would match a preprocessor directive (!lexer.private_line), preserves all line breaks, and returns Cow::Borrowed when unchanged.
+- [analyze.rs:scan] Token analysis runs non-recursively with a 4-token lookback window (Analyzer::h) and accumulates work into acc.steps via saturating_add across lexing, unescaping, token handling, scope restoration, and EOF cleanup.
+- [analyze.rs:Analyzer::directive] Preprocessor directives end any active chain, pending construct, open groups, assignment, var_depth, and conds, and clear the 4-token lookback window.
+- [analyze.rs:Analyzer::new] Global declarations are marked own/shadowed from file start; Scope and Catch save outer variable state upon entry and restore it on bracket close while preserving outer mutations.
+- [analyze.rs:scan] EOF handling in scan and Analyzer::finish emits report::UNTERMINATED_XML for unclosed XML, report::MIXED_LINE_ENDINGS when more than one line-ending kind is observed, and report::UNCLOSED_BRACKET for each bracket remaining in Brackets::open.
+- [catalog.rs:features!] FeatureId enum variants are declared in sorted id-string order so derived PartialOrd/Ord matches the report output order.
+- [directives.rs:parse] Parses '#' or '//@' directives using checked .get(..) slicing (no panics) and matches known directive names ASCII case-insensitively against catalog::DIRECTIVES.
+- [directives.rs:target] Normalizes empty instance, version, and locale segments in an application specifier to None.
+- [directives.rs:include_paths] Splits ';'-separated paths, strips whitespace and surrounding quotes, filters out empty paths or paths longer than MAX_PATH (4096 bytes), and caps the result at MAX_PATHS (64).
+- [includes.rs:follow] Traverses includes iteratively via a VecDeque work queue (no recursion), reading each resolved path at most once (tracked in read: BTreeMap) at its smallest depth.
+- [includes.rs:follow] Enforces acc.limits before calling loader.load (include_depth, includes, total_bytes, lookups) and bounds each read to limits.file_bytes.min(limits.total_bytes.saturating_sub(total)).saturating_add(1) bytes so oversized reads are detected as IncludeStatus::Limit.
+- [includes.rs:follow] Counts every loaded file (including oversized, compiled, or non-text) toward loaded and total, accumulates acc.steps via saturating_add, caps buffered report rows at limits.entries + 1, and caps known.add at limits.entries.
+- [includes.rs:components] Computes strongly connected components iteratively (Tarjan's algorithm without recursion) to detect direct and indirect include cycles in linear time while advancing acc.steps.
+- [includes.rs:candidates] Rejects unfollowed paths/folders (starting with '/', '\\', '~', '$', containing ':' or '%', or exceeding MAX_PATH) and any relative traversal ('..') escaping the script root, deduplicating candidate paths in trial order.
+- [lex.rs:Lexer::new] Nesting stacks (parens, braces, questions, xml) are bounded by nesting; deeper parentheses, braces, and ternary levels spill into saturating counters (deeper, deeper_braces, deeper_questions), while XML nesting or embedded code braces at or beyond nesting emit TOO_DEEP instead of pushing.
+- [lex.rs:Lexer::next] Lexing is non-recursive and advances monotonically per step; reaching EOF inside an XML literal or its embedded code clears xml and records the starting line in unclosed_xml.
+- [lex.rs:escape] Unicode code-point escapes (\u{...}) clamp accumulated values to 0x11_0000 to prevent u32 overflow, and char::from_u32 rejects lone surrogates and out-of-range values.
+- [lex.rs:Lexer::punct] PUNCTS is matched longest-first, and ?. followed by an ASCII digit is suppressed so a ?.5 : 1 lexes as ? and .5.
+- [lex.rs:Lexer::private_line] A # line inside braces or XML code is lexed as a private name (T::Other) rather than T::Directive unless its unescaped/escaped identifier matches catalog::DIRECTIVES case-insensitively.
+- [report.rs:Acc::room] Report lists and name tables (menu, members, types, problems, directives, targets, includes) are bounded by self.limits.entries; exceeding the cap sets self.truncated = true and drops new entries (Acc::declared also caps at limits.entries without setting truncated).
+- [report.rs:Tally::add] Occurrence counts use saturating_add(1), and recorded line numbers per tally are capped at limits.lines with consecutive duplicate lines skipped.
+- [report.rs:echo_cow] Echoed strings are capped at limits.echo characters, replacing truncated tails with a trailing '…'.
+- [report.rs:Acc::finish] Output ordering is deterministic: needs, features, and outside follow BTreeSet/BTreeMap order (Need, FeatureId, OutsideId/OUTSIDE); members, types, and menu_strings sort by descending count then ascending name/value; types excludes names in declared; Need::Dom is added whenever members or types is non-empty.
+
+## Side Effects
+- [lib.rs:check] Delegates reading of #include files to the caller-supplied loader: Option<&mut dyn Loader> via includes::follow; performs no direct filesystem, network, process, or script execution I/O itself.
+- [includes.rs:follow] Calls the external Loader::load(&path, max) implementation to fetch included file bytes, mutates known via known.add, and records step counts and include statuses on acc.
+- [includes.rs:not_read] Records each unread IncludeRef onto acc via acc.include with IncludeStatus::NotRead.
+
+## Verification
+- Run: `cargo test -p vectorcraft-scriptcheck`

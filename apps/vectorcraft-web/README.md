@@ -1,0 +1,7 @@
+# apps/vectorcraft-web
+
+## Overview
+The package is organized around `src/`, which provides the WASM binary entry point (`main.rs`), `eframe::WebRunner` setup (WebGPU with WebGL2 fallback and graphics-loss recovery), and browser host shell integrations. Its `api` module installs the `window.vectorcraft` JavaScript API on top of `craft_web_api::page::PageApi` with `inspect`, `openFile`, `captureDownloads`, `files`, and `readFile` methods, bridging control requests across restarts with timeout cancellation and in-memory file capture. Font loading is handled by `fonts` and `demand`, which fetch startup, background, and character-demanded fonts with Subresource Integrity checks, `AbortController` timeouts, and exponential-backoff retries into `FontDb::global()`. Additional shell modules in `src/` manage browser keyboard shortcut filtering (`keys`), clipboard paste handling, stylus and touch input, Web Locks, and browser file, print, and `localStorage` services on top of `vectorcraft-engine`, `vectorcraft-ui-egui`, `vectorcraft-format`, `vectorcraft-text`, and `egui`.
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - Browser entry point and WASM host shell for `vectorcraft-web` (`apps/vectorcraft-web/src`), wiring `eframe::WebRunner` (WebGPU/WebGL2) with graphics-loss recovery, `window.vectorcraft` JS API, web-font fetching, shortcut/paste/stylus/touch handling, Web Locks, and browser file/print/`localStorage` services.

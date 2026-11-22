@@ -1,0 +1,8 @@
+# crates/render
+
+## Overview
+Built on `vello_cpu`, `vello_common`, VectorCraft's domain crates (`vectorcraft-geom`, `vectorcraft-color`, `vectorcraft-doc`, `vectorcraft-text`, `vectorcraft-effects`, `vectorcraft-brush`), and image/stream codecs (`image`, `craft-gif`, `craft-image-codecs`, `jpeg-encoder`, `craft-stream-codecs`, `flate2`), `vectorcraft-render` organizes its implementation across `src/` and `examples/`. Under `src/`, the `#[forbid(unsafe_code)]` library centers on `Renderer` and encompasses `RenderOptions`/`Rendered` configuration and supersampling, frame, path, live-effect, image-store, and worker-backed placed-document caching, compositing, CMYK ink separation and soft-proofing (`proof`), halftone addons (`addons`), effect and drawn-bounds evaluation, and multi-format raster export (`encode`). Under `examples/`, `bench.rs` provides a deterministic synthetic-document benchmark binary that times `Renderer::render` and reports draw and cull statistics across three fixed viewports.
+
+## Subdirectories & Boundaries
+- [examples](./examples/README.md) - `crates/render/examples` provides `bench.rs`, a standalone benchmark binary that constructs a deterministic synthetic `Document` of shapes and text objects and times `Renderer::render` across three viewports.
+- [src](./src/README.md) - `crates/render/src` implements the `#[forbid(unsafe_code)]` `vectorcraft-render` CPU rendering engine (`vello_cpu` backend) centered on `Renderer`, providing frame/path/live-effect/image/placed-document caching, compositing, CMYK ink separation and soft-proofing, halftone addons, effect bounds evaluation, and multi-format raster export.

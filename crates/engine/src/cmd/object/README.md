@@ -1,0 +1,141 @@
+# crates/engine/src/cmd/object
+
+## Overview
+`crates/engine/src/cmd/object` implements the 35 `object.*` engine commands (`[commands.rs:specs]`) and their supporting geometry, hierarchy, and state-mutation helpers for `vectorcraft-engine`:
+- **Alignment & distribution (`align.rs`)**: Aligns and distributes objects, guides, and direct-selected anchors relative to selection, artboard, or key objects/guides, and exposes transform bounds helpers (`[align.rs:Session::transform_bounds]`, `[align.rs:Session::transform_box]`, `[align.rs:Session::bounds_measure]`).
+- **Z-order, grouping, visibility, locking & isolation (`arrange.rs`)**: Handles paint-order arrangement (`[arrange.rs:arrange]`, `[arrange.rs:send_to_current_layer]`), grouping/ungrouping (`[arrange.rs:group]`, `[arrange.rs:ungroup]`), locking/hiding (`[arrange.rs:lock]`, `[arrange.rs:unlock_all]`, `[arrange.rs:hide]`, `[arrange.rs:show_all]`), and isolation mode (`[arrange.rs:isolate]`, `[arrange.rs:exit_isolation]`).
+- **Bounding-box resizing & span refitting (`bounds.rs`, `spans.rs`)**: Measures geometric and visual (stroke-aware) bounds, solves scale/translation refits (`[spans.rs:Spans::measure]`, `[spans.rs:Spans::refit]`, `[bounds.rs:refit_drawn]`), rewrites/computes bounds transforms (`[bounds.rs:set_bounds]`, `[bounds.rs:bounds_rewrite]`, `[bounds.rs:object_bounds_transform]`).
+- **Compound paths & clipping masks (`compound.rs`)**: Creates and releases compound paths (`[compound.rs:compound_make]`, `[compound.rs:compound_release]`) and clipping masks/groups (`[compound.rs:clip_make]`, `[compound.rs:clip_release]`, `[compound.rs:clip_edit]`).
+- **Pixel-grid alignment (`pixelgrid.rs`)**: Snaps axis-aligned paths, compound paths, and pixel-aligned symbols to whole or half-pixel grids (`[pixelgrid.rs:set_pixel_aligned]`, `[pixelgrid.rs:keep_pixel_aligned]`, `[pixelgrid.rs:snap_segments]`, `[pixelgrid.rs:snap_symbol_art]`).
+- **Properties & live shapes (`props.rs`, `shape.rs`)**: Updates node properties and `data-*` metadata (`[props.rs:set_props]`), expands live shapes (`[shape.rs:expand_shape]`), edits live shapes and corners (`[shape.rs:set_live_shape]`, `[shape.rs:recut]`), and solves stroke-aware cross-axis scaling (`[shape.rs:scale_across]`).
+- **Affine transforms & nudge (`transform.rs`)**: Implements move, nudge, rotate, scale, reflect, shear, general transform, repeat-last-transform, pattern transforms, and copy-preview caching (`[transform.rs:transform]`, `[transform.rs:move_cmd]`, `[transform.rs:nudge]`, `[transform.rs:rotate]`, `[transform.rs:scale]`, `[transform.rs:reflect]`, `[transform.rs:shear]`, `[transform.rs:transform_again]`, `[transform.rs:preview_copies]`).
+
+All commands operate on in-memory `Session`, `Document`, `Node`, and `PathData` structures with explicit input validation, coordinate/iteration bounds, and undo-preserving no-op checks.
+
+## Interface
+- [align.rs:Session::transform_bounds] pub fn transform_bounds(&self, ids: &[NodeId]) -> Option<Rect>
+- [align.rs:Session::transform_box] pub fn transform_box(&self, ids: &[NodeId]) -> Option<OrientedBox>
+- [align.rs:Session::bounds_measure] pub fn bounds_measure(&self) -> effects::preview::Measure
+- [align.rs:choice] pub(crate) fn choice<'a>(p: &'a Value, cmd: &str, key: &str, values: &[&str]) -> Result<Option<&'a str>>
+- [align.rs:align] pub(super) fn align(s: &mut Session, p: &Value) -> Result<Value>
+- [align.rs:can_distribute] pub(super) fn can_distribute(s: &Session) -> std::result::Result<(), String>
+- [align.rs:distribute] pub(super) fn distribute(s: &mut Session, p: &Value) -> Result<Value>
+- [align.rs:distribute_spacing] pub(super) fn distribute_spacing(s: &mut Session, p: &Value) -> Result<Value>
+- [arrange.rs:Arrange] pub(super) enum Arrange { Front, Forward, Backward, Back }
+- [arrange.rs:arrange] pub(super) fn arrange(s: &mut Session, how: Arrange) -> Result<Value>
+- [arrange.rs:send_to_current_layer] pub(super) fn send_to_current_layer(s: &mut Session, _: &Value) -> Result<Value>
+- [arrange.rs:group] pub(super) fn group(s: &mut Session, _: &Value) -> Result<Value>
+- [arrange.rs:group_nodes] pub(crate) fn group_nodes(d: &mut Document, ids: &[NodeId]) -> Result<NodeId>
+- [arrange.rs:ungroup] pub(super) fn ungroup(s: &mut Session, _: &Value) -> Result<Value>
+- [arrange.rs:lock] pub(super) fn lock(s: &mut Session, _: &Value) -> Result<Value>
+- [arrange.rs:unlock_all] pub(super) fn unlock_all(s: &mut Session, p: &Value) -> Result<Value>
+- [arrange.rs:hide] pub(super) fn hide(s: &mut Session, _: &Value) -> Result<Value>
+- [arrange.rs:show_all] pub(super) fn show_all(s: &mut Session, p: &Value) -> Result<Value>
+- [arrange.rs:isolate] pub(super) fn isolate(s: &mut Session, p: &Value) -> Result<Value>
+- [arrange.rs:exit_isolation] pub(super) fn exit_isolation(s: &mut Session, p: &Value) -> Result<Value>
+- [bounds.rs:set_bounds] pub(super) fn set_bounds(s: &mut Session, p: &Value) -> Result<Value>
+- [bounds.rs:bounds_rewrite] pub(crate) fn bounds_rewrite(s: &Session, cmd: &str, params: &Value) -> Option<(String, Value)>
+- [bounds.rs:object_bounds_transform] pub(crate) fn object_bounds_transform(s: &Session, p: &Value, id: NodeId) -> Result<Affine>
+- [commands.rs:specs] pub fn specs() -> Vec<CommandSpec> (registers 35 object.* CommandSpecs: object.transform, object.move, object.rotate, object.scale, object.reflect, object.shear, object.transformAgain, object.nudge, object.arrange.{bringToFront,bringForward,sendBackward,sendToBack,sendToCurrentLayer}, object.group, object.ungroup, object.lock, object.unlockAll, object.hide, object.showAll, object.compoundPath.{make,release}, object.clippingMask.{make,release,editContents,editMask}, object.isolate, object.exitIsolation, object.setProps, object.align, object.distribute, object.distributeSpacing, object.setBounds, object.expandShape, object.setLiveShape, object.setPixelAligned)
+- [compound.rs:compound_make] pub(super) fn compound_make(s: &mut Session, _: &Value) -> Result<Value>
+- [compound.rs:compound_release] pub(super) fn compound_release(s: &mut Session, _: &Value) -> Result<Value>
+- [compound.rs:make_clipping_path] pub(in super::super) fn make_clipping_path(d: &mut Document, top: NodeId) -> Result<()>
+- [compound.rs:as_clipping_path] pub(in super::super) fn as_clipping_path(c: &mut Node) -> Result<()>
+- [compound.rs:release_clip] pub(in super::super) fn release_clip(d: &mut Document, id: NodeId)
+- [compound.rs:clip_make] pub(super) fn clip_make(s: &mut Session, _: &Value) -> Result<Value>
+- [compound.rs:clip_release] pub(super) fn clip_release(s: &mut Session, _: &Value) -> Result<Value>
+- [compound.rs:clip_edit] pub(super) fn clip_edit(s: &mut Session, mask: bool) -> Result<Value>
+- [pixelgrid.rs:can_align] pub(crate) fn can_align(n: &Node) -> bool
+- [pixelgrid.rs:align_new_object] pub(crate) fn align_new_object(d: &Document, n: &mut Node)
+- [pixelgrid.rs:set_pixel_aligned] pub(super) fn set_pixel_aligned(s: &mut Session, p: &Value) -> Result<Value>
+- [pixelgrid.rs:keep_pixel_aligned] pub(crate) fn keep_pixel_aligned(n: &mut Node, sc: Scaling)
+- [pixelgrid.rs:keep_compound_aligned] pub(crate) fn keep_compound_aligned(d: &mut Document, id: NodeId, sc: Scaling)
+- [pixelgrid.rs:refresh] pub(crate) fn refresh(before: &Document, doc: &mut Document)
+- [pixelgrid.rs:snap_symbol_art] pub(crate) fn snap_symbol_art(doc: &mut Document, name: &str) -> bool
+- [pixelgrid.rs:keep_aligned_in] pub(crate) fn keep_aligned_in(doc: &mut Document, ids: &[NodeId])
+- [pixelgrid.rs:resnap] pub(crate) fn resnap(d: &mut Document, id: NodeId)
+- [pixelgrid.rs:snap_if_aligned] pub(crate) fn snap_if_aligned(n: &mut Node)
+- [pixelgrid.rs:snap_segments] pub(crate) fn snap_segments(path: &mut PathData, half: bool) -> bool
+- [props.rs:set_props] pub(super) fn set_props(s: &mut Session, p: &Value) -> Result<Value>
+- [shape.rs:scale_across] pub(super) fn scale_across(spans: &[Span], k: f64, size: f64) -> f64
+- [shape.rs:expand_shape] pub(super) fn expand_shape(s: &mut Session, _: &Value) -> Result<Value>
+- [shape.rs:set_live_shape] pub(super) fn set_live_shape(s: &mut Session, p: &Value) -> Result<Value>
+- [shape.rs:recut] pub(in crate::cmd) fn recut(path: &mut PathData, live: &mut Option<Box<LiveShape>>, partial: Option<&mut BTreeSet<AnchorRef>>, picked: &BTreeSet<usize>, radius: Option<f64>, kind: Option<CornerKind>)
+- [spans.rs:Span] pub(super) struct Span { pub(super) lo: f64, pub(super) hi: f64, ... } with pub(super) fn scaled(self, c: f64, s: f64, k: f64) -> (f64, f64)
+- [spans.rs:Spans] pub(super) struct Spans with pub(super) fn measure(d: &Document, ids: &[NodeId], frame: &OrientedBox, strokes: bool) -> Self and pub(super) fn refit(&self, c: Point, refi: usize, size: [f64; 2], closed: (f64, f64, Point)) -> Option<(f64, f64, Point)>
+- [transform.rs:scaling] pub(crate) fn scaling(s: &mut Session, p: &Value) -> Scaling
+- [transform.rs:scaling_options] pub(super) fn scaling_options(s: &Session, p: &Value) -> Scaling
+- [transform.rs:transform_patterns] pub(crate) fn transform_patterns(s: &mut Session, p: &Value, ids: &[NodeId]) -> Result<bool>
+- [transform.rs:transforms_objects] pub(crate) fn transforms_objects(p: &Value) -> bool
+- [transform.rs:TRANSFORM_SWITCHES] pub(super) const TRANSFORM_SWITCHES: [&str; 6] = ["copy", "strokes", "corners", "patterns", "objects", "typeAreas"]
+- [transform.rs:transform_node] pub(crate) fn transform_node(n: &mut Node, xf: Affine, sc: Scaling, objects: bool)
+- [transform.rs:apply_transform] pub(crate) fn apply_transform(s: &mut Session, label: &str, ids: Vec<NodeId>, xf: Affine, p: &Value, anchors: bool) -> Result<Value>
+- [transform.rs:preview_copies] pub(crate) fn preview_copies(s: &mut Session, roots: &[NodeId], with_guides: bool) -> Result<Option<Arc<crate::PreviewCopies>>>
+- [transform.rs:transform] pub(super) fn transform(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:move_cmd] pub(super) fn move_cmd(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:along_constrain_angle] pub(super) fn along_constrain_angle(dx: f64, dy: f64, deg: f64) -> (f64, f64)
+- [transform.rs:nudge] pub(super) fn nudge(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:about] pub(super) fn about(o: Point, a: Affine) -> Affine
+- [transform.rs:rotate] pub(super) fn rotate(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:scale] pub(super) fn scale(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:scale_factors] pub fn scale_factors(sx: f64, sy: f64) -> std::result::Result<(f64, f64), String>
+- [transform.rs:reflect] pub(super) fn reflect(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:reflect_axis] pub fn reflect_axis(axis: Option<&Value>) -> std::result::Result<Option<Affine>, String>
+- [transform.rs:shear_tangent] pub fn shear_tangent(angle: f64) -> std::result::Result<f64, String>
+- [transform.rs:shear] pub(super) fn shear(s: &mut Session, p: &Value) -> Result<Value>
+- [transform.rs:transform_again] pub(super) fn transform_again(s: &mut Session, p: &Value) -> Result<Value>
+
+## Invariants
+- [align.rs:choice] Allows missing or JSON null values as Ok(None), and rejects any non-string or value not in `values` with an EngineError.
+- [align.rs:spacing] Requires `spacing` (when present and non-null) to be a finite f64.
+- [align.rs:align] Requires at least one of `horizontal` or `vertical`, validates `to` against ["selection", "artboard", "key", "auto"], and requires `p` to be a JSON object when `to` is "auto".
+- [align.rs:apply_moves] Skips modifying the document and undo history when all object moves are <= 1e-9 on both axes and all guide position changes are <= 1e-9; [align.rs:align_anchors] and [align.rs:distribute_anchors] apply the same 1e-9 threshold.
+- [align.rs:can_distribute] Requires either non-empty `selection.anchors` or `selection.len() + selection.guides.len() >= 2`.
+- [align.rs:distribute] Requires at least 2 spaced items (and at least 3 unless aligning to artboard or spacing from a key), and exits with no changes when `spacing` is given alongside a key guide parallel to the distribution axis ([align.rs:key_guide_along]).
+- [align.rs:distribute_spacing] Returns an error if fewer than 2 spaced items exist and `selection.guides` is empty.
+- [arrange.rs:arrange] Keeps the bottom child (index 0) fixed as the clipping path in clipping groups/layers (`Node::clips`), keeps ruler guides above art (`Node::guide_run_start`), and avoids adding an undo step when no nodes change order.
+- [arrange.rs:send_to_current_layer] Fails if there is no current/default layer or `!st.doc.is_editable(layer)`, inserts moved nodes at `Node::guide_run_start` to keep ruler guides on top, and is a no-op if selected objects are already topmost in paint order.
+- [arrange.rs:group_nodes] Returns Err("nothing selected") if `ids` is empty.
+- [arrange.rs:ungroup] Clears `clipping = false` on child 0 when ungrouping a clipping group (`clip == true`), and preserves document/selection/undo if no selected root is a group.
+- [arrange.rs:lock] and [arrange.rs:hide] Clear selection without creating an undo entry if all target roots are already locked/hidden; [arrange.rs:selected_lock_hide_roots] excludes locked guides (`s.guides_locked()`) and restricts targets to the ordinary isolation root when isolated.
+- [arrange.rs:collect_flag_in_scope] Excludes layers (`!n.is_layer()`), excludes ruler guides when `scope == "group"` or inside ordinary isolation, and returns an error for `scope == "group"` when no selected object is in a group.
+- [arrange.rs:isolate] Rejects Text nodes, ruler guides, non-editable nodes, guide paths when `guides_locked` is true, and nodes outside `symbol_edit.layer` during symbol editing; redirects Shaper Group targets (`extras().shaper.is_some()`) to their first child.
+- [arrange.rs:exit_isolation] Validates `all` as a boolean when present and settles pending interactions, Live Paint merges, and text distortion edits before changing isolation or exiting mask/pattern/symbol editing modes.
+- [bounds.rs:reference_index] Requires `reference` to be a finite, non-negative whole number (`fract() == 0.0`) and clamps it to `<= 8`.
+- [bounds.rs:bounds_rewrite] and [bounds.rs:object_bounds_transform] Enforce a minimum scale ratio `least = 1e-4` for objects with geometric width/height > 1e-9; [bounds.rs:bounds_rewrite] returns None when direct-selected anchors are active or inputs are invalid.
+- [bounds.rs:bounds_transform] Returns `Affine::IDENTITY` when all supplied x/y/width/height match current bounds and preserves at least `least` scale on axes with geometric extent > 1e-9.
+- [bounds.rs:refit_drawn] Caps iterative solver at 16 steps, clamps candidate scales to >= 0.0, and terminates early on non-finite/stalled steps, missing bounds, or error within `1e-9 * w.max(h).max(1.0)`.
+- [compound.rs:MIN_WINDING_AREA] Closed subpaths with signed_area().abs() <= 1e-6 have no usable winding direction (0.0) and are not flipped during compound path creation.
+- [compound.rs:compound_make] Requires non-empty selected_roots and accepts only NodeKind::Path, NodeKind::Compound, or NodeKind::Group nodes; clears child appearance, pixel_aligned, and live shape data, creates NodeKind::Compound with FillRule::NonZero, and propagates pixel_aligned to the compound node if any member had it.
+- [compound.rs:compound_release] Returns ok() without creating an undo edit if no selected root is a Compound node or a Path with subpaths.len() > 1; propagates compound appearance and pixel_aligned to released paths.
+- [compound.rs:as_clipping_path] Only non-guide Path, Compound, or Text nodes can become clipping paths (returns Err otherwise); clears fill and stroke paint to Paint::None.
+- [compound.rs:clip_make] Places the topmost selected object at index 0 of NodeKind::Group { children, clip: true } via rotate_right(1).
+- [compound.rs:clip_release] Returns ok() without creating an undo edit if no selected root satisfies Node::clips.
+- [compound.rs:clip_edit] Returns Err if no selected object or ancestor is a clip group, deduplicates target IDs, and selects either children[0] (mask == true) or children[1..] (mask == false).
+- [pixelgrid.rs:EPS] Axis-alignment and coordinate-equality tolerance is 1e-6 pt; rect_to_rect uses scale 1.0 along any axis whose source span is <= 1e-6.
+- [pixelgrid.rs:ACTUAL_SIZE_TOLERANCE] Symbol instances snap to whole-point translations in snap_instance only when their linear matrix matches the symbol's natural transform within 1e-9 relative tolerance, excluding half-turns (a * na < 0.0 && d * nd < 0.0) and non-finite translations.
+- [pixelgrid.rs:can_align] Only non-guide NodeKind::Path and NodeKind::Compound nodes can be pixel-aligned; set_pixel_aligned rejects other node kinds and paths directly inside a Compound node before mutating, and skips creating an undo step when no node's flag changes.
+- [pixelgrid.rs:round_strokes] Positive stroke widths on snapped objects round to integer points >= 1.0, and half-pixel segment snapping is enabled iff a visible, painted (non-Paint::None) centered stroke has an odd positive width.
+- [pixelgrid.rs:snapped_values] Distinct finite coordinates (> EPS apart) in a subpath remain strictly ordered and at least 1.0 pt apart after snapping so segments do not collapse.
+- [pixelgrid.rs:snap_symbol_art] Skips snapping and returns false if the symbol's natural transform determinant is non-finite or abs() < 1e-18.
+- [props.rs:MAX_DATA] [props.rs:data_param] `data` accepts at most MAX_DATA (256) entries per call; keys (after stripping optional `data-`) must be non-empty ASCII alphanumeric, `-`, `_`, or `.`, and cannot equal `"name"` or start with `"vc-"`.
+- [props.rs:set_props] Leaves document and undo history unchanged when all target nodes already have the requested values and graph opacity/blend tracking does not differ; hiding (`visible: false`) or locking (`locked: true`) calls `sel.deselect_uneditable(d)`.
+- [shape.rs:scale_across] Returns `1.0` when geometric span `across` is `NaN` or `<= 1e-9`, returns `0.0` when `reach(0.0).0` is `NaN` or `> size`, and otherwise bounds bracketing, Newton, and bisection steps to 64 iterations each.
+- [shape.rs:expand_shape] Leaves document and undo history unchanged when no selected root is a `NodeKind::Path` with `live: Some(_)`.
+- [shape.rs:set_live_shape] Outside `Session::replay`, requires finite `radius >= 0.0` and integer `sides` in `3..=1000` (during replay, clamps negative `radius` to `0.0` and non-negative integer `sides` up to `1000`); requires `polygonRadius`/`sideLength` in `(0.0, MAX_COORD]` and `lineLength > 0.0`; rejects `constrainPie` if `invertPie` is true or if both/neither of `pieStart` and `pieEnd` are set.
+- [shape.rs:set_live_shape] Rejects out-of-range coordinates beyond `±MAX_COORD` (for modified lines and post-edit `objects_in_range`), rejects `corners` indices `>= c.base.anchor_count()`, skips undo entry if no target changes, and calls `pixelgrid::resnap` on edited nodes.
+- [shape.rs:recut] Preserves selected anchor indices in `partial` across `set_corners` when `LiveCorners::sources()` changes.
+- [spans.rs:MAX_SPANS] [spans.rs:Spans::measure] Stops opening plain groups and square, non-perspective, effect-free, unmasked symbol instances into parts once total parts exceed MAX_SPANS (4096), falling back to measuring each root in `ids` as one part.
+- [spans.rs:Spans::solve] Caps stroke-scale bisection at 200 iterations on `[0.0, (sx * sy).sqrt()]` when `strokes` is true, returning `at(0.0)` if `hi` is `NaN` or `<= 0.0`.
+- [spans.rs:Spans::refit] Returns `None` if the closed-form transform already places `refi` and matches `[w, h]` or solved scales within `1e-12` relative tolerance.
+- [transform.rs:scale_factors] Converts percent factors via `/ 100.0` and returns `Err` if `sx == 0.0 || sy == 0.0`.
+- [transform.rs:SHEAR_ANGLE_TOLERANCE] [transform.rs:shear_tangent] Rejects angles outside `-359.0..=359.0` or within `1e-9` degrees of `±90` / `±270`, and snaps angles within `1e-9` degrees of `0` / `±180` to `0.0`.
+- [transform.rs:SHEAR_AXIS_MAX] [transform.rs:shear] Requires `axis` to be `"horizontal"`, `"vertical"`, `None`/`Null`, or a number in `-359.0..=359.0`.
+- [transform.rs:basis_frame] Defaults to `"page"` basis when `basis` is omitted during `Session::replay` or when Direct-Selected anchors transform without `copy`; otherwise defaults to `"box"` (`doc.bbox_angle`).
+- [transform.rs:apply_transform_moving_guides] [transform.rs:preview_copies] Skips document edit/undo when target paths are empty (without selected guides) or `xf == Affine::IDENTITY` without `copy`; `preview_copies` only reuses/creates cached copies while `st.interaction` exists and `Arc::ptr_eq(&st.doc, &it.doc)`; `last_transform` is only updated when `st.interaction.is_none()`.
+
+## Side Effects
+- [align.rs:Measure::of] Accesses external global singleton `vectorcraft_text::FontDb::global()` for text layout ink bounds; operates on in-memory `Session`, `Document`, `Node`, and `PathData` structures with no file I/O, network calls, env var reads, global atomics/thread_locals, GPU calls, or process spawns.
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`

@@ -1,0 +1,172 @@
+# crates/doc/src/live
+
+## Overview
+`crates/doc/src/live` implements the pure-data models, surface evaluators, and expansion algorithms for live vector objects in `vectorcraft-doc`. It comprises blend parameter specifications and lenient serde deserializers (`blend_spec.rs`), envelope distortion models with bounds/stroke-margin calculation and thread-local grid/type-ink caching (`envelope.rs`), Coons-patch gradient meshes with shading, tessellation, spatial hit-testing, and interactive grid editing (`mesh.rs`), 15-style analytic warps and bicubic `WarpNet` patches with adaptive anchor-budgeted path subdivision (`warp.rs`), and single-level or deep live-object expansion and recursive node/image triangle-mesh warping under hook callbacks and thread-local depth/object budgets (`expand.rs`).
+
+## Interface
+- [blend_spec.rs:BlendSpacing] (enum SmoothColor/Steps/Distance)
+- [blend_spec.rs:BlendOrientation] (enum AlignToPage/AlignToPath)
+- [blend_spec.rs:BlendEaseType] (enum with id())
+- [blend_spec.rs:BlendEase] (struct with is_linear(), is_default(), apply())
+- [blend_spec.rs:BlendSpec] (struct with start(), eases_along_spine(), color_position())
+- [blend_spec.rs:BlendSpineMode] (enum with ALL, id(), from_id(), creates_spine())
+- [blend_spec.rs:BlendDefaults] (struct)
+- [blend_spec.rs:blend_ramp] (pub(super) deserializer)
+- [blend_spec.rs:blend_color_shift] (pub(super) deserializer)
+- [envelope.rs:EnvelopeKind] (enum Warp/Mesh/TopObject)
+- [envelope.rs:PreserveShape] (enum with id(), parse())
+- [envelope.rs:EnvelopeOptions] (struct with NEW, gradients(), patterns())
+- [envelope.rs:TypeInk] (type alias)
+- [envelope.rs:set_type_ink] (fn)
+- [envelope.rs:envelope_content_boxes] (fn)
+- [envelope.rs:envelope_content_boxes_with] (fn)
+- [envelope.rs:envelope_content_bounds] (fn)
+- [envelope.rs:envelope_stroke_margin] (fn)
+- [envelope.rs:H_RIGHT], [envelope.rs:H_LEFT], [envelope.rs:H_DOWN], [envelope.rs:H_UP] (pub const usize = 0..=3)
+- [envelope.rs:envelope_mapper] (fn)
+- [envelope.rs:smooth_handles] (fn)
+- [envelope.rs:envelope_grid] (fn)
+- [envelope.rs:envelope_of] (fn)
+- [envelope.rs:envelope_overlay] (fn)
+- [envelope.rs:warp_grid] (fn)
+- [envelope.rs:envelope_frame] (fn)
+- [envelope.rs:EnvelopeMap] (struct with new(), of(), src(), at(), map(), grid(), surface_mesh())
+- [envelope.rs:envelope_expand] (fn)
+- [envelope.rs:envelope_bounds] (fn)
+- [expand.rs:Outliner] Type alias `Option<&'a dyn Fn(&Node) -> Option<Node>>` for outlining unmappable nodes such as text or symbol instances.
+- [expand.rs:PatternTiles] Type alias `&'a dyn Fn(&str, Affine, Rect) -> Option<Vec<Node>>` for resolving pattern swatch tiles over a region.
+- [expand.rs:Hooks] Struct holding evaluation callbacks and context (`outline`, `appearance`, `type_appearance`, `pattern`, `symbols: Option<&'a crate::Document>`), implementing `From<Outliner<'a>>`.
+- [expand.rs:Warper] Crate-internal (`pub(super)`) struct carrying warp function, subdivision/step parameters, `Hooks`, `EnvelopeOptions`, `depth`, and `type_outlines` flag.
+- [expand.rs:map_node] Crate-internal (`pub(super)`) function pushing a `Node` tree through a `Warper`.
+- [expand.rs:affine_near] Public function computing a local finite-difference `Affine` approximation of `f` around `p` with step `eps`.
+- [expand.rs:mesh_warp_cost] Public function computing object count `k * k * 6` (with `k = cells.max(1)`) for a raster mesh warp.
+- [expand.rs:mesh_warp_image] Public function warping an `ImageObject` into a knockout `Group` of clipped or masked triangle pieces.
+- [expand.rs:mesh_warp_image_with] Crate-visible (`pub(crate)`) variant of `mesh_warp_image` accepting an explicit `overlap: Option<f64>`.
+- [expand.rs:is_live] Public predicate matching `Blend`, `Envelope`, `Mesh`, `Repeat`, `PlacedDocument`, and `Intertwine` nodes.
+- [expand.rs:is_drawn_live] Public predicate returning `is_live(n) || n.is_distorted_image()`.
+- [expand.rs:mesh_quad_nodes] Public function tessellating a `GradientMesh` into flat-filled polyline `Node`s at subdivision `n`.
+- [expand.rs:subtree_has_live] Public predicate checking whether a node or any descendant satisfies `is_live`.
+- [expand.rs:max_outset] Crate-visible (`pub(crate)`) function computing maximum stroke/character/symbol outset across a slice of nodes.
+- [expand.rs:expand_live] Public function performing one level of live-node expansion without hooks.
+- [expand.rs:expand_live_with] Public function performing one level of live-node expansion with an `Outliner`.
+- [expand.rs:expand_live_hooks] Public function performing one level of live-node expansion with `Hooks`.
+- [expand.rs:expanded_group] Public function wrapping `expand_live_with` results into a plain `Group` node preserving metadata and transparency.
+- [expand.rs:expanded_group_hooks] Public function wrapping `expand_live_hooks` results into a plain `Group` node preserving metadata, mask, and transparency.
+- [expand.rs:expand_deep] Public function recursively expanding all drawn-live nodes in a tree using an `Outliner`.
+- [expand.rs:expand_deep_hooks] Public function recursively expanding all drawn-live nodes in a tree using `Hooks`.
+- [expand.rs:MAX_GENERATED] Public constant `4_000_000usize` capping objects created during one live evaluation.
+- [mesh.rs:MeshPoint] (pub struct: p, color, opacity, handles)
+- [mesh.rs:GradientMesh] (pub struct: rows, cols, points)
+- [mesh.rs:GradientMesh::MAX_QUADS] pub const MAX_QUADS: usize = 1 << 20 — maximum patch/quad budget per tessellation
+- [mesh.rs:GradientMesh::idx] pub fn idx(&self, r: usize, c: usize) -> usize
+- [mesh.rs:GradientMesh::is_valid] pub fn is_valid(&self) -> bool
+- [mesh.rs:GradientMesh::coons] pub fn coons(cp: &[Point; 12], colors: [Color; 4]) -> Option<Self>
+- [mesh.rs:GradientMesh::triangle] pub fn triangle(corners: [(Point, Color); 3]) -> Option<Self>
+- [mesh.rs:GradientMesh::from_surface] pub fn from_surface(rows: u32, cols: u32, s: &dyn Fn(f64, f64) -> Point, color: &dyn Fn(f64, f64) -> Color) -> Self
+- [mesh.rs:GradientMesh::from_grid] pub fn from_grid(us: &[f64], vs: &[f64], s: &dyn Fn(f64, f64) -> Point, color: &dyn Fn(usize, usize, Point) -> (Color, f32)) -> Self
+- [mesh.rs:GradientMesh::for_path] pub fn for_path(path: &PathData, rows: u32, cols: u32, base: Color, appearance: MeshAppearance, highlight: f64) -> Option<Self>
+- [mesh.rs:GradientMesh::for_path_shaded] pub fn for_path_shaded(path: &PathData, rows: u32, cols: u32, color_at: &dyn Fn(Point) -> (Color, f32), appearance: MeshAppearance, highlight: f64) -> Option<Self>
+- [mesh.rs:GradientMesh::for_path_with] pub fn for_path_with(path: &PathData, rows: u32, cols: u32, color_at: &dyn Fn(Point) -> (Color, f32)) -> Option<Self>
+- [mesh.rs:GradientMesh::highlight] pub fn highlight(&mut self, appearance: MeshAppearance, highlight: f64)
+- [mesh.rs:GradientMesh::edge_u] pub fn edge_u(&self, r: usize, c: usize) -> CubicBez
+- [mesh.rs:GradientMesh::edge_v] pub fn edge_v(&self, r: usize, c: usize) -> CubicBez
+- [mesh.rs:GradientMesh::eval] pub fn eval(&self, r: usize, c: usize, u: f64, v: f64) -> Point
+- [mesh.rs:GradientMesh::color_at] pub fn color_at(&self, r: usize, c: usize, u: f64, v: f64) -> (Color, f32)
+- [mesh.rs:GradientMesh::quads] pub fn quads(&self, n: usize) -> Vec<MeshQuad>
+- [mesh.rs:GradientMesh::pieces] pub fn pieces(&self, n: usize) -> Vec<MeshPiece>
+- [mesh.rs:GradientMesh::outline] pub fn outline(&self) -> PathData
+- [mesh.rs:GradientMesh::lines] pub fn lines(&self) -> PathData
+- [mesh.rs:GradientMesh::bounds] pub fn bounds(&self) -> Option<Rect>
+- [mesh.rs:GradientMesh::transform] pub fn transform(&mut self, a: Affine)
+- [mesh.rs:GradientMesh::map] pub fn map(&mut self, f: &dyn Fn(Point) -> Point)
+- [mesh.rs:GradientMesh::locate] pub fn locate(&self, p: Point) -> Option<(usize, usize, f64, f64)>
+- [mesh.rs:GradientMesh::locate_within] pub fn locate_within(&self, p: Point, tol: f64) -> Option<(usize, usize, f64, f64)>
+- [mesh.rs:GradientMesh::point_near] pub fn point_near(&self, p: Point, tol: f64) -> Option<usize>
+- [mesh.rs:GradientMesh::insert_row] pub fn insert_row(&mut self, r: usize, v: f64)
+- [mesh.rs:GradientMesh::insert_col] pub fn insert_col(&mut self, c: usize, u: f64)
+- [mesh.rs:GradientMesh::add_lines_at] pub fn add_lines_at(&mut self, p: Point, tol: f64) -> Option<usize>
+- [mesh.rs:GradientMesh::remove_point_lines] pub fn remove_point_lines(&mut self, index: usize) -> bool
+- [mesh.rs:MeshQuad] (pub struct: pts, color, opacity, corners)
+- [mesh.rs:MeshPiece] (pub struct: pts, color, opacity)
+- [mesh.rs:MeshAppearance] (pub enum: Flat, ToCenter, ToEdge; pub fn parse)
+- [mesh.rs:default_fidelity] (pub fn -> f64)
+- [mesh.rs:Coons] (pub struct; pub fn rect, from_path, from_top_object, eval, corners, places)
+- [mesh.rs:MAX_BORDER_LINES] (pub(super) const usize = 256)
+- [mesh.rs:grid_len] (pub(super) fn(rows: u32, cols: u32) -> Option<usize>)
+- [mesh.rs:nodes_bounds] pub fn nodes_bounds(nodes: &[Arc<Node>]) -> Option<Rect>
+- [mesh.rs:grid_points] pub fn grid_points(r: Rect, rows: u32, cols: u32) -> Vec<Point>
+- [mesh.rs:grid_eval] pub(super) fn grid_eval(rows: usize, cols: usize, pts: &[Point], u: f64, v: f64) -> Point
+- [mesh.rs:surface_of] pub(super) fn surface_of<'a>(kind: &'a EnvelopeKind, src: Rect, frame: Affine) -> Box<dyn Fn(f64, f64) -> Point + 'a>
+- [warp.rs:WarpStyle] enum of 15 warp styles (Arc, ArcLower, ArcUpper, Arch, Bulge, ShellLower, ShellUpper, Flag, Wave, Fish, Rise, Fisheye, Inflate, Squeeze, Twist)
+- [warp.rs:WarpStyle::from_id] parses warp style id suffix strings into Option<WarpStyle>
+- [warp.rs:warp_point] evaluates legacy normalised-coordinate warp mapping with bend, dh/dv distortion, and aspect
+- [warp.rs:WARP_NET] constant u32 = 1 identifying the bicubic WarpNet map version
+- [warp.rs:uses_net] returns whether a warp version uses WarpNet (>= WARP_NET)
+- [warp.rs:warp_version] parses a supported whole-number warp version (0..=WARP_NET) from serde_json::Value
+- [warp.rs:WarpNet] bicubic Bezier patch representation of a warp over a box of size w x h
+- [warp.rs:WarpNet::new] constructs a WarpNet from WarpStyle, bend, dh, dv, box dimensions w/h, and vertical flag
+- [warp.rs:WarpNet::at] evaluates WarpNet at normalised box coordinates (u, v) returning a Point
+- [warp.rs:pieces] computes subdivision piece count in 1..=most.max(1) for a segment length and target piece size
+- [warp.rs:fit_piece] computes adjusted piece length so total added anchors stay within room
+- [warp.rs:map_nonlinear] maps a PathData through a non-linear point function with up to 64 pieces per segment
+- [warp.rs:map_nonlinear_within] maps a PathData through f within a maximum anchor budget max
+- [warp.rs:map_smooth_within] maps a PathData within anchor budget max using central-difference derivative-mapped handles
+- [warp.rs:map_handles_within] maps a PathData within anchor budget max using a custom handle mapping closure
+- [warp.rs:flatten_subpath] pub(super) helper flattening a SubPath to a deduplicated polyline with tolerance tol
+- [warp.rs:resample] pub(super) helper uniformly resampling a polyline by arc length into m points
+
+## Invariants
+- [blend_spec.rs:BlendEase::apply] and [blend_spec.rs:BlendSpec::color_position] clamp u to [0.0, 1.0], ramp to [0.0, 1.0], and color_shift to [-100.0, 100.0], substituting 0.0 for non-finite inputs.
+- [blend_spec.rs:lenient_bool], [blend_spec.rs:spine_mode], [blend_spec.rs:blend_ramp], and [blend_spec.rs:blend_color_shift] never return serde deserialization errors on malformed/non-finite/out-of-range JSON values, clamping numbers or falling back to defaults.
+- [envelope.rs:set_type_ink] uses a OnceLock so only the first TypeInk registration takes effect.
+- [envelope.rs:envelope_content_boxes_with] and [envelope.rs:EnvelopeMap::new] fall back to Affine::IDENTITY when frame is non-finite or has |determinant| <= 1e-12.
+- [envelope.rs:EnvelopeOptions::source_box] ignores bounds_margin unless distort_appearance is true, all margins are finite and >= 0.0, and the outset rect is finite.
+- [envelope.rs:envelope_stroke_margin] returns None if plain width or height < 1e-6 or any computed f32 margin is non-finite.
+- [envelope.rs:envelope_grid] requires rows > 0, cols > 0, and checked grid_len(rows, cols) == Some(points.len()).
+- [envelope.rs:warp_grid] accepts the first grid in WARP_GRIDS ([4, 8, 16]) whose points/handles are finite and within WARP_GRID_TOLERANCE (1e-3 of bounds diagonal); [envelope.rs:TypeInks] and [envelope.rs:WARP_GRIDS_KEPT] bound per-thread caches to 1024 entries using Weak<Node> keys.
+- [expand.rs:MAX_HOOK_DEPTH] and [expand.rs:Warper::deeper] cap recursive hook evaluation and nested-live recursion in map_node (appearance, pattern, outline, nested live objects) at depth 16, leaving deeper nodes unexpanded.
+- [expand.rs:MAX_GENERATED] and [expand.rs:Generating] (Generating::charge) enforce a per-thread object budget of 4,000,000 across live evaluation (warp_image, expand_deep_hooks), returning an empty NodeKind::Group when exhausted and saturating remaining count to 0.
+- [expand.rs:mesh_warp_cost] clamps cells to cells.max(1) with saturating multiplication, and mesh_warp_image_with returns an empty knockout group if mesh_warp_cost(k) > MAX_GENERATED.
+- [expand.rs:affine_between] returns None if the source triangle determinant magnitude is < 1e-12 or the resulting Affine is non-finite; mesh_warp_image_with skips such degenerate triangles.
+- [expand.rs:grown_triangle] leaves triangle t unchanged unless perimeter > 1e-12 && area > 0.0 && g.is_finite() && g > 0.0, and caps outward corner displacement at 8.0 * g / far.max(1e-12).
+- [expand.rs:map_node] disables distort_pattern_fills (false) when recursively mapping tiles generated by pattern_art to prevent infinite pattern expansion.
+- [expand.rs:expanded_group_hooks] clears Knockout::On to Knockout::Off on expanded NodeKind::Blend groups when !crate::blend::knockout_shows(&g).
+- [expand.rs:expand_deep_hooks] does not expand child distorted images that carry non-empty appearance.items or appearance.effects.
+- [mesh.rs:GradientMesh::is_valid] and [mesh.rs:grid_len] require rows >= 1, cols >= 1, overflow-checked (rows+1)*(cols+1) matching points.len() (returning None on usize overflow), and rows * cols <= MAX_QUADS (1 << 20); quads, outline, lines, locate_within, remove_point_lines, fit_border, and highlight_at guard on is_valid().
+- [mesh.rs:GradientMesh::subdivision] clamps tessellation subdivision per patch side to 1..=64 and caps it at floor(sqrt(MAX_QUADS / patches.max(1))) (minimum 1) to stay within the MAX_QUADS memory budget.
+- [mesh.rs:GradientMesh::coons], [mesh.rs:GradientMesh::triangle], and [mesh.rs:GradientMesh::build_for_path] return None if any boundary, corner, or path anchor/handle point is non-finite.
+- [mesh.rs:GradientMesh::color_at] bilinearly mixes opacity and color: preserves CMYK when all four patch corners are Color::Cmyk, preserves Gray when all four are Color::Gray, and converts to RGB otherwise.
+- [mesh.rs:GradientMesh::highlight_at] clamps highlight / 100.0 to 0.0..=1.0, no-ops if us.len() != cols + 1 or vs.len() != rows + 1, and lerps toward Color::WHITE.in_model(color.model()) so CMYK/Gray meshes keep their color model.
+- [mesh.rs:GradientMesh::block_side] joins n×n patch quads into square blocks only for divisors of n whose estimated channel change ((du + dv) * 255.0) is <= 1 step and whose quads all share the same orientation sign (turn(q) * first > 0.0), falling back to 1 on folded patches or non-finite steps.
+- [mesh.rs:GradientMesh::locate_within] rejects non-finite p, treats points within ON_OUTLINE of the outer boundary as located on that edge regardless of winding or tol, and returns None outside the outline when tol is NaN or <= 0.0.
+- [mesh.rs:GradientMesh::insert_row] and [mesh.rs:GradientMesh::insert_col] clamp v/u to 0.01..=0.99; [mesh.rs:GradientMesh::add_lines_at] inserts a new row or column only when v or u is strictly within (0.02, 0.98); [mesh.rs:GradientMesh::remove_point_lines] deletes only interior rows (0 < r < rows) and interior columns (0 < c < cols) when index < points.len().
+- [mesh.rs:MeshAppearance::parse] accepts case-insensitive 'flat', 'center'/'tocenter'/'to center', 'edge'/'toedge'/'to edge' and returns None otherwise.
+- [mesh.rs:Coons::from_path] selects the largest subpath with >= 2 anchors, orients the flattened polygon clockwise in y-down, falls back to Coons::rect if < 3 points, and resamples each side to SIDE (65) points.
+- [mesh.rs:Coons::from_top_object] validates stored corner indices are < anchor count and ordered around the outline with positive cyclic gaps summing to count; falls back to Coons::rect for < 2 segments or 2 straight segments; caps per-side samples at MAX_SIDE_POINTS (65536, or 1 per piece) with >= 16 points/piece and >= SIDE (65) points/side; collapses multi-segment sides to one cubic via one_curve when all piece control points stay within ONE_CURVE (0.02).
+- [mesh.rs:Coons::sample_at] falls back to the first point (or default) when side.len() < 2 or side.len() != knots.len().
+- [mesh.rs:top_object_corner] considers anchors within CORNER_REACH (0.475) of box width/height that satisfy top_object_corner_anchor (handle <= SHORT_HANDLE 0.01, or tangent delta >= SMOOTH_TURN 0.01 with clockwise cross product), else snaps nearest curve point within CORNER_END_SNAP (0.005) of ends.
+- [mesh.rs:fit_edge] and [mesh.rs:fit_tangents] stop least-squares cubic fitting (6 rounds) if determinant |det| < 1e-12 or fitted points are non-finite; fit_tangents additionally requires positive finite handle lengths (l1 > 0.0, l2 > 0.0).
+- [mesh.rs:Outline::new] rejects subpaths with non-finite points/handles, < 2 non-degenerate segments (distance > 1e-9), non-finite/non-positive length, or collinear points (width <= 1e-9 * total).
+- [mesh.rs:Outline::cuts], [mesh.rs:MAX_BORDER_LINES], and [mesh.rs:MAX_BORDER_ROUNDS] cap adaptive border cuts at MAX_BORDER_LINES + 1 (257) and 64 refinement rounds with 1e-9 deduplication, splitting edges exceeding tol at the sharpest corner (turn > SHARP_TURN 0.01) or midpoint-nearest anchor.
+- [mesh.rs:merged_handles] reverts to straight third-chord handles unless split parameter t = la/(la+lb) is in 0.01..=0.99, scaled handles are finite, and reconstructed cubic at t passes within 1e-3 * (dist(a,mid)+dist(mid,b)).max(1e-9) of mid.
+- [mesh.rs:even_steps] clamps step count n to 1..=200.
+- [mesh.rs:grid_eval] uses tensor-product Catmull-Rom interpolation inside the grid and linear extrapolation outside 0..=1 so an undistorted grid acts as the identity past the unit square.
+- [mesh.rs:surface_of] clamps warp bend/h/v to -100.0..=100.0, defaults unknown WarpStyle IDs to WarpStyle::Arc, and falls back to the flat frame mapping of src when Mesh grid dimensions are invalid or Coons::from_top_object returns None.
+- [warp.rs:warp_point] Arc falls back to aspect = 1.0 when non-finite or <= 0.0, is identity when |b| < 1e-6, and clamps concentric radius >= 0.0; dh/dv perspective scale factors are clamped >= 0.0.
+- [warp.rs:warp_version] accepts only whole numbers (fract() == 0.0) in 0.0..=f64::from(WARP_NET) (0..=WARP_NET = 1).
+- [warp.rs:WarpNet::new] and [warp.rs:WarpNet::at] default non-finite bend/dh/dv to 0.0 and clamp to -1.0..=1.0, clamp non-finite/negative w/h to >= 0.0, halve-scale the box by powers of 2 up to 4096.0 until all control points are finite, and fall back to flat box coordinates clamped to [-f64::MAX, f64::MAX] (or 0.0 if NaN) on non-finite evaluation output.
+- [warp.rs:pieces] always returns a count clamped to 1..=most.max(1).
+- [warp.rs:fit_piece] returns f64::INFINITY when added > room and room == 0, ignores NaN lengths in the sum, and never returns less than piece.
+- [warp.rs:MAX_PIECES] and [warp.rs:map_pieces_within] clamp max_piece >= 1e-3, cap per-segment splits at MAX_PIECES (64), expand max_piece via fit_piece when needed to stay within the max anchor budget, skip empty subpaths, and preserve SubPath closedness.
+- [warp.rs:mapped_handle] returns f(p) when handle length is NaN, <= 0.0, or infinite; otherwise uses a central-difference step clamped to [max(1e-3, size * 1e-9 / len), 1.0].
+- [warp.rs:flatten_subpath] omits consecutive points within 1e-9 distance.
+- [warp.rs:resample] returns m Point::ZERO for empty input, m copies of poly[0] for single-point input, and clamps interpolation factor to 0.0..=1.0 with segment length floored at 1e-12.
+
+## Side Effects
+- [envelope.rs:TYPE_INK] and [envelope.rs:set_type_ink] write once to a process-global OnceLock storing the type outline measurement callback and LiveInputs function.
+- [envelope.rs:TYPE_INKS] and [envelope.rs:WARP_GRIDS_KEPT] read and mutate thread_local! RefCell<HashMap<...>> caches for type ink bounds and warp grids.
+- [expand.rs:GENERATED_LEFT] and [expand.rs:Generating] read and mutate a thread_local! Cell<Option<usize>> initialized to Some(MAX_GENERATED) by the outermost Generating::enter, decremented via saturating subtraction in Generating::charge, and cleared to None in Generating::drop.
+- [expand.rs:Hooks] invokes caller-supplied callbacks (outline, appearance, type_appearance, pattern) and warp closures (f) during map_node, expand_live_hooks, and mesh_warp_image_with.
+
+## Verification
+- Run: `cargo test -p vectorcraft-doc`

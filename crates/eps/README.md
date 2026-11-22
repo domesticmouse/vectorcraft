@@ -1,0 +1,7 @@
+# crates/eps
+
+## Overview
+Configured by `crates/eps/Cargo.toml`, the `vectorcraft-eps` crate organizes its implementation under `src/` (including the `ai_editing/` and `import/` subsystems) on top of `craft-eps`, `craft-ps`, `craft-pdf`, `craft-image-codecs`, `craft-stream-codecs`, VectorCraft document, geometry, color, text, and rendering crates, and compression/encoding dependencies such as `flate2`, `ruzstd`, `image`, `skrifa`, and `encoding_rs`. Its `src/` modules expose `export`, `sections`, `bounding_box`, and `preview_rect` for PostScript Level 2/3 EPS generation with optional TIFF previews, PNG thumbnails, ASCII85 data blocks, and `MAX_NATIVE`-bounded inflated native payloads, alongside multi-page PostScript output, `dcs` separation plate placement via caller-provided file callbacks, legacy Illustrator v7 and PDF `PieceInfo`/Zstandard `.ai` editing-data serialization (enforcing artboard, object-count, wrapped-type, and large-canvas scaling invariants), and EPS/PS/AI import that interacts with the global font database (`FontDb::global()`) and active CMS state (`cms::active()`).
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `crates/eps/src` implements `vectorcraft-eps`, providing PostScript Level 2/3 EPS export with TIFF previews and thumbnails, multi-page PostScript print emission, DCS 1.0/2.0 separation plate parsing, legacy Illustrator v7 and PDF `PieceInfo`/Zstandard `.ai` editing-data serialization, and EPS/PS/AI import orchestration across the `ai_editing/` and `import/` subsystems.

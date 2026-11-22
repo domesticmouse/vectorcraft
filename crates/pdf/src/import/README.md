@@ -1,0 +1,155 @@
+# crates/pdf/src/import
+
+## Overview
+`crates/pdf/src/import` implements PDF-to-VectorCraft document import across six modules: `entry.rs` exposes the public and crate entry points (`import`, `import_with_report`, `import_opened`, `read`), manages page/layer/OCG assembly and artboard clipping, and produces diagnostic notes; `device.rs` implements `craft_pdf::interpret::Device` on `Builder` to translate paths, clips, transparency groups, soft masks, images, marked content, and glyphs; `builder.rs` implements `Builder`'s frame/mask/group hierarchy, overprint walk tracking, parked text lines and held glyph strokes, paint/pattern/shading/image/alpha-mask conversion, and live vs. outlined glyph ingestion; `actual_text.rs` handles bounded ISO 32000-1 `ActualText` spans and glyph placement; `cid.rs` and `reshaped.rs` provide CID/CFF/TrueType Unicode recovery, outline-based glyph matching, and Brahmic reshaping verification; and `state.rs` holds internal `Builder` state, tracking structs, and pure geometry, stroke, paint, bounds, and PNG/alpha helpers.
+
+## Interface
+- [actual_text.rs:ActualText] pub(super) struct tracking outermost ActualText span depth, ownership, pending replacement string, and empty-text status; exposes pub(super) methods begin, end, active, textless, and set
+- [actual_text.rs:Builder::actual_glyph] pub(super) method placing an outline glyph under an active ActualText span (handling stroke holding, finite advance fallback, upright detection, and ink bounds)
+- [actual_text.rs:Builder::actual_type3_glyph] pub(super) method placing a Type 3 glyph under an active ActualText span and marking the resulting TextLine as has_type3
+- [builder.rs:Builder::new] pub(super) constructor initializing page/document import state with an object budget from max_objects()
+- [builder.rs:Builder::id] pub(super) method allocating sequential NodeId values
+- [builder.rs:Builder::warn] pub(super) method recording deduplicated warning strings
+- [builder.rs:Builder::begin_page] pub(super) method resetting per-page stacks, text/mask state, and Scan walk counters
+- [builder.rs:Builder::end_page] pub(super) method closing open frames and partitioning root nodes by optional content group
+- [builder.rs:Builder::path_overprint] pub(super) method advancing the page walk counter and reporting path overprint state
+- [builder.rs:Builder::walked] pub(super) method returning the current Walked position when not nested
+- [builder.rs:Builder::glyph_overprint] pub(super) method reading text fill/stroke overprint state from the page scan
+- [builder.rs:Builder::current_group] pub(super) method returning the innermost active optional content group index
+- [builder.rs:Builder::push_node] pub(super) method adding a node to the active mask buffer or current frame within the object budget
+- [builder.rs:Builder::flush] pub(super) method flushing open glyph runs, Type 3 runs, text lines, and masked art
+- [builder.rs:Builder::flush_type3] pub(super) method emitting the open Type 3 glyph run as a named '<g>' group node
+- [builder.rs:Builder::push_type3_nodes] pub(super) method appending nodes to the active Type 3 run grouped by OCG
+- [builder.rs:Builder::clip_node] pub(super) method constructing a '<Clipping Path>' path node
+- [builder.rs:Builder::pop_frame] pub(super) method closing the top non-root Frame (Skip, Clip, or Group) and simplifying/emitting its node
+- [builder.rs:Builder::flush_glyphs] pub(super) method settling held strokes and emitting accumulated '<Text Outlines>' path nodes
+- [builder.rs:Builder::flush_text] pub(super) method finishing the current text line and clearing lost-line tracking
+- [builder.rs:Builder::end_text] pub(super) method settling held strokes, releasing parked lines, and finishing the open TextLine
+- [builder.rs:Builder::release_parked] pub(super) method finishing the oldest n parked TextLines in draw order
+- [builder.rs:Builder::park_text] pub(super) method parking the open TextLine while it awaits a stroke pass or finishing it otherwise
+- [builder.rs:Builder::end_fills] pub(super) method marking a stroke-pass boundary across parked and open TextLines
+- [builder.rs:Builder::hold_stroke] pub(super) method queueing a text stroke over a previously filled glyph until its stroke pass ends
+- [builder.rs:Builder::settle_strokes] pub(super) method matching held strokes to filled glyphs and applying stroke layers
+- [builder.rs:Builder::hold_glyph_stroke] pub(super) method holding a path stroke matching the last glyph's ink bounds and fill paint on the open TextLine
+- [builder.rs:Builder::paint] pub(super) method converting a craft_pdf Paint (solid, shading, or tiling pattern) into a VectorCraft Paint and opacity
+- [builder.rs:Builder::nested] pub(super) method executing an isolated sub-interpretation (soft mask, pattern, or Type 3) up to MAX_NESTED
+- [builder.rs:Builder::soft_mask] pub(super) method interpreting and caching a SoftMask as an Arc<MaskSpec>
+- [builder.rs:Builder::separation_image] pub(super) method decoding a single-ink separation/device image stream into a solid Paint and gray tint bytes
+- [builder.rs:Builder::add_image] pub(super) method adding an unmasked image node via add_image_masked
+- [builder.rs:Builder::alpha_mask] pub(super) method extracting and PNG-encoding a raster image's alpha channel into an OpacityMask
+- [builder.rs:Builder::add_image_masked] pub(super) method deduplicating image blobs by content key and emitting an Image node with optional mask and colorize paint
+- [builder.rs:Builder::draw_meshes] pub(super) method emitting GradientMesh nodes clipped to region when exceeding bounds or clip is true
+- [builder.rs:Builder::type_type3_glyph] pub(super) method ingesting a ToUnicode-mapped or ActualText Type 3 glyph into live TextLine state
+- [builder.rs:Builder::type_glyph] pub(super) method ingesting an outline glyph into live TextLine state with CID/outline fallback and font/reshaping checks
+- [cid.rs:drawn_paths] pub(super) fn counting drawn paths on a page
+- [cid.rs:CidText] pub(crate) struct with pub(crate) fn of and pub(super) fn unicode for CID-keyed CFF fonts without ToUnicode
+- [cid.rs:replacement] pub(super) fn detecting ToUnicode values consisting solely of U+FFFD
+- [cid.rs:font_chars] pub(crate) fn extracting glyph-to-char cmap mappings from TrueType/OpenType font bytes
+- [cid.rs:matching_face] pub(super) fn finding the closest matching installed FontFace in a family
+- [cid.rs:identify_glyph] pub(crate) fn matching an embedded glyph outline against IDENTIFIABLE characters in an installed face
+- [cid.rs:comparable] pub(super) fn returning a single comparable character (excluding vertical CJK punctuation)
+- [cid.rs:unify_radical] pub(crate) fn mapping Kangxi radicals U+2F00..U+2FD5 to NFKC ideographs
+- [cid.rs:FontInfo] pub(super) struct holding family, style, and optional Arc<FontFace>
+- [device.rs:Builder] impl<'a> craft_pdf::interpret::Device<'a> for Builder<'_> (set_soft_mask, set_blend_mode, draw_path, push_clip_path, push_transparency_group, draw_glyph, draw_image, pop_clip_path, set_knockout, set_isolated, pop_transparency_group, begin_marked_content, end_marked_content, actual_text)
+- [entry.rs:WHITE_KEY] pub(super) const u128 = 0x7717_e000_a1fa
+- [entry.rs:INTENT_KEY] pub(super) const u128 = 0x1e7e_0c3c_0b5a
+- [entry.rs:TEXT_OUTLINES] pub(super) const &str = "<Text Outlines>"
+- [entry.rs:OVERPRINT_UNREAD] pub(super) const &str
+- [entry.rs:OVERPRINT_ZERO_MODE] pub(super) const &str
+- [entry.rs:MAX_NESTED] pub(super) const u32 = 8
+- [entry.rs:PATTERN_REUSE] pub(super) const u32 = 16
+- [entry.rs:TOO_MANY_OBJECTS] pub(super) const &str
+- [entry.rs:max_objects] pub(super) fn() -> usize
+- [entry.rs:TEST_MAX_OBJECTS] pub(crate) thread_local! Cell<usize> (#[cfg(test)])
+- [entry.rs:UNSORTED] pub(super) const usize = usize::MAX
+- [entry.rs:import] pub fn(&[u8]) -> Result<Document, PdfError>
+- [entry.rs:OFF_ARTBOARD_NOTE] pub const &str
+- [entry.rs:PAST_PAGE_NOTE] pub const &str
+- [entry.rs:OUTLINED_TEXT_NOTE] pub const &str
+- [entry.rs:INVISIBLE_TEXT_NOTE] pub const &str
+- [entry.rs:UNMATCHED_GLYPHS_NOTE] pub const &str
+- [entry.rs:RESHAPED_TEXT_NOTE] pub const &str
+- [entry.rs:UNNAMED_CHARACTERS_NOTE] pub const &str
+- [entry.rs:is_outlines_note] pub fn(&str) -> bool
+- [entry.rs:is_glyph_outlines] pub fn(&Node) -> bool
+- [entry.rs:holds_outlines] pub fn(&Document) -> bool
+- [entry.rs:import_with_report] pub fn(&[u8], &ImportOptions) -> Result<ImportReport, PdfError>
+- [entry.rs:import_opened] pub fn(&[u8], &crate::Opened, &ImportOptions) -> Result<ImportReport, PdfError>
+- [entry.rs:read] pub(crate) fn(&[u8], &ImportOptions) -> Result<ImportReport, PdfError>
+- [entry.rs:import_with_reader_options] pub(crate) fn(&[u8], &ImportOptions, &craft_pdf::OpenOptions) -> Result<ImportReport, PdfError> (#[cfg(test)])
+- [entry.rs:imports_of] pub fn(&[u8]) -> usize (#[cfg(any(test, feature = "read-count"))])
+- [reshaped.rs:reshapes] pub(super) fn(&str) -> bool
+- [reshaped.rs:draws_as] pub(super) fn(&TextObject, &[Rect]) -> bool
+- [state.rs:Decoded] pub(super) type Decoded = (Vec<u8>, u32, u32, (f32, f32))
+- [state.rs:FrameKind] pub(super) enum FrameKind { Root, Clip(Box<Node>), Skip, Group { opacity, blend, mask, isolate, knockout } }
+- [state.rs:Frame] pub(super) struct Frame with Frame::new(kind: FrameKind)
+- [state.rs:grouped] pub(super) fn grouped(children: Vec<Arc<Node>>, groups: Vec<Option<usize>>, group: Option<usize>) -> impl Iterator<Item = (Arc<Node>, Option<usize>)>
+- [state.rs:GlyphRun] pub(super) struct GlyphRun
+- [state.rs:HeldStroke] pub(super) struct HeldStroke
+- [state.rs:PatternReadings] pub(super) type PatternReadings = (u32, Vec<(Vec<Paint>, String)>)
+- [state.rs:Type3Run] pub(super) struct Type3Run
+- [state.rs:Saved] pub(super) struct Saved
+- [state.rs:Builder] pub(super) struct Builder<'p>
+- [state.rs:blend] pub(super) fn blend(b: craft_pdf::interpret::BlendMode) -> BlendMode
+- [state.rs:fill_rule] pub(super) fn fill_rule(r: craft_pdf::interpret::FillRule) -> FillRule
+- [state.rs:closed_subpaths] pub(crate) fn closed_subpaths(p: &BezPath) -> BezPath
+- [state.rs:same_outline] pub(super) fn same_outline(fill: &BezPath, stroke: &BezPath) -> bool
+- [state.rs:mean_scale] pub(super) fn mean_scale(a: Affine) -> f64
+- [state.rs:line_width] pub(super) fn line_width(p: &StrokeProps, scale: f64) -> f64
+- [state.rs:same_stroke] pub(super) fn same_stroke(a: Option<&StrokeProps>, b: Option<&StrokeProps>) -> bool
+- [state.rs:stroke_layer] pub(super) fn stroke_layer(paint: Paint, opacity: f32, p: &StrokeProps, scale: f64) -> StrokeLayer
+- [state.rs:type_stroke] pub(super) fn type_stroke(paint: Paint, p: &StrokeProps, scale: f64) -> TypeStroke
+- [state.rs:stroke_outline] pub(super) fn stroke_outline(path: &BezPath, transform: Affine, p: &StrokeProps) -> Option<BezPath>
+- [state.rs:round3] pub(crate) fn round3(v: f32) -> f32
+- [state.rs:paints] pub(super) fn paints(nodes: &[Arc<Node>]) -> Vec<Paint>
+- [state.rs:bounds] pub(super) fn bounds(nodes: &[Arc<Node>]) -> Option<Rect>
+- [state.rs:rgba_png] pub(super) fn rgba_png(rgba: Vec<u8>, w: u32, h: u32) -> Option<Vec<u8>>
+- [state.rs:rgb_png] pub(super) fn rgb_png(rgb: Vec<u8>, w: u32, h: u32) -> Option<Vec<u8>>
+- [state.rs:gray_png] pub(super) fn gray_png(gray: Vec<u8>, w: u32, h: u32) -> Option<Vec<u8>>
+- [state.rs:resize_alpha] pub(super) fn resize_alpha(a: &LumaData, w: u32, h: u32) -> Vec<u8>
+
+## Invariants
+- [actual_text.rs:ActualText::set] Retains only the outermost active owner and rejects replacements before decoding if depth == 0, depth > 128, or bytes.len() > 64 * 1024
+- [actual_text.rs:ActualText::begin] and [actual_text.rs:ActualText::end] Increment depth via saturating_add(1) and decrement via saturating_sub(1), clearing owner/pending/empty only when owner == Some(depth)
+- [actual_text.rs:ActualText::textless] Returns true only when owner.is_some() && empty so empty replacement spans keep glyphs as outlines rather than empty type
+- [actual_text.rs:Builder::actual_glyph] and [actual_text.rs:Builder::actual_type3_glyph] Restore self.actual.pending if placing into a new TextLine fails (with actual_type3_glyph returning false); actual_glyph filters advance_width with is_finite() and falls back to at.size * 0.5
+- [builder.rs:MAX_PARKED], [builder.rs:MAX_HELD], and [builder.rs:MAX_REPLAY_WORK] Bound parked TextLines for a text-showing operator's stroke pass to 64, held strokes to 4096, and glyph-to-stroke replay comparisons on hostile input to 1 << 20
+- [builder.rs:is_colour_face] Safely returns false if skrifa::FontRef::new(face.file_data()) returns Err
+- [builder.rs:Builder::push_node], [builder.rs:Builder::flush_type3], and [builder.rs:Builder::reid] Enforce the import object budget by decrementing objects_left (checked_sub(1) in push_node and flush_type3, saturating_sub(1) in reid), with push_node removing n.id from lines and emitting TOO_MANY_OBJECTS once exhausted
+- [builder.rs:Builder::nested] Enforces recursion depth < MAX_NESTED (returning None when self.nested >= MAX_NESTED) and saves/restores stack, root_groups, blend, mask, page, and type3_run across the nested call
+- [builder.rs:Builder::begin_page], [builder.rs:Builder::pop_frame], and [builder.rs:Builder::close_frames] begin_page initializes stack with FrameKind::Root, and pop_frame is a no-op when stack.len() <= 1, preserving the root frame until close_frames
+- [builder.rs:Builder::path_overprint], [builder.rs:Builder::walked], [builder.rs:Builder::glyph_overprint], and [builder.rs:Builder::end_page] Suppress page-walk tracking when self.nested > 0; end_page clears all overprints and warns OVERPRINT_UNREAD if self.scan.overprints && self.paint_at != self.scan.paints.len()
+- [builder.rs:Builder::park_text] and [builder.rs:Builder::release_parked] Bound parked lines to MAX_PARKED by recording overflowed lines in lost and draining oldest lines via release_parked
+- [builder.rs:Builder::hold_stroke], [builder.rs:Builder::replayed], and [builder.rs:Builder::settle] hold_stroke triggers settle(false) when held.len() >= MAX_HELD; replayed aborts (returning None) if work exceeds MAX_REPLAY_WORK; settle preserves total stroke count by falling back to each HeldStroke's initial candidate slot/index if matched places.len() != held.len()
+- [builder.rs:Builder::tiling] Clamps pattern tile step dimensions to >= 1e-3 and only reuses cached uncolored pattern swatches after PATTERN_REUSE hits with a single observed paint signature
+- [builder.rs:Builder::warn] Deduplicates warning strings so each distinct warning is pushed at most once per Builder
+- [builder.rs:Builder::end_line] Only merges consecutive GlyphRuns into one path when g.opacity >= 0.999, self.mask.is_none(), paint/opacity/overprint/stroke match, and (r.scale - g.scale).abs() < 1e-9
+- [builder.rs:Builder::type_glyph] and [builder.rs:Builder::type_type3_glyph] Return false outside TextAs::Text or when nested > 0 (and when actual.textless() in type_glyph); type_glyph exempts invisible text (paint.is_none()) from unmatched-glyph rejection
+- [builder.rs:Builder::hold_glyph_stroke] Only holds a stroke when non-masked, Normal blend, non-pattern paint, opacity >= 0.999, held.len() + 1 == ink.len(), matching last_fill(), and bounding box within 0.01 * (ink.width() + ink.height()) + 0.01
+- [cid.rs:CidText::of] and [cid.rs:font_chars] Reject embedded CFF/font data exceeding 64 MiB (data.len() > 64 << 20); CidText::of restricts ROS orderings to Japan1/GB1/CNS1/Korea1 and caps glyph lookup to at most 65_536 glyphs; font_chars skips control characters and keeps only the first character mapped per glyph ID
+- [cid.rs:glyph_deviation] and [cid.rs:matching_face] glyph_deviation rejects glyph matches when bounding-box edge deviation exceeds 100.0 thousandths of an em or only one outline is empty; matching_face bounds lookup to 16 other versions and 64 other styles
+- [cid.rs:identify_glyph], [cid.rs:same_shape], and [cid.rs:IDENTIFIABLE] identify_glyph returns None for empty outlines and requires exact non-ClosePath segment structure with point distances <= 2.0/1000 em (same_shape) across IDENTIFIABLE ranges
+- [cid.rs:unify_radical] Maps only indices < 214 (U+2F00..=U+2FD5) using KANGXI
+- [device.rs:Device::draw_path] and [state.rs:same_outline] Merge a stroke onto last_fill only when band is None, id and blend match, last.opacity == 1.0, no mask or existing stroke is present, and same_outline holds
+- [device.rs:Device::push_clip_path] Omits clip frames only when elements().len() <= 6, page.area() > 0.0, and polygon_covers_rect(..., 0.01) holds
+- [device.rs:Device::draw_glyph] Skips Type 3 glyphs when self.nested >= MAX_NESTED and ignores GlyphDrawMode::Clip
+- [device.rs:Device::draw_image] Restricts zero-copy JPEG passthrough to non-white single-filter DctDecode DeviceRGB/DeviceGray streams without SMask, Mask, or Decode entries, and widens opaque grayscale rasters to RGB to avoid colorization
+- [entry.rs:MAX_OBJECTS] and [entry.rs:TEST_MAX_OBJECTS] Cap imported objects at vectorcraft_doc::node::MAX_READ_NODES / 2 (overridable in tests via TEST_MAX_OBJECTS)
+- [entry.rs:place_group] and [entry.rs:top_group] Bound OCG parent-chain traversal to 0..=MAX_NESTED (8) steps
+- [entry.rs:import_with_report], [entry.rs:import_opened], [entry.rs:import_with_reader_options], and [entry.rs:read_opened] Run import entry points under vectorcraft_doc::depth::with_deep_stack; read_opened enforces doc.limit_depth_noting before doc.fix_next_id() and doc.reserve_ids(b.next), returns Err(incomplete_content()) if ContentTruncated fires, returns Err(PdfError::PlaceholderOnly) when all pages are only_text without art_boxes, drops scan.inks unless tied inks exist and drawn_paths matches scan.paints.len(), and clips non-.ai art extending past page_box
+- [entry.rs:shift_ai_page] Keeps offsets unchanged (dx = 0.0) if (clear - art.x0) is non-finite
+- [reshaped.rs:reshapes] and [reshaped.rs:draws_as] reshapes matches characters in Unicode block U+0900..=U+0DFF; draws_as requires equal non-empty ink/glyph counts, finite bounds and tolerance (size * 0.03), and unique 1-to-1 bounding-box matches within tol on all four edges
+- [state.rs:grouped] Dissolving frame children inherit their per-child OCG or fall back to the frame's group via g.or(group) and std::iter::repeat(group)
+- [state.rs:closed_subpaths] and [state.rs:same_outline] closed_subpaths inserts PathEl::ClosePath before any PathEl::MoveTo following an open subpath and at the end if still open; same_outline treats fill and stroke paths as matching if their elements are equal directly or after closed_subpaths
+- [state.rs:line_width], [state.rs:stroke_layer], and [state.rs:stroke_outline] line_width converts a zero PDF line width (p.line_width == 0.0) into HAIRLINE (0.25 pt) and scales non-zero widths by scale; stroke_layer and stroke_outline truncate dash arrays to MAX_DASH_ENTRIES (64) and drop invalid/all-zero dashes (!dash.is_dashed()); stroke_outline returns None when mean_scale(transform) is non-finite or <= 1e-9 or when the stroked path is empty, omits dashes when !dash.is_dashed(), period <= 0.0, or kurbo::Shape::perimeter(path, 1e-3) / period >= MAX_OUTLINE_DASHES (1e5), and clamps tolerance (0.01 / scale) to [1e-4, 1.0]
+- [state.rs:bounds], [state.rs:rgba_png], [state.rs:rgb_png], [state.rs:gray_png], and [state.rs:resize_alpha] bounds returns None if any node in nodes returns None for visual_bounds(); PNG helpers convert image construction and PNG encoding errors to None without panicking; resize_alpha clones a.data directly when dimensions match (w, h), resizes via image::imageops::FilterType::Triangle when valid, or falls back to vec![255; (w * h) as usize] if GrayImage::from_raw returns None
+- [state.rs:Builder] Tracks remaining function_budget: FunctionBudget and objects_left: usize alongside per-import font, image, mask, pattern, and shading caches
+
+## Side Effects
+- [builder.rs:Builder::font_name], [builder.rs:Builder::type3_font_name], [builder.rs:Builder::type_glyph], [cid.rs:matching_face], [cid.rs:glyph_deviation], [cid.rs:identify_glyph], and [reshaped.rs:draws_as] Query the process-global font database singleton vectorcraft_text::FontDb::global() (and Families::available() in builder.rs) to resolve font faces, missing font families, glyph outlines, and text layout
+- [entry.rs:TEST_MAX_OBJECTS] Creates a thread-local Cell<usize> in test builds
+- [entry.rs:IMPORTS] and [entry.rs:read_opened] Mutate a global Mutex<BTreeMap<usize, usize>> keyed by input slice address under #[cfg(any(test, feature = "read-count"))]
+- [entry.rs:read_opened] and [entry.rs:interpreter_settings] Mutate shared Arc<Mutex<Vec<String>>> warning sinks and an Arc<AtomicBool> truncation flag during PDF interpretation
+
+## Verification
+- Run: `cargo test -p vectorcraft-pdf`

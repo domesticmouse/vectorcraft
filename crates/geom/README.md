@@ -1,0 +1,7 @@
+# crates/geom
+
+## Overview
+Grouped under `crates/geom` (`crates/geom/Cargo.toml`, package `vectorcraft-geom`), the crate depends on `kurbo`, `serde`, and `thiserror` and enforces `#![forbid(unsafe_code)]`. Its child subdirectory `./src` (`./src/README.md`) organizes VectorCraft's 2D geometry systems across `lib.rs` and eleven public modules (`anchors`, `arc`, `bez`, `corners`, `curvature`, `hit`, `path`, `projective`, `recognize`, `shapes`, and `snap`), re-exporting `kurbo` primitives alongside crate types such as `Anchors`, `PathData`, `SubPath`, `Anchor`, `ArcPath`, and `Homography`. These modules provide chunked copy-on-write `Anchors` storage (`CHUNK = 256` with `Arc::make_mut`) and thread-local deserialization anchor budgets (`with_anchor_budget`), bounded curve flattening (`flatten`) and segment-counting bounds (`PathData::bounds`), arc-length queries (`ArcPath`), corner detection and radius fitting (`corners`), curvature-circle analysis (`curvature`), angle and axis constraints, projective homographies, freehand shape recognition, procedural shape constructors, hit-testing, and grid/guide snapping.
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `crates/geom/src` (`vectorcraft-geom`) implements VectorCraft's core 2D geometry layer on top of `kurbo`, providing copy-on-write editable cubic Bezier paths, hit-testing, arc-length parameterization, corner and curvature analysis, projective homographies, freehand shape recognition, procedural shape constructors, and grid/guide snapping.

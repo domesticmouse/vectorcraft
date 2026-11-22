@@ -1,0 +1,360 @@
+# crates/ui-egui/src/widgets
+
+## Overview
+`crates/ui-egui/src/widgets` provides the reusable widget primitives and UI coordination helpers for `vectorcraft-ui-egui` across 12 modules:
+- **Blend, transform & paint chips** (`blend.rs`, `chips.rs`): Blend-mode selectors, opacity/blend rows, 3x3 reference-point grid, angle dial, paint/gradient/swatch tiles, and interactive fill/stroke proxy squares with drag-and-drop.
+- **Color & preview rendering** (`color.rs`, `drag.rs`): Gradient/channel sliders, 2D shaded color fields, hex text fields, hue rings with markers, smooth/segmented harmony wheels, document region thumbnails (`region_texture`), cross-panel `PanelDrag` payloads, multi-row selection helpers, drag ghosts, and cached document preview textures (`doc_preview`).
+- **Buttons, toggles, labels & chrome** (`buttons.rs`, `toggles.rs`, `labels.rs`, `panel_chrome.rs`): Icon/flat/split/primary/secondary/menu-item buttons, 2-state and 3-state checkboxes and radio buttons, section headers/toggles/dividers/scrubbable and `NextLabel`-linked field labels, and pinned panel footers, list boxes, tab bars, and orientation/layout buttons.
+- **Dropdowns, text & numeric inputs** (`dropdowns.rs`, `text.rs`, `numeric.rs`, `wheel_stream.rs`): Combo/dropdown/popover/scroll containers with screen-floor sizing; recessed/search/preset text fields with dialog focus, select-all-on-tap, and Shift+Enter/Enter commit coordination; and unit-aware/range-bounded/optional/slider/spinner numeric fields backed by keyboard stepping and `WheelTailPlugin` + `WheelStream` scroll-ownership tracking.
+
+All state mutations are scoped to `egui::Context`/`Ui` runtime state, thread-local caches/renderer, and `vectorcraft_render::Renderer` texture uploads, with no OS, file, network, env, or global-atomic side effects.
+
+## Interface
+- [blend.rs:blend_separator_before] pub fn blend_separator_before(i: usize) -> bool
+- [blend.rs:blend_dropdown] pub fn blend_dropdown(ui: &mut Ui, id: impl std::hash::Hash, current: Option<BlendMode>, width: f32) -> Option<BlendMode>
+- [blend.rs:blend_param] pub fn blend_param(key: &str, value: &serde_json::Value) -> Option<BlendMode>
+- [blend.rs:blend_param_dropdown] pub fn blend_param_dropdown(ui: &mut Ui, id: impl std::hash::Hash, current: BlendMode) -> Option<serde_json::Value>
+- [blend.rs:TransparencyEdit] pub enum TransparencyEdit { Blend(BlendMode), Opacity(f64, Live) }
+- [blend.rs:opacity_blend] pub fn opacity_blend(ui: &mut Ui, id: impl std::hash::Hash + Copy, opacity: Option<f32>, blend: Option<BlendMode>, enabled: bool) -> Option<TransparencyEdit>
+- [blend.rs:reference_point] pub fn reference_point(ui: &mut Ui, current: usize) -> Option<usize>
+- [blend.rs:reference_point_named] pub fn reference_point_named(ui: &mut Ui, current: usize, label: &str) -> Option<usize>
+- [blend.rs:angle_dial] pub fn angle_dial(ui: &mut Ui, id: impl std::hash::Hash, angle: f64, size: f32) -> Option<f64>
+- [buttons.rs:icon_button] pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, selected: bool, size: f32) -> Response
+- [buttons.rs:paint_icon_button] pub fn paint_icon_button(ui: &mut Ui, resp: Response, icon: &str, tip: &str, selected: bool) -> Response
+- [buttons.rs:paint_icon_button_named] pub(crate) fn paint_icon_button_named(ui: &mut Ui, resp: Response, icon: &str, name: &str, tip: &str, selected: bool) -> Response
+- [buttons.rs:flat_button] pub fn flat_button(ui: &mut Ui, text: &str, width: f32) -> Response
+- [buttons.rs:flat_button_fit] pub fn flat_button_fit(ui: &mut Ui, text: &str, min_width: f32) -> Response
+- [buttons.rs:flat_button_fit_width] pub(crate) fn flat_button_fit_width(ui: &Ui, text: &str, min_width: f32) -> f32
+- [buttons.rs:SPLIT_ARROW] pub const SPLIT_ARROW: f32 = 18.0
+- [buttons.rs:split_button] pub fn split_button(ui: &mut Ui, text: &str, width: f32) -> (Response, Response)
+- [buttons.rs:split_button_named] pub fn split_button_named(ui: &mut Ui, text: &str, arrow_tip: &str, width: f32) -> (Response, Response)
+- [buttons.rs:button_width] pub(crate) fn button_width(ui: &Ui, text: &str) -> f32
+- [buttons.rs:primary_button] pub fn primary_button(ui: &mut Ui, text: &str) -> Response
+- [buttons.rs:primary_button_enabled] pub fn primary_button_enabled(ui: &mut Ui, text: &str, enabled: bool) -> Response
+- [buttons.rs:primary_button_width] pub(crate) fn primary_button_width(ui: &mut Ui, text: &str, min_width: f32) -> Response
+- [buttons.rs:secondary_button] pub fn secondary_button(ui: &mut Ui, text: &str) -> Response
+- [buttons.rs:secondary_button_width] pub(crate) fn secondary_button_width(ui: &mut Ui, text: &str, min_width: f32) -> Response
+- [buttons.rs:toggle_icon] pub fn toggle_icon(ui: &mut Ui, on_icon: &str, on: bool, size: f32, tip: &str) -> bool
+- [buttons.rs:icon_button_enabled] pub fn icon_button_enabled(ui: &mut Ui, icon: &str, tip: &str, selected: bool, enabled: bool, size: f32) -> Response
+- [buttons.rs:icon_button_info] pub(crate) fn icon_button_info(enabled: bool, selected: bool, name: &str) -> egui::WidgetInfo
+- [buttons.rs:menu_item] pub fn menu_item(ui: &mut Ui, label: &str, enabled: bool, checked: bool) -> bool
+- [buttons.rs:menu_item_response] pub(crate) fn menu_item_response(ui: &mut Ui, label: &str, enabled: bool, checked: bool) -> egui::Response
+- [buttons.rs:menu_item_name] pub fn menu_item_name(ui: &mut Ui, label: &str, enabled: bool, checked: bool) -> bool
+- [buttons.rs:menu_item_hint] pub fn menu_item_hint(ui: &mut Ui, label: &str, enabled: bool, checked: bool, hint: &str) -> bool
+- [chips.rs:paint_chip] pub fn paint_chip(ui: &Ui, rect: Rect, paint: &Paint)
+- [chips.rs:gradient_chip] pub fn gradient_chip(ui: &Ui, rect: Rect, gradient: &vectorcraft_color::GradientPaint)
+- [chips.rs:chip_grid] pub(super) fn chip_grid(g: &vectorcraft_color::Gradient, width: f32, height: f32) -> (usize, usize)
+- [chips.rs:gradient_chip_colors] pub(super) fn gradient_chip_colors(gp: &vectorcraft_color::GradientPaint, width: f32, height: f32, cols: usize, rows: usize) -> Vec<Color32>
+- [chips.rs:proxy_chip] pub fn proxy_chip(ui: &Ui, rect: Rect, paint: &Paint, mixed: bool, ring: Option<f32>) -> Rect
+- [chips.rs:chip_button] pub fn chip_button(ui: &mut Ui, size: f32, chevron: bool, draw: impl FnOnce(&Ui, Rect)) -> Response
+- [chips.rs:chip_button_named] pub fn chip_button_named(ui: &mut Ui, size: f32, chevron: bool, tip: &str, draw: impl FnOnce(&Ui, Rect)) -> Response
+- [chips.rs:ProxyClicks] pub struct ProxyClicks { pub fill: bool, pub stroke: bool, pub swap: bool, pub default: bool, pub pick: Option<bool>, pub dropped_fill: Option<serde_json::Value>, pub dropped_stroke: Option<serde_json::Value> }
+- [chips.rs:fill_stroke_proxy] pub fn fill_stroke_proxy(ui: &mut Ui, fill: &Paint, stroke: &Paint, mixed: (bool, bool), fill_active: bool, size: f32) -> ProxyClicks
+- [chips.rs:swatch_tile] pub fn swatch_tile(ui: &Ui, rect: Rect, paint: &Paint, selected: bool, hovered: bool)
+- [color.rs:Live] enum {Idle, Dragging, Released}
+- [color.rs:color_slider] fn
+- [color.rs:color_slider_named] fn
+- [color.rs:SliderValue] struct (value, range, text, step, decimals; methods: number, field, text, with_step; impl PartialEq)
+- [color.rs:color_slider_valued] fn
+- [color.rs:color_slider_stepped] fn
+- [color.rs:stepped_area] fn
+- [color.rs:focus_by_pointer] pub(crate) fn
+- [color.rs:color_rail_bar] pub(crate) fn
+- [color.rs:pointer_phase] pub(crate) fn
+- [color.rs:FieldAxis] struct (name, units, suffix)
+- [color.rs:color_field] fn
+- [color.rs:color_field_shaded] fn
+- [color.rs:SHADE] pub(crate) const Color32
+- [color.rs:shade_edges] pub(crate) fn
+- [color.rs:shade_cells] pub(crate) fn
+- [color.rs:color_mesh] fn
+- [color.rs:channel_slider] fn
+- [color.rs:channel_slider_named] fn
+- [color.rs:channel_slider_valued] fn
+- [color.rs:channel_slider_stepped] fn
+- [color.rs:hex_field] fn
+- [color.rs:hex_field_named] fn
+- [color.rs:HEX_FIELD_CHARS] pub(crate) const usize = 7
+- [color.rs:hex_text] pub(crate) fn
+- [color.rs:WheelAxes] enum {HueSaturation, HueBrightness} (methods: radial, other, hsb)
+- [color.rs:hsb32] fn
+- [color.rs:ring_square] fn
+- [color.rs:RingResponse] struct (rect, hue, inner)
+- [color.rs:hue_ring] fn
+- [color.rs:MarkerResponse] struct (picked, held)
+- [color.rs:ring_markers] fn
+- [color.rs:segment_color] fn
+- [color.rs:segment_color_on] fn
+- [color.rs:WheelResponse] struct (pressed, moved, clicked, secondary, response)
+- [color.rs:harmony_wheel] fn
+- [color.rs:recolor_wheel] fn
+- [color.rs:segmented_wheel] fn
+- [color.rs:wheel_of] fn
+- [color.rs:region_texture] fn
+- [drag.rs:PanelDrag] enum carrying cross-panel drag payloads (Paint, Appearance, GraphicStyle, Art, Symbol, LibrarySymbol, Brush, LibraryBrush, LibraryGraphic, LibraryItem, LibraryGroup) with PanelDrag::paint and PanelDrag::color
+- [drag.rs:SwatchRows] struct describing dragged swatch/color-group selection (grabbed, names, groups)
+- [drag.rs:art_drop] fn(ui: &Ui, zone: &Response) -> Option<Vec<u64>>
+- [drag.rs:drag_art] fn(ctx: &egui::Context, uid: u64, ids: Vec<vectorcraft_doc::NodeId>)
+- [drag.rs:art_drag_doc] fn(ctx: &egui::Context) -> Option<u64>
+- [drag.rs:drag_source] fn(ui: &Ui, resp: &Response, drag: impl FnOnce() -> PanelDrag)
+- [drag.rs:RowClick] enum<K> (Only, Toggle, Range, AddRange) with moves_anchor(&self) -> bool
+- [drag.rs:row_click] fn<K: Copy + PartialEq>(order: &[K], highlighted: &[K], anchor: Option<K>, clicked: K, m: egui::Modifiers) -> RowClick<K>
+- [drag.rs:apply_row_click] fn<K: Copy + Eq + Hash>(highlighted: &mut Vec<K>, click: &RowClick<K>)
+- [drag.rs:DRAG_GHOST_OPACITY] const f32 = 0.5
+- [drag.rs:ghost_row] fn<K: Copy>(dragged: &[K], grabbed: K) -> K
+- [drag.rs:drag_ghost] fn(ctx: &egui::Context, id: egui::Id, rect: Rect, contents: impl FnOnce(&Ui, Rect))
+- [drag.rs:drop_target_outline] fn(ui: &Ui, rect: Rect)
+- [drag.rs:doc_preview] fn(ui: &Ui, key: &str, size: Vec2, build: impl FnOnce(f64, f64) -> Option<vectorcraft_doc::Document>) -> Option<egui::TextureHandle>
+- [dropdowns.rs:dropdown] fn(ui: &mut Ui, id: impl Hash, current: &str, options: &[&str], width: f32) -> Option<usize>
+- [dropdowns.rs:dropdown_named] fn(ui: &mut Ui, id: impl Hash, name: Option<&str>, current: &str, options: &[&str], width: f32) -> Option<usize>
+- [dropdowns.rs:dropdown_names] fn(ui: &mut Ui, id: impl Hash, current: &str, options: &[&str], width: f32) -> Option<usize>
+- [dropdowns.rs:dropdown_names_named] fn(ui: &mut Ui, id: impl Hash, name: Option<&str>, current: &str, options: &[&str], width: f32) -> Option<usize>
+- [dropdowns.rs:dropdown_icon_names] fn(ui: &mut Ui, id: impl Hash, current: Option<usize>, options: &[&str], width: f32, icon_size: f32, icon: impl Fn(&Ui, Rect, usize, Color32, bool)) -> Option<usize>
+- [dropdowns.rs:dropdown_icon_names_sized] fn(ui: &mut Ui, id: impl Hash, current: Option<usize>, options: &[&str], width: f32, icon_size: Vec2, icon: impl Fn(&Ui, Rect, usize, Color32, bool)) -> Option<usize>
+- [dropdowns.rs:dropdown_with] fn(ui: &mut Ui, id: impl Hash, current: &str, options: &[&str], width: f32, enabled: impl Fn(usize) -> bool) -> Option<usize>
+- [dropdowns.rs:dropdown_with_named] fn(ui: &mut Ui, id: impl Hash, name: Option<&str>, current: &str, options: &[&str], width: f32, enabled: impl Fn(usize) -> bool) -> Option<usize>
+- [dropdowns.rs:combo_button_id] pub(super) fn(ui: &Ui, id: &impl Hash) -> egui::Id
+- [dropdowns.rs:combo] pub(crate) fn<R>(ui: &mut Ui, id: impl Hash, current: &str, width: f32, list: impl FnOnce(&mut Ui) -> Option<R>) -> Option<R>
+- [dropdowns.rs:combo_named] pub(crate) fn<R>(ui: &mut Ui, id: impl Hash, name: Option<&str>, current: &str, width: f32, list: impl FnOnce(&mut Ui) -> Option<R>) -> Option<R>
+- [dropdowns.rs:top_popup_shapes] pub(crate) #[cfg(test)] fn(ctx: &egui::Context) -> Vec<egui::epaint::ClippedShape>
+- [dropdowns.rs:combo_menu] pub(crate) fn<R>(ui: &mut Ui, id: impl Hash, current: &str, width: f32, menu: impl FnOnce(craft_ui::combo::Menu<'_>) -> Option<R>) -> Option<R>
+- [dropdowns.rs:combo_menu_field] pub(crate) fn<R>(ui: &mut Ui, id: impl Hash, current: &str, width: f32, menu: impl FnOnce(craft_ui::combo::Menu<'_>) -> Option<R>) -> (Response, Option<R>)
+- [dropdowns.rs:combo_menu_field_named] pub(crate) fn<R>(ui: &mut Ui, id: impl Hash, name: Option<&str>, current: &str, width: f32, menu: impl FnOnce(craft_ui::combo::Menu<'_>) -> Option<R>) -> (Response, Option<R>)
+- [dropdowns.rs:popover] fn<R>(resp: &Response, toggle: bool, content: impl FnOnce(&mut Ui) -> R) -> Option<R>
+- [dropdowns.rs:field_focused_in] pub(crate) fn(ctx: &egui::Context, layer: egui::LayerId) -> bool
+- [dropdowns.rs:popover_is_open] pub(crate) fn(ctx: &egui::Context, anchor: egui::Id) -> bool
+- [dropdowns.rs:set_menu_floor] fn(ctx: &egui::Context, y: f32)
+- [dropdowns.rs:menu_floor] pub(crate) fn(ctx: &egui::Context) -> f32
+- [dropdowns.rs:menu_room] fn(floor: f32, top: f32, tallest: f32) -> f32
+- [dropdowns.rs:menu_room_either] pub(crate) fn(below: f32, above: f32, tallest: f32) -> f32
+- [dropdowns.rs:list_scroll_style] fn() -> egui::style::ScrollStyle
+- [dropdowns.rs:menu_scroll] fn<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R
+- [dropdowns.rs:menu_min_width] pub(crate) fn(ui: &mut Ui, width: f32)
+- [dropdowns.rs:strip_scroll] fn<R>(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui) -> R) -> R
+- [dropdowns.rs:panel_scroll] fn<R>(ui: &mut Ui, area: egui::ScrollArea, add_contents: impl FnOnce(&mut Ui) -> R) -> R
+- [labels.rs:text_width] pub(crate) fn(ui: &Ui, text: egui::RichText) -> f32
+- [labels.rs:dim_label_width] pub(crate) fn(ui: &Ui, text: &str) -> f32
+- [labels.rs:section_header] fn(ui: &mut Ui, text: &str)
+- [labels.rs:section_toggle] fn(ui: &mut Ui, text: &str, open: bool) -> bool
+- [labels.rs:section_toggle_name] fn(ui: &mut Ui, text: &str, open: bool) -> Response
+- [labels.rs:divider] fn(ui: &mut Ui)
+- [labels.rs:PreviousLabel] pub(crate) struct holding an adjacent label's id, position, and immediacy flag
+- [labels.rs:take_previous_label] pub(crate) fn(ui: &Ui) -> Option<PreviousLabel>
+- [labels.rs:label_field] pub(crate) fn(resp: Response, label: Option<PreviousLabel>) -> Response
+- [labels.rs:name_field] pub(super) fn(resp: Response, name: Option<&str>) -> Response
+- [labels.rs:dim_label] fn(ui: &mut Ui, text: &str) -> Response
+- [labels.rs:field_label] fn(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response
+- [labels.rs:field_panel_label] fn(ui: &mut Ui, text: egui::RichText) -> Response
+- [labels.rs:dim_name] fn(ui: &mut Ui, text: &str) -> Response
+- [labels.rs:label_row] fn(ui: &mut Ui, label: &str, label_width: f32, add: impl FnOnce(&mut Ui))
+- [labels.rs:subheader] fn(ui: &mut Ui, text: &str)
+- [labels.rs:link_label] fn(ui: &mut Ui, text: &str) -> Response
+- [numeric.rs:set_bare_numbers_are_points] pub(crate) fn set_bare_numbers_are_points(ctx: &egui::Context, on: bool)
+- [numeric.rs:typed_unit] pub(crate) fn typed_unit(ctx: &egui::Context, unit: Unit) -> Unit
+- [numeric.rs:decimal_point] pub(super) use vectorcraft_doc::decimal_point
+- [numeric.rs:num_field] pub fn num_field(...) -> Option<f64>
+- [numeric.rs:num_field_within] pub fn num_field_within(...) -> Option<f64>
+- [numeric.rs:num_field_refusing] pub fn num_field_refusing(...) -> Option<f64>
+- [numeric.rs:num_field_within_empty] pub fn num_field_within_empty(...) -> Option<f64>
+- [numeric.rs:num_field_named] pub fn num_field_named(...) -> Option<f64>
+- [numeric.rs:num_field_live] pub fn num_field_live(...) -> Option<f64>
+- [numeric.rs:ANY] pub(crate) const ANY: RangeInclusive<f64>
+- [numeric.rs:share_of] pub(super) fn share_of(text: &str, value: f64) -> Option<f64>
+- [numeric.rs:STEP_DECIMALS] pub(super) const STEP_DECIMALS: i32 = 3
+- [numeric.rs:round_to] pub(crate) fn round_to(v: f64, decimals: i32) -> f64
+- [numeric.rs:STEPS] pub(super) const STEPS: [(egui::Modifiers, f64); 3]
+- [numeric.rs:step_to_multiple] pub(super) fn step_to_multiple(v: f64, size: f64, n: f64) -> f64
+- [numeric.rs:step_through] pub(super) fn step_through(...) -> f64
+- [numeric.rs:within_a_millionth] #[cfg(test)] pub(super) fn within_a_millionth(size: f64) -> impl Fn(f64, f64) -> bool
+- [numeric.rs:shown_alike] pub(super) fn shown_alike(...) -> impl Fn(f64, f64) -> bool
+- [numeric.rs:size_field] pub fn size_field(...) -> Option<f64>
+- [numeric.rs:size_field_named] pub fn size_field_named(...) -> Option<f64>
+- [numeric.rs:range_field] pub fn range_field(...) -> Option<f64>
+- [numeric.rs:range_field_named] pub fn range_field_named(...) -> Option<f64>
+- [numeric.rs:range_field_live] pub fn range_field_live(...) -> Option<f64>
+- [numeric.rs:plain_field_live] pub fn plain_field_live(...) -> Option<f64>
+- [numeric.rs:range_field_stepped] pub fn range_field_stepped(...) -> Option<f64>
+- [numeric.rs:mixed_field] pub fn mixed_field(...) -> Option<f64>
+- [numeric.rs:mixed_field_named] pub fn mixed_field_named(...) -> Option<f64>
+- [numeric.rs:field_number] pub(super) fn field_number(buf: &str, suffix: &str, parentheses: bool) -> Option<f64>
+- [numeric.rs:field_text] pub(super) fn field_text(value: f64, suffix: &str, decimals: usize) -> String
+- [numeric.rs:slider] pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response
+- [numeric.rs:spin_field] pub fn spin_field(...) -> Option<f64>
+- [numeric.rs:spin_field_named] pub fn spin_field_named(...) -> Option<f64>
+- [numeric.rs:spin_field_stops_named] pub fn spin_field_stops_named(...) -> Option<f64>
+- [numeric.rs:spin_length_within] pub fn spin_length_within(...) -> Option<f64>
+- [numeric.rs:spin_range] pub fn spin_range(...) -> Option<f64>
+- [numeric.rs:SpinPick] pub enum SpinPick { Value(f64), Auto, Optical } and SpinPick::value
+- [numeric.rs:spin_field_auto] pub fn spin_field_auto(...) -> Option<SpinPick>
+- [numeric.rs:spin_field_auto_named] pub fn spin_field_auto_named(...) -> Option<SpinPick>
+- [numeric.rs:spin_plain] pub fn spin_plain(...) -> Option<f64>
+- [numeric.rs:spin_plain_named] pub fn spin_plain_named(...) -> Option<f64>
+- [numeric.rs:spin_kerning] pub fn spin_kerning(...) -> Option<SpinPick>
+- [numeric.rs:spinner_step] pub(super) fn spinner_step(...) -> f64
+- [numeric.rs:opt_field] pub fn opt_field(...) -> Option<Option<f64>>
+- [numeric.rs:opt_field_named] pub fn opt_field_named(...) -> Option<Option<f64>>
+- [panel_chrome.rs:PANEL_FOOTER] pub(crate) const str "vectorcraft-panel-footer"
+- [panel_chrome.rs:panel_footer_bottom] pub(crate) fn(&Ui) -> Option<f32>
+- [panel_chrome.rs:panel_list_height] pub(crate) fn(&Ui, f32, f32) -> f32
+- [panel_chrome.rs:panel_footer_space] pub(crate) fn(&mut Ui, f32)
+- [panel_chrome.rs:panel_footer] pub(crate) fn(&mut Ui, f32, impl FnOnce(&mut Ui))
+- [panel_chrome.rs:list_box] pub fn<R>(&mut Ui, impl FnOnce(&mut Ui) -> R) -> R
+- [panel_chrome.rs:bottom_bar] pub fn(&mut Ui, impl FnOnce(&mut Ui))
+- [panel_chrome.rs:tab_bar] pub fn(&mut Ui, &[&str], usize) -> Option<usize>
+- [panel_chrome.rs:orientation_button] pub fn(&mut Ui, bool, bool, &str) -> bool
+- [panel_chrome.rs:layout_button] pub fn(&mut Ui, &[(u8, u8)], bool, &str) -> bool
+- [text.rs:dialog_focus_flag] pub(crate) fn() -> egui::Id
+- [text.rs:take_dialog_focus] pub(crate) fn(&Ui, egui::Id, &str)
+- [text.rs:focus_field] pub(crate) fn(&Ui, egui::Id, &str)
+- [text.rs:arm_field_focus] pub(crate) fn(&egui::Context, impl Hash)
+- [text.rs:disarm_field_focus] pub(crate) fn(&egui::Context) -> bool
+- [text.rs:take_armed_focus] pub(crate) fn(&Ui, impl Hash) -> bool
+- [text.rs:enter_modifiers] pub(crate) fn(&Ui) -> Option<egui::Modifiers>
+- [text.rs:dialog_reject_commit_flag] pub(crate) fn() -> egui::Id
+- [text.rs:dialog_reject_pass] pub(crate) fn() -> egui::Id
+- [text.rs:reject_dialog_commit] pub(crate) fn(&egui::Context)
+- [text.rs:set_dialog_open] pub(crate) fn(&egui::Context, bool)
+- [text.rs:own_field_shift_enter] pub(crate) fn(&Ui, egui::Id, &mut String, &str) -> bool
+- [text.rs:text_field] pub fn(&mut Ui, impl Hash, Option<&str>, f32, usize) -> Option<String>
+- [text.rs:text_field_named] pub fn(&mut Ui, impl Hash, Option<&str>, Option<&str>, f32, usize) -> Option<String>
+- [text.rs:exact_text_field] pub fn(&mut Ui, impl Hash, &str, f32) -> Option<String>
+- [text.rs:exact_text_field_named] pub fn(&mut Ui, impl Hash, Option<&str>, &str, f32) -> Option<String>
+- [text.rs:plain_field] pub fn(&mut Ui, impl Hash, f64, &str, usize, f32) -> Option<f64>
+- [text.rs:plain_field_named] pub fn(&mut Ui, impl Hash, Option<&str>, f64, &str, usize, f32) -> Option<f64>
+- [text.rs:search_field] pub fn(&mut Ui, egui::Id, &str) -> String
+- [text.rs:text_presets] pub fn(&mut Ui, impl Hash, &str, &[&str], f32) -> Option<String>
+- [text.rs:text_presets_named] pub fn(&mut Ui, impl Hash, Option<&str>, &str, &[&str], f32) -> Option<String>
+- [toggles.rs:choice_width] pub(crate) fn(&Ui, &str) -> f32
+- [toggles.rs:check] pub fn(&mut Ui, &str, bool, bool) -> bool
+- [toggles.rs:check_tip] pub fn(&mut Ui, &str, bool, bool, &str) -> bool
+- [toggles.rs:check3_tip] pub fn(&mut Ui, &str, Option<bool>, bool, &str) -> bool
+- [toggles.rs:check3] pub fn(&mut Ui, &str, Option<bool>, bool) -> bool
+- [toggles.rs:check_name] pub fn(&mut Ui, &str, bool) -> bool
+- [toggles.rs:check_box] pub fn(&mut Ui, &str, bool, bool) -> bool
+- [toggles.rs:radio] pub fn(&mut Ui, &str, bool, bool) -> bool
+- [toggles.rs:radio_button] pub fn(&mut Ui, &str, bool, bool) -> bool
+- [wheel_stream.rs:WHEEL_STREAM_GAP] pub(crate) const f64 0.5
+- [wheel_stream.rs:taken_from_raw_id] pub(crate) fn(egui::ViewportId) -> egui::Id
+- [wheel_stream.rs:ArmedWheelField] pub(crate) struct { id: egui::Id, rect: egui::Rect, pass: u64 }
+- [wheel_stream.rs:WheelStreamOwner] pub(crate) enum { Field(egui::Id), Elsewhere }
+- [wheel_stream.rs:WheelStream] pub(crate) struct { owner: Option<WheelStreamOwner>, methods: note_input, note_taken_elsewhere, release, release_any }
+
+## Invariants
+- [blend.rs:blend_separator_before] Checks `i > 0 && i < BlendMode::ALL.len()` before indexing `BlendMode::ALL[i]` and `BlendMode::ALL[i - 1]`.
+- [blend.rs:opacity_blend] Bounds opacity percent input and slider to `0.0..=100.0`, rounding slider edits via `o.round() as f64`.
+- [blend.rs:reference_point_keys] Clamps 3x3 grid coordinates within `0..=8` using `saturating_sub(1)` and `.min(2)`, and starts from center (`4`) whenever `current >= 9`.
+- [blend.rs:angle_dial] Ignores pointer drags within `2.0` points of the dial center (`v.length() < 2.0`), snaps angles to `45.0` degrees when Shift is held (else `1.0` degree), and wraps angles `<= -180.0` by `+ 360.0` into `-179.0..=180.0`.
+- [buttons.rs:flat_button_fit_width] Enforces a minimum button width of `min_width` over translated label width plus `24.0`.
+- [buttons.rs:button_width] Enforces a minimum button width of `72.0` over translated label width plus `32.0`.
+- [buttons.rs:primary_button_sized] Enforces a minimum width of `min_width` (height `28.0`) and uses `Sense::hover()` when `enabled` is `false` so disabled primary buttons are non-clickable.
+- [buttons.rs:icon_button_enabled] Uses `Sense::hover()` when `enabled` is `false` so disabled icon buttons cannot be clicked.
+- [chips.rs:gradient_chip] Rounds `rect` to pixels and returns early without sampling or adding a mesh if `!(rect.width() > 0.0 && rect.height() > 0.0)`.
+- [chips.rs:chip_grid] Caps grid side cell counts at `16` for `GradientKind::Freeform` or `64` otherwise (and `SPREAD_CHIP_CELLS = 128` for spread lower bounds), and increments `cells` until `cells / gcd(cells, runs) >= 3` when `runs > 1`.
+- [chips.rs:gradient_chip_colors] Falls back to `1.0` for non-finite alpha and `0.0` for non-finite angle, clamps sampled channels and `spread_param` to `0.0..=1.0`, and returns `Color32::TRANSPARENT` pixels if `vectorcraft_color::freeform::painted_box` returns `None`.
+- [chips.rs:fill_stroke_proxy] Suppresses drag initiation and `proxy_paint_drop` acceptance (`None`) for any proxy square whose `mixed` flag is `true`, and `proxy_paint_drop` rejects `PanelDrag::Paint` payloads whose `params.is_null()`.
+- [color.rs:SliderValue] PartialEq compares only `(value, range, text)`, ignoring `step` and `decimals`.
+- [color.rs:rail_step] Returns `None` if range bounds are non-finite or `hi <= lo`; clamps value and steps to `lo..=hi`, ignores non-finite AccessKit NumericValue requests, clamps SetValue to `lo.min(s.value)..=hi.max(s.value)`, and rounds non-exact steps to `STEP_DECIMALS`.
+- [color.rs:color_rail] Clamps value and pointer-picked positions to `0.0..=1.0` and draws at least 2 gradient bands.
+- [color.rs:channel_rail] Clamps value and pointer-picked positions to `0.0..=1.0` and draws at least 2 gradient bands.
+- [color.rs:color_field_shaded] Clamps normalized marker and pointer coordinates to `0.0..=1.0`; [color.rs:shaded], [color.rs:shade_edges], and [color.rs:shade_cells] cap the bitmask grid at 16x16 (`shade.len().min(16)`).
+- [color.rs:HEX_FIELD_CHARS] Caps hex TextEdit input at 7 characters (6 digits plus optional `'#'`); [color.rs:hex_paste] rejects non-hex or >6-digit pastes; [color.rs:full_hex] doubles 3-digit ASCII hex codes to 6 digits; [color.rs:hex_text] commits only when edited text differs case-insensitively from `hex`.
+- [color.rs:hue_ring] Wraps hue to `[0, 360)` via `rem_euclid(360.0)`, snaps pointer angles to 45-degree increments when Shift is held, and locks drag interaction to the starting `RingPart` (`Band`, `Inner`, or `Corner`).
+- [color.rs:ring_square] Clamps inner radius with `.max(0.0)` before computing the inscribed square size.
+- [color.rs:ring_markers] Clears `held_on` index if it is `>= colors.len()`.
+- [color.rs:wheel_of] Matches markers within `14.0` px and radial lines within `4.0` px, clamps radial values to `0.0..=1.0`, wraps hues with `rem_euclid(360.0)`, and floors `HueSaturation` background brightness at `0.15`.
+- [color.rs:region_texture] Divides `px` by `region.width().max(region.height()).max(1.0)` to prevent zero-size division.
+- [drag.rs:PanelDrag::paint] Strips placement fields (`geom = None`, `freeform = None`) on `Paint::Gradient` payloads so dropped gradients fit target art.
+- [drag.rs:art_drop] Accepts only `PanelDrag::Art` payloads and resolves only when `PointerButton::Primary` is released.
+- [drag.rs:drag_source] Initiates a drag payload only on `PointerButton::Primary` drag start.
+- [drag.rs:apply_row_click] Deduplicates appended keys via a `HashSet` while preserving order for `Range` (clearing first) and `AddRange`.
+- [drag.rs:doc_preview] Clears the thread-local texture cache `CACHE` whenever `c.len() > 256`.
+- [dropdowns.rs:combo_atoms_named] Saves/restores outer `OPENING` state around nested list rendering, consumes `Key::Enter` when the button has focus or the list is open, and closes all popups plus surrenders button focus when an option is chosen.
+- [dropdowns.rs:combo_list] Keeps popup bottom above `menu_floor(ctx).min(screen.bottom())`, sets height at least `ui.spacing().interact_size.y`, clamps oversized width to `(rows + bar).min(screen.width() - margins.x).max(0.0)`, and sets `PopupCloseBehavior::IgnoreClicks` when clicking the vertical scrollbar.
+- [dropdowns.rs:menu_room] Enforces height bounds `[MENU_MIN_HEIGHT (120.0), tallest]` with `MENU_GAP` (`12.0`) clearance above `floor`.
+- [dropdowns.rs:menu_room_either] Chooses below when `below - MENU_GAP >= MENU_MIN_HEIGHT`, otherwise `below.max(above)`, clamped to `[MENU_MIN_HEIGHT (120.0), tallest]`.
+- [dropdowns.rs:popover] Remains open while any pointer button is down or a `PanelDrag` payload is active, and renders one extra frame on close if a field on its foreground layer holds keyboard focus.
+- [dropdowns.rs:popup_opener] Retries widget opener search for at most `OPENER_RETRY_FRAMES` (3 frames) before caching the result.
+- [labels.rs:take_previous_label] Consumes and removes `NextLabel` so one label names at most one field, and rejects records from a different `viewport_id()` or `cumulative_pass_nr()`.
+- [labels.rs:label_field] Calls `labelled_by` only if `label.immediate` or the label origin is within `16.0` pt or inside `resp.rect`.
+- [labels.rs:name_field] Applies `accessible_name` only when `name` is `Some` and non-empty after `.trim()`.
+- [labels.rs:label_row] Calls `ui.label_inputs_by` only when `label.trim()` is non-empty.
+- [numeric.rs:within] Bounds clamping uses `v.max(*bounds.start()).min(*bounds.end())` rather than `f64::clamp` so inverted or non-finite bounds do not panic.
+- [numeric.rs:round_to] Decimal precision is clamped to `0..=6` (`decimals.clamp(0, 6)`), and range/bounded field callers cap `decimals` at `6`.
+- [numeric.rs:step_through] Step iteration is bounded to at most 1,000 steps per call (`n.abs().min(1000.0) as u32`).
+- [numeric.rs:STEPS] Modifier step entries are ordered most-specific first (`SHIFT`, `COMMAND`, `NONE`) so `matches_logically` does not shadow modified presses with `NONE`.
+- [numeric.rs:walk_wheel] If any non-zero `MouseWheel` delta in a pass targets outside the owning `WheelStreamOwner::Field`, `taken.clear()` drops all field wheel captures for that pass so the panel receives the pass's smoothed scroll whole; `MouseWheelSource::Momentum` never starts a wheel stream on a field; a field loses arming/ownership if it moves, misses a pass, or is covered (`ctx.layer_id_at(p) != Some(target.layer)`).
+- [numeric.rs:WheelTail::expire_touch] Active touch-scroll tracking expires after `1.0` s for `Trackpad` sources and `0.150` s for other wheel sources.
+- [numeric.rs:unit_field_from] When `refuse_outside` is true (`num_field_refusing`), typed values outside `bounds` (whose formatted clamped bound differs from the formatted typed value) are rejected rather than clamped, and invalid/refused commits invoke `reject_dialog_commit`. Live commits require `v.is_finite()`.
+- [numeric.rs:field_number] When `parentheses` is true, at most one outer `(...)` pair is stripped before parsing via `vectorcraft_doc::parse_number(&decimal_point(bare))`, rejecting nested/arithmetic parentheses like `(10+5)*2`.
+- [numeric.rs:spin_generic] Spinner/field outputs are clamped to at least `min` (`v.max(min)`), and `spin_kerning` enforces bounds `-1000.0..=f64::INFINITY` with step `10.0`.
+- [panel_chrome.rs:panel_list_height] Clamps computed list height to `>= 0.0`.
+- [panel_chrome.rs:panel_footer_space] Clamps inserted vertical spacing to `>= 0.0`.
+- [panel_chrome.rs:panel_footer] When `panel_footer_bottom` is `Some`, pins the footer at `bottom - height`, adds height space if `cursor y > top`, and intercepts clicks with a `Sense::CLICK` background rect.
+- [panel_chrome.rs:bottom_bar] When `panel_footer_bottom` is `Some`, pins a `31.0`-pt (`FOOTER_HEIGHT`) footer and intercepts clicks with a `Sense::CLICK` background rect.
+- [panel_chrome.rs:layout_button] Computes grid cols/rows `>= 1` via `saturating_add(1)` and caps each cell's width/height at `10.0` pt within a `20.0` pt square.
+- [panel_chrome.rs:alt_down_in_field] Matches only when `ui.is_enabled()`, focus is inside `field.expand(1.0)`, and `Key::ArrowDown` is pressed with exact `Modifiers::ALT`.
+- [text.rs:take_dialog_focus] Skips consuming `dialog_focus_flag` during `ui.is_sizing_pass()` or when `!ui.is_enabled()` so the first enabled non-sizing field takes focus.
+- [text.rs:take_armed_focus] Only consumes `armed_field_flag` when `!ui.is_sizing_pass()` and `ui.is_enabled()` and the id salt matches.
+- [text.rs:select_all_on_focus] Uses `TAP_SLOP` (`1.0` pt) to distinguish taps from drags so drags preserve text selection, and skips select-all when focus is restored via `crate::menus::restoring_field_focus`.
+- [text.rs:shift_enter_keeps_focus] Only intercepts exact Shift+Enter when `id` has focus and `dialog_open_flag` is `false`.
+- [text.rs:recessed_text] Fixes widget height to `26.0 + 16.0 * (rows.max(1) - 1) as f32`, resets buffer if external `shown` changes or Escape is pressed, and only treats Enter as commit on single-line fields when `modifiers.is_none()`.
+- [text.rs:text_field_named] Trims edited text and returns `Some` only on commit when `buf.trim() != shown`.
+- [text.rs:exact_text_field_named] Preserves whitespace and returns `Some` only on commit when `buf != value`.
+- [toggles.rs:check_row_named] Allocates `Sense::hover()` and never returns `true` when `enabled` is `false`; passes `enabled && ui.is_enabled()` to accessibility `WidgetInfo`.
+- [toggles.rs:check_name] Displays `name` verbatim without `tl!` translation, unlike `check`/`check3`/`radio`.
+- [toggles.rs:radio_row] Allocates `Sense::hover()` and never returns `true` when `enabled` is `false`; passes `enabled && ui.is_enabled()` to accessibility `WidgetInfo`.
+- [wheel_stream.rs:WheelStream::note_input] Resets `owner` to `None` whenever `now - last` is outside `0.0..WHEEL_STREAM_GAP` (`0.5` s).
+- [wheel_stream.rs:WheelStream::note_taken_elsewhere] Starts/updates the stream if `last` is `None` or `<= at` and sets `owner` to `Some(WheelStreamOwner::Elsewhere)`.
+- [wheel_stream.rs:WheelStream::release] Sets `owner` to `Some(WheelStreamOwner::Elsewhere)` only when `owner == Some(WheelStreamOwner::Field(field))`.
+
+## Side Effects
+- [blend.rs:reference_point_keys] Mutates egui context memory (`set_focus_lock_filter` and `move_focus(egui::FocusDirection::None)`) and removes unmodified arrow key press events from `ui.input_mut(|i| i.events)`.
+- [chips.rs:fill_stroke_proxy] Registers drag-and-drop sources (`drag_source` with `PanelDrag::paint`) and consumes dropped `PanelDrag` payloads (`resp.dnd_release_payload::<PanelDrag>()`) for non-mixed fill/stroke proxy squares.
+- [color.rs:focus_by_pointer], [color.rs:slider_keys], [color.rs:rail_step], [color.rs:focus_on_press], [color.rs:arrow_steps], [color.rs:hex_text], [color.rs:hue_ring], [color.rs:ring_markers], and [color.rs:wheel_of] mutate egui memory/temp data (focus requests, focus-lock filters, pointer-focus flags, edit buffers, and drag/press state).
+- [color.rs:rail_step], [color.rs:arrow_steps], and [color.rs:take_hex_paste] consume keyboard/paste events from egui input and read/write egui TextEdit cursor state.
+- [color.rs:slider_info], [color.rs:slider_keys], [color.rs:color_field_shaded], [color.rs:hue_ring], [color.rs:ring_markers], and [color.rs:wheel_of] register AccessKit node metadata and actions via egui Context and WidgetInfo.
+- [color.rs:region_texture] Invokes `vectorcraft_render::Renderer::render_region` and allocates/uploads a texture in `egui::Context` via `load_texture`.
+- [drag.rs:drag_art] Writes document `uid` into egui context temp data (`art_doc_id()`) and sets global `egui::DragAndDrop` payload.
+- [drag.rs:drag_source] Sets global `egui::DragAndDrop` payload on primary drag start.
+- [drag.rs:drag_ghost] Sets `egui::Context` cursor icon to `CursorIcon::Grabbing` and paints a tooltip-layer UI.
+- [drag.rs:doc_preview] Uses `thread_local!` `RENDERER` (`RefCell<vectorcraft_render::Renderer>`) and `CACHE` (`TexCache<HashMap<String, TextureHandle>>`), renders documents, and allocates GPU textures via `ctx.load_texture`.
+- [dropdowns.rs:OPENING] Maintains a `thread_local!` `Cell<Option<Opening>>` mutated during combo list rendering in `combo_atoms_named` and `option_row`.
+- [dropdowns.rs:combo_atoms_named] Reads/writes egui temp data keys (`list-shown-pass`, `list-opened-pass`, `list-offset`), mutates input (`consume_key`), closes popups (`Popup::close_all`), and surrenders focus (`surrender_focus`).
+- [dropdowns.rs:combo_list] Reads/writes egui temp data keys (`too-wide`, `natural-width`, `scrolls`, `scroll-area-id`) and sets `Role::ListBox` via `ctx.accesskit_node_builder`.
+- [dropdowns.rs:combo_menu_field_named] Consumes armed focus, opens popup (`Popup::open_id`), and calls `stop_text_input()`.
+- [dropdowns.rs:popover] Reads/writes popover frame timestamp in egui context temp data.
+- [dropdowns.rs:set_menu_floor] Stores per-viewport menu floor y-coordinate in egui context temp data.
+- [dropdowns.rs:popup_opener] Caches opener lookup tuple in egui context temp data.
+- [dropdowns.rs:popup_anchor] Caches anchor `Rect` in egui context temp data.
+- [dropdowns.rs:menu_scroll] Caches first-frame item width `(frame, width)` in egui context temp data.
+- [labels.rs:remember_next_label] Inserts `NextLabel` into egui context temp data (`next_label_id()`), which `take_previous_label` removes.
+- [labels.rs:dim_label] Registers label rect with `scrub::note_label` and records `NextLabel`.
+- [labels.rs:field_label] Registers label rect with `scrub::note_label` and records `NextLabel`.
+- [labels.rs:field_panel_label] Calls `scrub::panel_label` and records `NextLabel`.
+- [labels.rs:label_row] Registers label rect with `scrub::note_label` and attaches `WidgetInfo` (`Role::Label`).
+- [labels.rs:section_toggle_name] Sets `WidgetInfo` (`Role::DisclosureTriangle`) and updates AccessKit `set_expanded(open)`.
+- [labels.rs:link_label] Sets `WidgetInfo` (`Role::Button`).
+- [numeric.rs:number_wheel_turns] Registers `WheelTailPlugin` on `egui::Context` when absent and reads/removes `taken_from_raw_id` temp data.
+- [numeric.rs:WheelTailPlugin::on_begin_pass] Mutates `egui::InputState::smooth_scroll_delta` to subtract wheel-tail scroll owed by captured number fields.
+- [numeric.rs:step_value] Removes handled arrow-key and captured `MouseWheel` events from `egui::InputState::events` and zeroes `smooth_scroll_delta` while a field holds the wheel stream.
+- [numeric.rs:size_field_named] Inserts a synthetic `Key::Enter` event (`Modifiers::NONE`) into `egui::InputState::events` when `Command+Enter` is pressed while focused.
+- [numeric.rs:set_bare_numbers_are_points] Writes `"bare_numbers_are_points"` into `egui::Context` temp data; field helpers (`unit_field_from`, `bounded_field_reading`, `held_repeat`, `opt_field_named`) store per-widget state in `ui.data_mut`, call `crate::widgets::reject_dialog_commit`, and schedule repaints (`request_repaint` / `request_repaint_after`).
+- [panel_chrome.rs:alt_down_in_field] Removes matching Alt+ArrowDown events from egui input events via `ui.input_mut`.
+- [panel_chrome.rs:open_presets_from_keys] Opens the chevron popup via `egui::Popup::open_id` and stores the return-focus `egui::Id` in egui temp data.
+- [panel_chrome.rs:keep_enter_in_presets] Consumes `Key::Enter` with `Modifiers::NONE` from egui input when `was_open` is `true`.
+- [panel_chrome.rs:return_focus_from_presets] Removes return-focus temp data and calls `request_focus` on the stored field if the popup closed without focus moving outside the popup layer.
+- [text.rs:take_dialog_focus] Removes `dialog_focus_flag` from egui temp data and requests focus / updates TextEdit cursor state.
+- [text.rs:focus_field] Mutates egui TextEdit cursor state to select all and calls `request_focus` in egui memory.
+- [text.rs:arm_field_focus] Inserts `armed_field_flag` into egui Context temp data.
+- [text.rs:disarm_field_focus] Reads and removes `armed_field_flag` from egui Context temp data.
+- [text.rs:take_armed_focus] Removes `armed_field_flag` from egui Context temp data when matched.
+- [text.rs:reject_dialog_commit] Inserts `dialog_reject_commit_flag` and `cumulative_pass_nr` under `dialog_reject_pass` into egui Context temp data.
+- [text.rs:set_dialog_open] Inserts `dialog_open_flag` into egui Context temp data.
+- [text.rs:shift_enter_keeps_focus] Removes exact Shift+Enter key-press events from egui input events and writes shift-enter flag to egui temp data.
+- [text.rs:select_all_on_focus] Reads/writes pending tap-focus and press-position keys in egui temp data, updates TextEdit selection, and calls `request_repaint()`.
+- [text.rs:recessed_text] May call `surrender_focus` on outside primary press, reads/writes shown/had-focus/buffer in egui temp data, and calls `request_repaint()` during invalid-flash.
+- [text.rs:search_field] Reads and stores query text under `id` in egui temp data.
+- [text.rs:text_presets_named] Opens/closes preset `egui::Popup`, requests focus on keyboard-opened preset items, consumes Enter, and restores focus to the text field on close.
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

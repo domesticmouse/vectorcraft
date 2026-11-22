@@ -117,3 +117,48 @@ VectorCraft renders with wgpu. It uses **WebGPU** when the browser has it and fa
 For example: `<iframe src="https://example.com/vectorcraft/?webgl" ...>`.
 
 A browser with neither WebGPU nor WebGL2 gets a message in place of the app.
+
+## Interface
+- [package.sh:package.sh] Script entry point accepting optional [--skip-build] flag to build and package the web distribution zip (`vectorcraft-web-<version>.zip`).
+- [package.sh:--skip-build] Skips running `trunk build --release` and packages existing files in `$ROOT/dist/web`.
+- [.htaccess:AddType] Apache MIME type mappings for `.wasm` (`application/wasm`), `.ttf` (`font/ttf`), and `.js` (`text/javascript`).
+- [.htaccess:mod_deflate.c] Optional Apache DEFLATE compression rules for `application/wasm`, `text/javascript`, `text/html`, and `font/ttf`.
+- [.htaccess:mod_headers.c] Optional Apache `Cache-Control` header rules (`max-age=31536000, immutable` for `.wasm`/`.js`/`.ttf`; `no-cache` for `index.html`).
+- [_headers:/*] Global header rule setting `X-Content-Type-Options: nosniff`.
+- [_headers:/*.wasm] Header rule setting `Content-Type: application/wasm` and `Cache-Control: public, max-age=31536000, immutable`.
+- [_headers:/*.js] Header rule setting `Cache-Control: public, max-age=31536000, immutable`.
+- [_headers:/index.html] Header rule setting `Cache-Control: no-cache`.
+- [_headers:/fonts/*] Header rule setting `Content-Type: font/ttf` and `Cache-Control: public, max-age=31536000, immutable`.
+- Bundle and build configuration: `vectorcraft-web-<version>/` (`index.html`, `vectorcraft-web-<hash>.js`, `vectorcraft-web-<hash>_bg.wasm`, `_headers`, `.htaccess`, optional `fonts/`), `apps/vectorcraft-web/Trunk.toml` (`public_url = "./"`), `.cargo/config.toml` (`-C target-feature=+simd128`), and `CRAFT_FONTS_DIR` (build-time env/option enabling `fonts/`).
+- URL query parameters: `?webgl` (force WebGL2 backend), `?cpu` (force CPU canvas path).
+- HTTP MIME types (`application/wasm`, `text/javascript`, `text/html`, `font/ttf`) and headers (`Cache-Control` `public, max-age=31536000, immutable` / `no-cache`, `Content-Encoding: br`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy` `same-origin` / `cross-origin`, `X-Frame-Options`, `Content-Security-Policy` `frame-ancestors`).
+- HTML iframe attributes: `allow="fullscreen; clipboard-read; clipboard-write"`, `allowfullscreen`, `sandbox="allow-scripts allow-same-origin allow-downloads allow-popups"`.
+- Web platform & storage interfaces: `wgpu` (WebGPU, WebGL2, CPU canvas), WebAssembly SIMD (`wasm-simd`), `localStorage`, Clipboard API, Noto Sans Arabic (`fonts/` asset).
+
+## Invariants
+- [package.sh:set] Uses `set -euo pipefail` so command errors, unset variables, or failed pipelines abort packaging.
+- [package.sh:trunk] Requires the `trunk` executable to be available on `PATH` when `--skip-build` is not supplied, exiting with status 1 otherwise.
+- [package.sh:SITE] Requires `$ROOT/dist/web/index.html` to exist before packaging, exiting with status 1 if missing.
+- [package.sh:grep] Rejects `$ROOT/dist/web/index.html` if it matches `(src|href)="/[^/]` (root-absolute URLs), exiting with status 1 to preserve sub-path relocatability.
+- Purely static web distribution with no server-side code; all URLs in `index.html` are relative (`public_url = "./"`), allowing deployment at a domain root, under a path prefix, or from a CDN bucket.
+- Hashed JS/WASM assets and SHA-256-prefixed `fonts/*` paths are immutable and cacheable indefinitely (`Cache-Control: public, max-age=31536000, immutable`), while `index.html` must revalidate (`Cache-Control: no-cache`).
+- `.wasm` files must be served with MIME type `application/wasm` (required for browser stream compilation), `.js` as `text/javascript`, and `.ttf` fonts as `font/ttf`; each fetched `.ttf` in `fonts/` is validated against its SHA-256 hash and skipped if altered or served with a wrong MIME type.
+- WebGPU and clipboard access require a secure context (`https://` or `http://localhost`); over plain HTTP elsewhere, rendering falls back to WebGL2.
+- `SharedArrayBuffer` is unused, so `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` are not required; if `COEP require-corp` is already active, `Cross-Origin-Resource-Policy` (`same-origin` or `cross-origin`) must be served on app assets.
+- The WebAssembly binary requires WebAssembly SIMD (`+simd128`) with no fallback build (minimum Chrome/Edge 91, Firefox 89, Safari 16.4) and requires WebGPU or WebGL2 unless `?cpu` is specified; renderer precedence selects WebGPU by default if available and otherwise WebGL2, `?webgl` forces WebGL2, and `?cpu` forces the CPU canvas path.
+- Without the `fonts/` directory the app still runs, though Arabic text renders as boxes.
+- When embedded in an iframe, the app fills and tracks the iframe dimensions; embedding requires omitting `X-Frame-Options: DENY` and non-matching `frame-ancestors` CSP, and sandboxed iframes require at least `allow-scripts allow-same-origin allow-downloads allow-popups`.
+
+## Side Effects
+- [package.sh:env.sh] Sources `../env.sh` to load build environment variables (`ROOT`, `VERSION`, `CARGO_TARGET_DIR`, `DIST`) and `copy_docs`.
+- [package.sh:trunk] Spawns `trunk build --release` in `$ROOT/apps/vectorcraft-web` unless `--skip-build` is passed.
+- [package.sh:WORK] Removes and recreates `$CARGO_TARGET_DIR/web-package/vectorcraft-web-$VERSION`, copying `$ROOT/dist/web/.`, `_headers`, `.htaccess`, `README.md` (as `HOSTING.md`), and documentation via `copy_docs`.
+- [package.sh:zip] Deletes any prior `$DIST/vectorcraft-web-$VERSION.zip`, writes the new zip archive via `zip -qr9`, and prints status and `ls -lh` output to stdout.
+- Fetches Noto Sans Arabic from `fonts/` before app startup and loads remaining font families asynchronously in the background, populating font menus as they arrive; logs `"web font …"` to the browser console and skips loading a font if its MIME type is wrong or its SHA-256 check fails.
+- Fails to compile on browsers lacking WebAssembly SIMD, leaving the page stuck on `"Loading VectorCraft..."` and logging a WebAssembly compile error to the console; displays a replacement error message in place of the app if the browser supports neither WebGPU nor WebGL2 (and `?cpu` is not set).
+- Persists user preferences in the iframe's `localStorage`; if third-party storage is partitioned/blocked or sandbox lacks `allow-same-origin`, preferences are lost between visits and defaults are used.
+- Save and Export operations trigger browser file downloads (blocked if a sandboxed iframe lacks `allow-downloads`).
+- Keyboard shortcuts only route to an embedded iframe after the user clicks into it to give it focus.
+
+## Verification
+- Run: `bash -n packaging/web/package.sh`

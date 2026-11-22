@@ -1,0 +1,290 @@
+# crates/ui-egui/src/dialogs
+
+## Overview
+The `crates/ui-egui/src/dialogs` module tree implements the egui frontend's modal dialog infrastructure (`modal.rs`, `form.rs`), generic command/confirmation/prompt dialogs (`command.rs`, `confirm.rs`, `about.rs`), and domain-specific dialog and companion panel/tool-bar UIs across `vectorcraft-ui-egui`:
+
+- **Shared Modal, Form & Tool-Dialog Dispatch**: Draggable, screen-clamped, auto-scrolling modal windows (`modal.rs`), JSON-backed `Dialog::fields` parameter/schema form editors and live-preview/interaction lifecycle helpers (`form.rs`), generic engine command parameter editor (`command.rs`), confirmation/queued message/missing-font-edit prompts (`confirm.rs`), and tool double-click/prompt routing (`tools.rs`).
+- **Documents, Import/Export, Print & Packaging**: New Document and presets (`new_document.rs`), File Info/Templates (`file_info.rs`), Package (`package.rs`), Place/Placement/Link resolution (`place.rs`, `placement_options.rs`, `find_links.rs`, `missing_links.rs`, `relink.rs`), Import/Export format dialogs (`dxf_import.rs`, `dxf_options.rs`, `eps_options.rs`, `export_as.rs`, `export_for_screens.rs`, `hpgl_options.rs`, `import_pdf.rs`, `office_export.rs`, `pdf_presets.rs`, `png_options.rs`, `psd_import.rs`, `psd_options.rs`, `save_for_web.rs`, `save_options.rs`, `save_pdf.rs`, `svg_options.rs`, `text_import.rs`, `text_export.rs`, `tiff_bmp_tga.rs`), Print & Print Presets (`print.rs`, `print_presets.rs`), and Save Changes / Crash Recovery / Safe Mode (`save_changes.rs`, `recovery.rs`, `safe_mode.rs`).
+- **Color, Swatches & Proofing**: Color Picker (`color_picker.rs`), Color Balance (`color_balance.rs`), Color Group/Guide options (`color_group_options.rs`, `color_guide_options.rs`), Duotone (`duotone.rs`), Indexed Color (`indexed_color.rs`), Saturate (`saturate.rs`), Spot Colors (`spot_colors.rs`), Swatch Options & Conflict resolution (`swatch_options.rs`, `swatch_conflict.rs`, `new_swatch.rs`, `new_color_group.rs`), Profile Mismatch (`profile_mismatch.rs`), Proof Setup (`proof_setup.rs`), Recolor Artwork with dialog-local undo/redo `History` (`recolor.rs`), and Library saving (`save_brush_library.rs`, `save_style_library.rs`, `save_swatch_library.rs`, `save_symbol_library.rs`).
+- **Typography, Spelling & Composite Fonts**: Character/Paragraph/New Text styles (`char_style_options.rs`, `para_style_options.rs`, `new_text_style.rs`), Bullets & Numbering (`bullets_numbering.rs`), Hyphenation & Justification (`hyphenation.rs`, `justification.rs`), Kinsoku Sets (`kinsoku_sets.rs`), Missing Fonts (`missing_fonts.rs`), Check Spelling & Custom Dictionary (`check_spelling.rs`, `custom_dictionary.rs`), Find & Replace (`find_replace.rs`), Smart Punctuation (`smart_punctuation.rs`), Tate-chu-yoko & Warichu (`tate_chu_yoko.rs`, `warichu.rs`), and Composite Fonts (`composite_fonts.rs`) with its `composite_fonts/sample.rs` sample preview widget (`sample.rs:show`, `sample.rs:measure`, `sample.rs:draw`).
+- **Vector Editing, Brushes, Symbols, Effects, 3D & Automation**: Artboards/Layers/Views/Selection (`artboard_options.rs`, `rearrange_artboards.rs`, `rename_artboards.rs`, `document_setup.rs`, `layer_options.rs`, `layers_panel_options.rs`, `attributes_panel_options.rs`, `navigator_panel_options.rs`, `edit_selection.rs`, `edit_views.rs`, `pixel_snap_options.rs`, `tile_edge_color.rs`), Brushes & Blends (`blend_options.rs`, `brush_options.rs`, `brush_art_options.rs`, `brush_delete.rs`, `brush_replace_art.rs`, `new_brush.rs`), Symbols & Symbolism (`symbol_options.rs`, `symbol_delete.rs`, `symbolism_options.rs`), Paths/Shapes/Transforms (`circle_options.rs`, `corners.rs`, `dimension.rs`, `eyedropper.rs`, `flare_options.rs`, `free_distort.rs`, `freehand.rs`, `gradient_stop.rs`, `object_mosaic.rs`, `objects_on_path_options.rs`, `path_ops.rs`, `pathfinder_options.rs`, `shape_builder_options.rs`, `shapes.rs`, `simplify_slider.rs`, `slices.rs`, `smooth_slider.rs`, `three_point_arc_options.rs`, `transform.rs`, `transform_each.rs`, `width_point.rs`), Graphs/Perspective/Live Paint/Tracing (`graph_data.rs`, `graph_design.rs`, `graph_type.rs`, `halftone.rs`, `liquify.rs`, `live_paint_bucket.rs`, `live_paint_gaps.rs`, `live_paint_selection.rs`, `perspective_grid.rs`, `perspective_options.rs`, `perspective_plane.rs`, `perspective_presets.rs`, `trace_presets.rs`, `tracing_presets.rs`), Effects, Envelopes, Flattening, SVG Filters & 3D (`effect.rs`, `effect_gallery.rs`, `envelope.rs`, `expand.rs`, `flatten.rs`, `flattener_presets.rs`, `graphic_style_options.rs`, `raster_effects.rs`, `revolve.rs`, `revolve_gizmo.rs`, `revolve_lights.rs`, `svg_filter.rs`, `three_d_classic.rs`, `three_d_materials.rs`, `warp_effect.rs`), plus Actions, Plug-ins, Scripting, Shortcuts & Variables (`action_*.rs`, `javascript_files.rs`, `plugin.rs`, `script_check.rs`, `script_run.rs`, `shortcut_import.rs`, `variables.rs`).
+
+## Interface
+- [modal.rs:show] pub(crate) fn show<R>(ctx: &egui::Context, title: &str, id: Id, nudge: f32, margin: i8, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R>
+- [modal.rs:show_at] pub(crate) fn show_at<R>(ctx: &egui::Context, title: &str, id: Id, initial: Vec2, margin: i8, canvas_pick: Option<Rect>, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R>
+- [modal.rs:body_rows] pub(crate) fn body_rows<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R
+- [form.rs:grid_then] pub(super) fn grid_then(ui: &mut egui::Ui, d: &mut Dialog, unit: Unit, more: impl FnOnce(&mut egui::Ui, &mut Dialog))
+- [form.rs:params] pub(crate) fn params(d: &Dialog) -> Value
+- [form.rs:param_fields] pub(super) fn param_fields(ui: &mut egui::Ui, d: &mut Dialog, is_length: &dyn Fn(&str) -> bool, choices: &dyn Fn(&str) -> Option<Choices>, rank: &dyn Fn(&str) -> usize, unit: Unit) -> bool
+- [form.rs:schema_fields] pub(super) fn schema_fields(app: &mut crate::VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, m: &Manifest) -> bool
+- [form.rs:preview] pub(crate) fn preview(app: &mut crate::VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, label: &str, cmd: &str, params: Value)
+- [form.rs:commit_preview] pub(crate) fn commit_preview(app: &mut crate::VectorcraftApp, cmd: &str, params: Value) -> Result<Value, String>
+- [about.rs:show] pub(super) fn show(app: &mut VectorcraftApp, ctx: &egui::Context)
+- [action_batch.rs:open] pub fn open(app: &mut VectorcraftApp, set: usize, action: usize) -> Result<Value, String>
+- [action_new.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<(), String>
+- [action_stop.rs:open_message] pub(crate) fn open_message(app: &mut VectorcraftApp, action: &str, message: &str, allow_continue: bool)
+- [artboard_options.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [blend_options.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [brush_art_options.rs:brush_key_color_input] pub(crate) fn brush_key_color_input(app: &mut VectorcraftApp, ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) -> bool
+- [brush_delete.rs:ask] pub fn ask(app: &mut VectorcraftApp, params: Value, used: bool)
+- [brush_options.rs:open] pub fn open(app: &mut VectorcraftApp, name: Option<&str>) -> Result<Value, String>
+- [brush_options.rs:open_object] pub fn open_object(app: &mut VectorcraftApp) -> Result<Value, String>
+- [brush_replace_art.rs:replace] pub fn replace(app: &mut VectorcraftApp, name: &str, ids: &[u64])
+- [bullets_numbering.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [char_style_options.rs:open] pub fn open(app: &mut VectorcraftApp, name: &str) -> Result<Value, String>
+- [check_spelling.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [color_picker.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [command.rs:SPEC] pub(super) const SPEC: DialogSpec
+- [composite_fonts.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [sample.rs:TEXT] pub(super) const TEXT: &str = "永国あア、。※Agh12"
+- [sample.rs:ZOOMS] pub(super) const ZOOMS: [u64; 7] = [25, 50, 75, 100, 200, 400, 800]
+- [sample.rs:Mark] pub(super) enum Mark { IcfBox, EmBox, Baseline, CapHeight, AscentDescent, Ascender, XHeight } with ALL, field(), shown_at_first()
+- [sample.rs:Heights] pub(super) struct Heights { em_box, icf_box, cap_height, x_height, ascent_descent, ascender }
+- [sample.rs:defaults] pub(super) fn defaults(fields: &mut serde_json::Map<String, Value>)
+- [sample.rs:check_field] pub(super) fn check_field(d: &Dialog, field: &str) -> Result<(), String>
+- [sample.rs:text] pub(super) fn text(f: &CompositeFont) -> String
+- [sample.rs:measure] pub(super) fn measure(f: &CompositeFont, size: f64) -> (BezPath, Heights)
+- [sample.rs:show] pub(super) fn show(ui: &mut Ui, d: &mut Dialog, f: &CompositeFont)
+- [sample.rs:draw] pub(super) fn draw(f: &CompositeFont, size: f64, baseline: f64, px: (u16, u16), ppp: f32, ink: Color32) -> vectorcraft_render::Rendered
+- [confirm.rs:ask] pub fn ask(app: &mut VectorcraftApp, message: &str, detail: &str, command: &str, params: Value)
+- [confirm.rs:ask_missing_font_edit] pub(crate) fn ask_missing_font_edit(app: &mut VectorcraftApp, p: &Value)
+- [corners.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [dimension.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [document_setup.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [dxf_import.rs:offer] pub fn offer(app: &mut VectorcraftApp, name: &str, bytes: &[u8], path: Option<String>, place: Option<&Value>) -> bool
+- [dxf_options.rs:open] pub fn open(app: &mut VectorcraftApp, params: &Value)
+- [effect.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [effect_gallery.rs:open] pub fn open(app: &mut VectorcraftApp, _p: &Value) -> Result<Value, String>
+- [envelope.rs:open] pub fn open(app: &mut VectorcraftApp, id: &str) -> Result<Value, String>
+- [eps_options.rs:open] pub fn open(app: &mut VectorcraftApp, params: &Value)
+- [export_as.rs:open] pub fn open(app: &mut VectorcraftApp, format: Option<&str>, p: &Value)
+- [export_for_screens.rs:open] pub fn open(app: &mut VectorcraftApp)
+- [file_info.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [find_links.rs:find_in_folder_command] pub(crate) fn find_in_folder_command(app: &mut VectorcraftApp, folder: Option<String>, ids: Option<Vec<Value>>) -> Result<Value, String>
+- [find_links.rs:stop_when_closed] pub(super) fn stop_when_closed(app: &mut VectorcraftApp)
+- [find_replace.rs:open] pub fn open(app: &mut VectorcraftApp, params: &Map<String, Value>) -> Result<Value, String>
+- [find_replace.rs:find_next] pub fn find_next(app: &mut VectorcraftApp) -> Result<Value, String>
+- [flatten.rs:options_editor] pub(crate) fn options_editor(ui: &mut egui::Ui, id: &str, o: &mut FlattenOptions, enabled: bool) -> bool
+- [flatten.rs:preset_dropdown] pub(crate) fn preset_dropdown<'a>(ui: &mut egui::Ui, id: &str, presets: &'a [FlattenerPreset], name: &str, options: Option<&FlattenOptions>, width: f32) -> Option<&'a FlattenerPreset>
+- [import_pdf.rs:offer] pub fn offer(app: &mut VectorcraftApp, name: &str, bytes: &[u8], path: Option<String>, place: Option<&Value>) -> bool
+- [import_pdf.rs:offer_place_password] pub fn offer_place_password(app: &mut VectorcraftApp, p: &Value) -> bool
+- [live_paint_gaps.rs:overlays] pub(crate) fn overlays(app: &VectorcraftApp) -> Vec<Overlay>
+- [missing_fonts.rs:after_open] pub fn after_open(app: &mut VectorcraftApp, r: &Value)
+- [missing_fonts.rs:stop_when_closed] pub(super) fn stop_when_closed(app: &mut VectorcraftApp)
+- [missing_links.rs:after_open] pub fn after_open(app: &mut VectorcraftApp, r: &Value, notes: Vec<String>)
+- [new_document.rs:open] pub fn open(app: &mut VectorcraftApp)
+- [new_document.rs:create_without_dialog] pub fn create_without_dialog(app: &mut VectorcraftApp) -> Result<Value, String>
+- [package.rs:show_package] pub fn show_package(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [para_style_options.rs:edited_attrs] pub(crate) fn edited_attrs(d: &Dialog) -> Result<Map<String, Value>, String>
+- [pathfinder_options.rs:menu_effect_params] pub fn menu_effect_params(app: &VectorcraftApp, mut p: Value) -> Value
+- [plugin.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [plugin.rs:ask_install] pub(crate) fn ask_install(app: &mut VectorcraftApp, mut pending: PendingInstall) -> Value
+- [png_options.rs:open] pub fn open(app: &mut VectorcraftApp, f: &Format, mut params: Value)
+- [print.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [print.rs:open_preset] pub fn open_preset(app: &mut VectorcraftApp, params: &Value) -> Result<Value, String>
+- [print_presets.rs:open] pub fn open(app: &mut VectorcraftApp, selected: Option<&str>)
+- [profile_mismatch.rs:open_or_ask] pub fn open_or_ask(app: &mut VectorcraftApp, file: ReadFile, path: Option<String>, background: bool) -> Result<Value, String>
+- [profile_mismatch.rs:ask_paste] pub fn ask_paste(app: &mut VectorcraftApp, command: &str, params: &Value) -> Option<DialogResult>
+- [proof_setup.rs:open] pub fn open(app: &mut VectorcraftApp)
+- [psd_import.rs:offer] pub fn offer(app: &mut VectorcraftApp, name: &str, bytes: &[u8], path: Option<String>, place: Option<&Value>) -> bool
+- [raster_effects.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [rearrange_artboards.rs:open_fields] pub fn open_fields(app: &VectorcraftApp) -> Value
+- [recolor.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [recolor.rs:History] pub struct History (derives Clone, Debug, Default)
+- [relink.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [rename_artboards.rs:open_fields] pub fn open_fields(app: &VectorcraftApp) -> Value
+- [revolve.rs:controls] pub(crate) fn controls(app: &VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog)
+- [revolve_gizmo.rs:show] pub(super) fn show(app: &VectorcraftApp, ctx: &egui::Context, d: &mut Dialog)
+- [revolve_lights.rs:show] pub(super) fn show(ui: &mut egui::Ui, d: &mut Dialog)
+- [safe_mode.rs:begin_launch] pub fn begin_launch(marker_dir: Option<&std::path::Path>, flag: bool) -> Option<Item> (non-wasm32)
+- [saturate.rs:open] pub fn open(app: &mut VectorcraftApp)
+- [save_for_web.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [save_for_web.rs:save] pub fn save(app: &mut VectorcraftApp, mut p: Value) -> Result<Value, String>
+- [save_options.rs:option_values] pub(crate) fn option_values(app: &mut VectorcraftApp, f: &Format) -> Map<String, Value>
+- [save_pdf.rs:open] pub fn open(app: &mut VectorcraftApp, params: &Value) -> Result<Value, String>
+- [save_pdf.rs:open_preset] pub fn open_preset(app: &mut VectorcraftApp, params: &Value) -> Result<Value, String>
+- [save_swatch_library.rs:save] pub(super) fn save(app: &mut VectorcraftApp, d: &Dialog, cmd: &str, ext: &str, p: Value) -> Result<Value, String>
+- [script_check.rs:command] pub(crate) fn command(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [script_run.rs:command] pub(crate) fn command(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [shapes.rs:open_options] pub(crate) fn open_options(app: &mut VectorcraftApp, tool: &str) -> Result<Value, String>
+- [shortcut_import.rs:Review] pub struct Review { rows, keys, mods } with build(), of(), decode(), chord(), statuses()
+- [simplify_slider.rs:Strip] pub(super) struct Strip { kind, cmd, label, default_level, auto, more_options } with showing(), open(), confirm(), auto(), show()
+- [slices.rs:open_options] pub fn open_options(app: &mut VectorcraftApp) -> Result<Value, String>
+- [smart_punctuation.rs:fields] pub fn fields(app: &VectorcraftApp) -> Value
+- [smooth_slider.rs:auto] pub(crate) fn auto(app: &mut VectorcraftApp) -> Result<Value, String>
+- [spot_colors.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [svg_filter.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [svg_filter.rs:sync] pub fn sync(app: &VectorcraftApp)
+- [svg_options.rs:open] pub fn open(app: &mut VectorcraftApp, mode: Mode, path: Option<&str>)
+- [svg_options.rs:browser_preview] pub(crate) fn browser_preview(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [swatch_conflict.rs:ask] pub fn ask(app: &mut VectorcraftApp, command: &str, params: &Value) -> Option<DialogResult>
+- [swatch_options.rs:open] pub fn open(app: &mut VectorcraftApp, name: &str) -> Result<Value, String>
+- [symbol_delete.rs:ask] pub(crate) fn ask(app: &mut VectorcraftApp, name: &str, now: bool)
+- [symbol_options.rs:open] pub fn open(app: &mut VectorcraftApp, keep_art: bool) -> Result<Value, String>
+- [symbolism_options.rs:open] pub fn open(app: &mut VectorcraftApp, tool: &str) -> Value
+- [tate_chu_yoko.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [text_export.rs:open] pub fn open(app: &mut VectorcraftApp, path: &str)
+- [text_import.rs:open] pub fn open(app: &mut VectorcraftApp, params: &Value) -> Value
+- [three_d_classic.rs:object_controls] pub(super) fn object_controls(app: &crate::VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, unit: Unit)
+- [three_d_classic.rs:track_cube] pub(super) fn track_cube(ui: &mut egui::Ui, d: &mut Dialog)
+- [three_d_materials.rs:controls] pub(crate) fn controls(app: &VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog)
+- [three_point_arc_options.rs:open] pub fn open(app: &mut VectorcraftApp) -> Value
+- [tiff_bmp_tga.rs:rows] pub(super) fn rows(ui: &mut egui::Ui, d: &mut Dialog, id: &str, label: Label)
+- [tile_edge_color.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [tools.rs:open_tool_dialog] pub fn open_tool_dialog(app: &mut VectorcraftApp, kind: &str, p: Value)
+- [trace_presets.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+- [tracing_presets.rs:open] pub fn open(app: &mut VectorcraftApp, selected: Option<&str>)
+- [transform.rs:with_scale_options] pub(super) fn with_scale_options(app: &mut VectorcraftApp, d: &Dialog, mut params: Value) -> Result<Value, String>
+- [transform_each.rs:open_fields] pub fn open_fields(app: &VectorcraftApp) -> Value
+- [variables.rs:open] pub fn open(app: &mut VectorcraftApp, id: &str, preselect: Option<&str>) -> bool
+- [warichu.rs:open] pub fn open(app: &mut VectorcraftApp) -> Result<Value, String>
+- [warp_effect.rs:body] pub(super) fn body(ui: &mut egui::Ui, d: &mut Dialog)
+- [width_point.rs:open] pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
+
+### Subdirectories
+- [composite_fonts](./composite_fonts/README.md) — Implements the Composite Fonts dialog's "Show Sample" preview widget, typographic metric measurement, texture-cached rendering, and field defaults/validation in `sample.rs`.
+
+## Invariants
+- [modal.rs:on_screen] Clamps dragged modal rectangles within `ctx.content_rect()`, keeping top-left inside when the window exceeds screen size; `whole_room` and `rows_room` clamp dimensions to `>= 0.0`.
+- [modal.rs:body_rows] Disables `body_rows` scrolling when `OWN_ROWS_KEY`/`OWN_BEFORE_KEY` (`fits_itself`/`scrolled_rows`) is active, and keeps identical `scope_id`s across scrolled and unscrolled states so text inputs preserve state.
+- [form.rs:params] Filters out UI-only keys starting with `"__"` and `"preview"` when building command/effect parameter objects (and in `param_fields`).
+- [form.rs:preview_or_rollback] Cancels the active session interaction when `"preview"` is false and `PREVIEWED` is present; `preview_now` skips re-running `app.session.preview` when `d.fields[PREVIEWED]` matches `params` and `app.session.in_interaction()` is already true.
+- [form.rs:commit_preview] Clears `app.ui.dialog = None` only when committing the interaction or running the command returns `Ok`.
+- [command.rs:takes] Validates parameter keys against `vectorcraft_engine::find_command` and `check_keys`, permitting `"preview"` only when `previews(d)` is true.
+- [confirm.rs:tell] Bounds queued `MESSAGE` dialogs in `app.ui.told` to `MAX_WAITING` (16) and deduplicates identical message/detail entries across `app.ui.dialog` and `app.ui.told`.
+- [action_batch.rs:refuse_steps] Rejects actions whose included commands contain a stop step (`actions::has_stop`) or a View menu step (`actions::is_ui_step`).
+- [action_new.rs:can_open] Allows opening only when `action_sets` is non-empty and no action is currently recording.
+- [artboard_options.rs:confirm] Validates `global_changes` before modifying artboards, updates global prefs only after `artboard.setProps` or `artboard.new` succeeds, strips internal `"__*"` and global preference keys from `artboard.setProps` params, and disables `scaleArt`/`moveArt` when `__fit` is true.
+- [brush_art_options.rs:key_color_owner_valid] Key-color eyedropper sampling is valid only when the active document `uid` matches `pick.doc` and `KEY_COLOR_DOC`, and the open dialog is `brush_options::KIND` with `colorization == "hueShift"`.
+- [brush_delete.rs:confirm] Aborts deletion and closes the dialog if the active document `uid` no longer matches `__doc`; re-prompts with `used = true` if `used` was initially `false` but `used(app, &names(&params)) == Some(true)` at confirmation time.
+- [brush_options.rs:confirm] Keeps `app.ui.dialog` open on error and sets it to `None` only when `brush.options` succeeds.
+- [char_style_options.rs:edited_attrs] Preserves original attribute values verbatim when their section was not reset and their field matches `original_fields`; removes `"font_version"` and `"fontAxes"` when `font_family` or `font_style` changes or basic is reset.
+- [check_spelling.rs:check_doc_uid] Rejects spell-check actions with `Err("the document was switched")` when `doc_uid` differs from the active document's `uid`; `[check_spelling.rs:body]` returns `DialogAction::Cancel` on document switch.
+- [color_picker.rs:preview] Suppresses live preview when opened over a parent dialog (`RECOLOR_ROW` or `COLOUR_FIELD`), when no artboard or object selection is active, or when parameters/color match the original or last previewed state.
+- [sample.rs:check_field] Enforces that `"sample"` and all `Mark::field()` entries in `Dialog::fields` are booleans, and `"zoom"` is a `u64` contained in `ZOOMS`, returning `Err` otherwise.
+- [sample.rs:zoom] Defaults zoom to `100` if the `"zoom"` field is missing, non-`u64`, or not in `ZOOMS`.
+- [sample.rs:sample_font] Renames the cloned `CompositeFont` to `NAME` (`"VectorCraft Composite Sample"`) and clears its `custom` sets if `CompositeFont::check()` fails.
+- [sample.rs:text] Appends the first character of each custom set in `f.custom` to `TEXT` only if not already present (`!t.contains(c)`).
+- [sample.rs:show] Clamps preview width to `WIDTH` (`240.0..=720.0`) with fixed `HEIGHT` (`150.0`).
+- [sample.rs:render] Skips texture allocation and returns `None` when rounded pixel width or height is `< 1.0`, exceeds `max_texture_side`, or exceeds `u16::MAX`.
+- [document_setup.rs:color_commands] Rejects non-string/non-null profiles, non-rgb/cmyk `colorMode` values, or non-boolean `convertColors` with `Err` without running commands, and orders `edit.assignProfile` before `file.documentColorMode`.
+- [effect.rs:open] Redirects `vectorcraft_effects::SVG_FILTER` to `super::svg_filter::open`; returns `Err` for unknown effect IDs, out-of-range `index`, or mismatched effect ID at `index`; opens `EXISTS` and returns `Ok(json!({ "pending": EXISTS }))` when adding an effect ID already present on the target.
+- [export_as.rs:confirm] Rejects `unavailable` formats, validates non-`all` artboard ranges via `ArtboardPick::resolve(n)` before closing the dialog, and returns `Err` before opening the save panel when `!use_artboards && plugin.is_none()` and `fileio::export_art_bounds(&s.doc, f.id).is_none()`.
+- [export_for_screens.rs:selection_params] Returns `Err` if `"formats"` is empty, if on the Assets tab with zero checked assets, or if on the Artboards `"range"` mode with an invalid or empty `ArtboardPick` resolution.
+- [plugin.rs:Shown::drawn] & [plugin.rs:install_confirm] Reset the visibility timer (`since`) on invisible, unfocused, or sizing passes, non-finite time, non-consecutive passes, backward time, or `WindowFocused(false)` events, requiring `now - since >= APPROVAL_DELAY` (0.5s) with no held early press (`!pressed_early`) before `ready()` returns `true`; refuse installation if `pending.origin == InstallOrigin::Automation` or `app.automation_is_acting()`, and leave the dialog open returning `Ok({ "pending": INSTALL_KIND })` if `!p.shown.ready()`.
+- [package.rs:show_package] Refuses automation via `app.refuse_automation("file.showPackage")` and rejects `"folder"` paths that are not directories (`!Path::is_dir()`) or end with `.app` (case-insensitive).
+- [package.rs:confirm] Requires a non-empty `"folder"` when not running in download/web mode, and when the active document is dirty requires `io::save` to complete without pending confirmation, cancellation, or error before writing the package.
+- [import_pdf.rs:offer] Opens only for `"pdf"`, `"ai"`, or `"ait"` formats; skips opening when `place.is_none()` and the file carries VectorCraft editing data or `.ai`/`.ait` Illustrator data, or when `page_count <= 1` without `PdfError::NeedsPassword`.
+- [import_pdf.rs:can_link] Allows `linkPages` only when loaded from a `path`, `__linkable` is true, `password` is empty, and `text_as` is `TextAs::Text`.
+- [find_links.rs:first_pick], [find_links.rs:update] & [missing_fonts.rs:update] Preserve manual selections across background search updates (`find_links.rs` skips rows in `touched` and auto-selects only a single `"same"` match or single found file overall; `missing_fonts.rs` auto-selects only the first found file of a font with `!had` and not already in `chosen`).
+- [new_document.rs:confirm] Confirming while `__saving` is true saves a preset instead of creating a document; otherwise runs `file.new` and closes `app.ui.dialog` only on `Ok`; [new_document.rs:create_without_dialog] temporarily stages `open` to build `file.new` parameters and restores any previously open `app.ui.dialog`.
+- [flattener_presets.rs:body], [pdf_presets.rs:body] & [perspective_presets.rs:body] Enforce built-in presets as read-only by disabling Delete/Edit controls (and `options_editor` in `flattener_presets.rs`), falling back to index `0` if `"selected"` is not matched.
+- [para_style_options.rs:edited_attrs], [para_style_options.rs:justification] & [justification.rs:problem] Preserve original unchanged/unreset attribute values without validation, enforce `-1296.0..=1296.0` pt (`MAX_DISTANCE`) on edited indent/spacing distances, and enforce `min <= desired <= max` on spacing rows.
+- [object_mosaic.rs:switch_percentages] Refuses toggling `"percentages"` (recording `form::REFUSED` without mutating `"width"`, `"height"`, or `"percentages"`) when `__noImage` is set, dimensions are non-numeric, or non-follower/`__kept` dimensions fall outside `0.1..=1.0e6` before or after conversion.
+- [find_links.rs:activate], [graph_type.rs:confirm], [hpgl_options.rs:confirm] & [kinsoku_sets.rs:confirm] Guard against active-document switches via stored document UIDs (`document` / `__doc`), returning `Err("that document is no longer open")` or closing without executing if the target document changed or closed.
+- [print.rs:confirm] Validates settings with `"print.preview"` before executing `"print.setup"` and `crate::print::run`, leaving the dialog open on error; strips the one-shot `"discard"` flag and saves a preset instead of printing while `SAVE_AS` is present.
+- [profile_mismatch.rs:open_confirm] Intersects the captured `ScopeHandle` with the confirming caller's scope (`pending.scope.clone().within_current()`); if Color Settings changed the question before confirmation, re-opens the dialog with the new question or opens the document immediately when `ask()` becomes `None`.
+- [profile_mismatch.rs:ask_paste] Skips prompting (returns `None`) when `params["profileMismatch"]` is non-null, `cms::working_settings().ask_mismatch_paste` is false, or `clipboard.profileMismatch` yields no mismatches.
+- [proof_setup.rs:restore] Restores the `BEFORE` snapshot only if `proof::view()` still matches the dialog's previewed state (`dialog_part(&proof::view()) == dialog_part(&previewed)`).
+- [psd_import.rs:confirm] Returns `Err` if `app.ui.dialog_file` is `None`, disables `hiddenLayers` when `convert == "flatten"`, forces `link: false` when `layers || has_slices`, and restores the dialog on error.
+- [recolor.rs:History::trim] Caps `History::undo` at `MAX_STEPS` (64) entries and drains oldest snapshots when serialized JSON bytes across `base` and `undo` exceed `MAX_STEP_BYTES` (4 << 20), always retaining at least the newest undo step (`gone + 1 < self.undo.len()`).
+- [recolor.rs:confirm] Writes the dialog state back to `app.ui.dialog` after `run_group_action` before propagating errors so a failed OK cannot re-run a queued `GROUP_ACTION`.
+- [revolve_gizmo.rs:Ring::phase] Returns `None` when determinant magnitude is below `0.15 * max_axis^2` or normalized pointer radius is `<= 0.1` to avoid edge-on projection instability.
+- [safe_mode.rs:confirm_stopped] Calls `safe_mode::forget_previous()` only if normal startup is chosen or disabling and persisting disabled plug-ins succeeds.
+- [save_for_web.rs:preview_folder] Refuses existing root paths via `symlink_metadata` if symlink, non-directory, not owned by effective UID (`mine` on unix), or writable by group/others (`mode & 0o022 != 0` on unix), falling back in `preview_folder_under` to a unique folder directly in `tmp`; on `wasm32` `temp_folder_under` returns `Err("no file system here")`.
+- [save_options.rs:confirm] Rejects unknown formats, whitespace-only path, legacy `.ai` saves with zero checked artboards, invalid artboard range strings (via `ArtboardPick::resolve`), or unknown `__action`; filters options with `fileio::file_reads` and omits null/`""` values and `compress` when `uncompressed(d)`.
+- [save_pdf.rs:standard_chosen] Enforces PDF standard constraints on field changes: non-`Standard::None` disables `preserveEditing` and clears `security.openPassword` and `security.permissionsPassword`; standards without layer support clear `createLayers`; non-CMYK-only PDF/X standards reset `output.profiles` to `vectorcraft_pdf::UNSET_CHOICE`.
+- [script_run.rs:give_pick] Refuses `"once"` and `"always"` when `app.automation_asked()` is true, when `app.script_picked` is empty, or (for `"always"`) when `!can_always`; only `"deny"` and `"stop"` are accepted from automation.
+- [shapes.rs:confirm] Clamps polygon `"sides"` and star `"points"` to `3.0..=1000.0`, spiral `"radius"` >= `0.01`, `"decay"` to `5.0..=99.99`, `"segments"` to `2..=1000`, and grid divider counts `<= 999`; validates tool options via `vectorcraft_tools::option_check::check_values` and rounded rectangle radius via `vectorcraft_engine::cmd::prefscmds::validate("cornerRadius", ...)` before drawing or closing the dialog.
+- [shortcut_import.rs:Review::statuses] Iterates rows in reverse so later `Ready` rows take precedence, marking earlier conflicting rows `Status::SameTarget` or `Status::SameShortcut`, and rejects non-single-key chords on `"tool:"` targets as `Status::ToolKey`.
+- [spot_colors.rs:open], [svg_filter.rs:open], [symbol_options.rs:open], [symbol_options.rs:open_edit], [tate_chu_yoko.rs:open], [warichu.rs:open], [variables.rs:open] & [width_point.rs:open] Require an active document, selection/text style (`character::text_style(app)`), or target variable/dataset; [swatch_conflict.rs:confirm], [symbol_delete.rs:instances], [symbol_delete.rs:delete_unused] & [width_point.rs:same_document] abort or return `None` when the active document UID changes.
+- [smart_punctuation.rs:fields] & [smart_punctuation.rs:params] Default to quotes, dashes, and ellipsis when `app.ui.smart_punctuation` is not a JSON object and restrict `"scope"` to `"document"` or `"selection"` (forcing `"document"` without selection).
+- [smooth_slider.rs:fields] & [smooth_slider.rs:auto] Initialize `"level"` to `vectorcraft_engine::SMOOTH_AUTO_LEVEL` and return `Err` from `auto` when the Smooth slider is not open.
+- [svg_filter.rs:SPEC] & [svg_filter.rs:body] Require empty `"editing"` and matching `"selected"`, cap filters at `SvgFilter::MAX`, block deleting defaults (`!f.default`), and disable Save on whitespace-only code.
+- [svg_options.rs:option_fields], [svg_options.rs:options], [svg_options.rs:confirm], [svg_options.rs:browser_preview] & [svg_options.rs:code_view] Enforce `"tiny12"` rules (`"presentation"` styling, no `"embedFonts"`), clamp `"decimals"` to `vectorcraft_svg::DECIMALS`, validate `ArtboardPick::resolve(n)`, reject web and enforce `app.refuse_automation(BROWSER)` in `browser_preview` (deleting the new preview directory on write failure), and truncate code preview at `200_000` bytes on a UTF-8 char boundary.
+- [swatch_conflict.rs:ask] & [swatch_conflict.rs:confirm] Return `None` if `"swatchConflict"` is set or `clipboard.conflicts` finds none and require `"choice"` to be `"merge"` or `"add"`.
+- [swatch_options.rs:open], [swatch_options.rs:editor] & [swatch_options.rs:sliders] Reject missing/`Paint::None` swatches, recursively open tint base swatches, force `"global"` when `"spot"` is true, clamp component edits to `mode.min(i)..=mode.max(i)`, and map committed hex edits via `web_safe` in `Mode::WebSafe`.
+- [tile_edge_color.rs:checked] Rejects 8-digit alpha hex (`has_alpha`) and unrecognized strings, accepting only `#rrggbb` hex or case-insensitive `LAYER_COLORS` names.
+- [symbol_delete.rs:confirm_unused] & [symbol_delete.rs:confirm_used] Re-check `instances(app, uid, &name)` on confirm (switching to `USED` if instances exist) and pass `expandInstances: !d.bool("discard")`.
+- [symbol_options.rs:SLICE_PERCENT_RANGE], [symbol_options.rs:slice_params] & [symbol_options.rs:confirm] Bound 9-slice guide percentages to `±vectorcraft_doc::MAX_GUIDE_FRACTION * 100.0`, preserve exact `__sliceOpened` fractions when unchanged, and reject empty trimmed `name`.
+- [symbolism_options.rs:confirm], [symbolism_options.rs:selected_sets] & [symbolism_options.rs:rows] Reject tools outside `vectorcraft_tools::settings::SYMBOLISM`, clamp `intensity`/`density` to `1.0..=10.0`, and restrict density updates to editable selected `is_symbol_set` nodes.
+- [tate_chu_yoko.rs:params], [tate_chu_yoko.rs:confirm], [warichu.rs:number] & [warichu.rs:params] Skip `None`/`Null`/whitespace-only fields, reject non-numeric/non-finite inputs, compare against `__initial` prior to rounding/clamping (`-1296.0..=1296.0` for Tate-chu-yoko; `WARICHU_LINES` `1..=6`, `0.0..=MAX_WARICHU_GAP`, `WARICHU_SCALE`, and `WarichuAlign::from_id` for Warichu) to preserve unedited out-of-range values, and skip `run_format` when Tate-chu-yoko params are empty.
+- [text_export.rs:confirm] Clears `app.ui.dialog` only after `io::save_command_output` succeeds and runs `"document.exportSelection"` (stripping `"selectionOnly"`) when `export_as::SELECTION_FIELD` is true.
+- [text_import.rs:open], [text_import.rs:options] & [text_import.rs:last_options] Restore `app.ui.text_import` only for valid `"windows"`/`"mac"`, `CHARACTER_SETS`, bools, and `2..=100` `replaceSpaces` and clamp `spaces` to `2.0..=100.0`.
+- [tiff_bmp_tga.rs:normalize_bmp] & [tiff_bmp_tga.rs:keeps_alpha] Enforce OS/2 BMP `depth`/`rle`/`flipRows` constraints and report alpha retention only for RGB TIFF, 32-bit BMP, non-24-bit TGA, layered PSD, and non-JPEG formats.
+- [three_d_classic.rs:shown_surface], [three_d_classic.rs:map_art_controls], [three_d_classic.rs:flat_view] & [three_d_classic.rs:track_cube] Clamp surface index to `1..=count.max(1)`, disable new maps at `MAX_MAPS`, bound offsets (`±GRAPHIC_MAX_OFFSET`), scale (`GRAPHIC_SCALE_RANGE`), and rotation (`-360.0..=360.0`, wrapped to `-180.0..180.0` during flat drags), disable `track_cube` when any `ROTATION_KEYS` field is `Value::Null`, expire `CubeDrag` via `CubeDrag::live`, and restore pre-drag fields on `Escape`.
+- [three_d_materials.rs:controls] Clamps `SELECTED` to `0..list.len()`, limits `INFLATE` faces to `Front`/`Back`, hides faces for `ROTATE`/`REVOLVE`, and enforces graphic transform bounds.
+- [tools.rs:pt] & [tools.rs:open_tool_dialog] Default unset/non-finite lengths to `100.0` pt (`"100 pt"`), ignore unrecognized `kind`, and report delegated opener errors via `app.status`.
+- [trace_presets.rs:SPEC], [trace_presets.rs:confirm], [tracing_presets.rs:PRESET_SPEC] & [tracing_presets.rs:confirm_preset] Disable OK on empty trimmed `"name"`, keep dialogs open on save `Err`, and reject duplicate saved preset names.
+- [tracing_presets.rs:body], [tracing_presets.rs:file_contents], [tracing_presets.rs:open_file] & [tracing_presets.rs:settings_editor] Disable Edit/Delete on built-ins and Export without saved presets, enforce `file_access::check_read` and `TRACE_PRESET_MAX_BYTES`, keep `"fills"` or `"strokes"` enabled, and bound trace sliders.
+- [transform.rs:link_distance_and_angle], [transform.rs:last_move], [transform.rs:transform_objects], [transform.rs:transform_patterns], [transform.rs:scale_option] & [transform.rs:confirm] Synchronize `(dx, dy)` and `(distance, angle)` (`(-180.0, 180.0]`, 6-decimal `clean`), accept only finite translation entries from `app.session.journal`, fall back to `prefs.transform_pattern_tiles`, `prefs.scale_corners`, and `prefs.scale_strokes`, and cancel active interaction before executing the command.
+- [transform_each.rs:open_fields], [transform_each.rs:params], [transform_each.rs:scale_rows], [transform_each.rs:follow_link], [transform_each.rs:link_ratio], [transform_each.rs:shared_side] & [transform_each.rs:transform_roots] Restore type-matched `REMEMBERED` keys, clamp `reference` to `0.0..=8.0`, bound relative (`±100_000.0`) and absolute (`±1.0e7` pt) scales, sync constrained axes only when `__ratio` is finite and non-zero, omit Mixed scale axes, and map compound children to non-layer parent roots.
+- [variables.rs:opened], [variables.rs:value_key], [variables.rs:values_of] & [variables.rs:confirm] Recognize only the 7 variable/dataset commands, namespace values via `"value:{name}"` and `"__empty:{key}"`, omit empty Text/Image/Graph fields unless Text retains `__empty:`, always emit booleans for `VariableKind::Visibility`, omit empty `kind` in `variable.rename`, and keep `dataset.new`/`dataset.set` open on failure.
+- [warp_effect.rs:is_warp], [warp_effect.rs:REMEMBERED], [warp_effect.rs:body] & [warp_effect.rs:style_preview] Accept only `"warp.*"` IDs valid in `WarpStyle::from_id`, persist/merge only `["bend", "horizontal", "vertical", "orientation"]`, bound distortion sliders to `-100.0..=100.0%`, and floor preview bounds width/height at `0.001`.
+- [width_point.rs:target], [width_point.rs:number] & [width_point.rs:apply] Reject empty/out-of-bounds `indices` and non-weighted strokes, expand discontinuous points within `SAME_T` (`1e-6`), reject negative, non-finite, or `> MAX_WIDTH` (`1.0e5`) typed widths (unless matching shown value within `SAME_WIDTH` `1e-6`), clamp sides `>= 0.0`, and split `Total` evenly when prior sum `<= 1e-9`.
+- [width_point.rs:opened_profile], [width_point.rs:unchanged_point], [width_point.rs:edited_profile] & [width_point.rs:confirm_several] Verify live profile/`__at` identity and finite factors before confirm/delete and issue no command when multi-point widths are unchanged.
+
+## Side Effects
+- [modal.rs:show_at] Reads and mutates `egui::Context` temporary data (`LAST_KEY`, `OVER_KEY`, `HOLDS_KEY`, `SHOWN_KEY`, `ROWS_KEY`, `REST_KEY`, `OWN_ROWS_KEY`, `OWN_BEFORE_KEY`, `BODY_KEY`, `CONTENTS_KEY`, `TALL_KEY`, `WHOLE_KEY`, `TOP_ROWS_KEY`, `TOP_WHOLE_KEY`, `"modal-offset"`, `"modal-drag-start"`), calls `ctx.request_repaint()` on layout transitions, and sets `CursorIcon::Grabbing` in `drag_band`.
+- [form.rs:preview_now] Begins an engine interaction (`app.begin_interaction`), executes `app.session.preview`, logs errors via `app.status`, and updates `d.fields` keys `PREVIEWED` and `REFUSED`; `preview_or_rollback` calls `app.session.cancel_interaction()`, and `commit_preview` calls `app.session.commit_interaction()` or `app.run(...)`, sets `app.status` on warnings, and clears `app.ui.dialog`.
+- [about.rs:show] Mutates `app.ui.about`, stores the active tab index in egui temp data (`"about_tab"`), and renders an `egui::Window`.
+- [action_batch.rs:open] Sets `app.ui.dialog`; body may invoke `crate::picks::folder_field`; confirm runs `app.replay("action.batch", ...)`, clears `app.ui.dialog`, and updates `app.status`.
+- [artboard_options.rs:confirm] Executes `"artboard.setProps"` or `"artboard.new"` and `"prefs.set"` via `run_and_close` / `app.run`, and may select the created artboard via `crate::panels::artboards::select` (`open`/`open_new` set `app.ui.dialog`).
+- [brush_art_options.rs:key_color_eyedropper] & [brush_art_options.rs:cancel_brush_key_color] Switch the active tool to/from `"eyedropper"`, mutate session tool options (`brushKeyColor`, `stop`), and update `app.ui.brush_key_color_pick` and `Dialog::fields`.
+- [brush_art_options.rs:brush_key_color_input] Dispatches synthetic `Down`/`Up` pointer events into `app.session.pointer` and applies returned requests via `crate::canvas::apply_requests`.
+- [char_style_options.rs:body] Stores temporary layout height in egui Context temp data under `content_id(ui)`, triggers `ui.ctx().request_repaint()` when content height changes by `> 0.5`, mutates `Dialog::fields` during UI rendering/interaction, and dispatches live preview via `form::preview(..., "charStyle.edit", params)`.
+- [check_spelling.rs:advance], [check_spelling.rs:show], [check_spelling.rs:ignore_all], [check_spelling.rs:change], [check_spelling.rs:change_all] & [check_spelling.rs:add_to_dictionary] Execute `"text.spelling.check"`, `"text.spelling.suggest"`, `"text.spelling.ignoreAll"`, `"text.editRange"`, `"text.spelling.change"`, and `"text.spelling.addWord"` via `app.run`.
+- [color_picker.rs:preview] Starts an interaction (`app.begin_interaction`), applies live previews (`"artboard.setProps"`, `"paint.setStroke"`, or `"paint.setFill"`) via `app.session.preview`, logs errors via `app.status`, and stores `PREVIEWED` in `Dialog::fields`.
+- [sample.rs:DRAWN] Reads and updates the thread-local `TexCache<Option<Drawn>>` in `paint`.
+- [sample.rs:RENDERER] Borrows and mutates the thread-local `RefCell<vectorcraft_render::Renderer>` via `render_node` in `draw`.
+- [sample.rs:measure] Temporarily registers the sample `CompositeFont` on the global `FontDb` via `FontDb::global().lend_composite_fonts(...)`.
+- [sample.rs:render] Uploads a GPU texture named `"composite-font-sample"` to the egui context via `ctx.load_texture`.
+- [sample.rs:defaults] Mutates `Dialog::fields` to initialize `"sample"`, `"zoom"`, and mark visibility flags; `show` mutates `Dialog::fields` on button or dropdown interaction.
+- [confirm.rs:ask_missing_font_edit] & [confirm.rs:answer_missing_font_edit] Set tool option `"missingFontEdit"` via `app.session.set_tool_option`, may replace `app.ui.dialog`, and call `app.session.tool_poll` and `crate::canvas::apply_requests`.
+- [document_setup.rs:confirm] Executes `"document.setup"` or `"command.batch"` via `app.run`, clears `app.ui.dialog` on success, and sets `app.status` when objects fall short of raised bleed.
+- [dxf_import.rs:confirm] Persists remembered boolean flags to `app.ui.dxf_import` and invokes `crate::place::run_for_user` or `io::open_document`.
+- [effect.rs:load_texture] Opens a file picker via `crate::picks::open`, reads file bytes via `app.services.read`, encodes the texture via `fileio::texture_image`, and writes `TEXTURE_IMAGE` and `"texture"` into `Dialog::fields`.
+- [effect_gallery.rs:thumb_tex] & [effect_gallery.rs:preview_tex] Upload GPU textures (`"effect-gallery-thumb-{id}"`, `"effect-gallery-preview"`) via `ctx.load_texture` and cache `TextureHandle`s in `egui::Context` temp data.
+- [export_as.rs:confirm] Clears `app.ui.dialog`, prompts for a destination path via `io::export_path`, opens follow-up options dialogs (`svg_options`, `save_pdf`, `text_export`, `plugin::open_export`, `png_options`, `dxf_options`, `eps_options`, `hpgl_options`) or writes the export via `io::export`, and invokes `super::opened_by_panel(app)`.
+- [export_for_screens.rs:confirm] Triggers file/ZIP export and optional OS location reveal via `io::export_for_screens` and clears `app.ui.dialog` on success.
+- [find_links.rs:start_search], [missing_fonts.rs:start_search], [find_links.rs:stop_when_closed] & [missing_fonts.rs:stop_when_closed] Start background searches (`"links.findFiles"` / `text.findFontFiles`), track search IDs in `app.ui.links_search` / `app.ui.dialog_search`, poll via `app.session.execute` with 100ms repaints, and stop active searches when the dialog closes or changes.
+- [find_links.rs:confirm] & [missing_links.rs:confirm] Open native file/folder pickers (`picks::open`, `picks::folder`), run `"links.relink"` (optionally copying image files), update `app.status` / `crate::io::show_opened`, and update or clear `app.ui.dialog`.
+- [missing_fonts.rs:add_fonts] Executes `text.addFontFiles` (copying chosen font files into VectorCraft's Fonts folder), clears `app.ui.dialog`, and updates `app.status`.
+- [file_info.rs:save_template], [flattener_presets.rs:run], [pdf_presets.rs:run] & [perspective_presets.rs:run] Open OS save/open file pickers (`picks::save`, `picks::open`, `picks::open_async`, `picks::in_dialog`), export files via `crate::io::save_command_output`, and execute template/preset commands (`"file.info.saveTemplate"`, `"flattener.presets.*"`, `"pdf.preset.*"`, `"perspective.presets.*"`).
+- [package.rs:confirm], [package.rs:packaged] & [package.rs:show_package] May save the active document (`io::save`), wait on or schedule background worker jobs (`background::wait_all`, `background::after`, `background::run`), capture automation scope (`ScopeHandle::capture`), write package files via `package.write`, download `package.zip` via `io::write_named` on web, or open the folder via `io::open_in_app`.
+- [import_pdf.rs:preview_texture] & [graph_design.rs:preview] Render preview textures (`app.canvas.renderer` / thread-local `RENDERER`) and cache/upload GPU textures (`ctx.data_mut` / thread-local `CACHE` and `ui.ctx().load_texture`).
+- [import_pdf.rs:confirm] Opens or places documents via `io::open_document` / `crate::place::run_for_user`, updates `app.ui.dialog`, and may persist `pdfTextAs` via `app.run("prefs.set", ...)`.
+- [hpgl_options.rs:confirm], [office_export.rs:open] & [png_options.rs:confirm] Mutate dialog/export UI state (`app.ui.hpgl_options`, `app.ui.dialog`) and write exported files via `io::export` or `io::save_command_output(app, "document.exportForOffice", "png", ...)`.
+- [plugin.rs:label] & [plugin.rs:object_menu] Intern menu label strings, command IDs, and submenu names via `vectorcraft_plugins::registry::intern` and read global plugin/effect registries (`registry::list`, `import::installed`, `vectorcraft_effects::plugin_effects`).
+- [plugin.rs:open], [plugin.rs:confirm], [plugin.rs:export_confirm] & [plugin.rs:import_confirm] Dispatch filter execution via `app.run("plugin.run", ...)` or `crate::plugin_runs::start`, cancel active interactions, commit previews via `form::commit_preview`, or invoke `crate::io::export` / `crate::io::open_with_on`.
+- [plugin.rs:install_confirm] Clears `app.ui.dialog`, consumes `app.pending_plugin_install`, sets and clears install approval on `app.session`, runs `app.run("plugin.install", ...)`, and reports installation via `crate::io::report_installed`.
+- [new_document.rs:confirm] & [new_text_style.rs:confirm] Execute creation commands (`"file.new"`, `"paraStyle.new"`, `"charStyle.new"`) via `app.run`, report warnings/errors to `app.status`, and mutate `app.ui.dialog` and `app.ui.made_text_style`.
+- [free_distort.rs:fields], [freehand.rs:tip_preview], [graph_data.rs:body] & [para_style_options.rs:body] Read/mutate egui widget or context temporary storage (`ui.data_mut`, `ui.memory_mut`, `content_id`), update cursor icons (`ui.ctx().set_cursor_icon`), consume key/paste events or request focus/discard (`request_discard`), and mutate `Dialog::fields`.
+- [print.rs:confirm] Executes engine commands `"print.preview"` and `"print.setup"`, dispatches printing/PDF output via `crate::print::run(...)`, or saves a preset via `save_preset` (`"print.presets.save"`).
+- [print_presets.rs:run] Runs `"print.presets.delete"`, `"print.presets.import"` (with native/async file picker via `crate::picks`), and `"print.presets.export"` (file write via `crate::io::save_command_output`), and switches `app.ui.dialog` to the preset editor on New/Edit.
+- [profile_mismatch.rs:ask_or_open] Opens documents via `fileio::open_read`, updates `app.ui.dialog`, `app.pending_profile_open`, `app.queued_profile_opens`, and recent files via `crate::io::opened` and `crate::io::note_recent`.
+- [proof_setup.rs:set_view] Mutates global proof view state via `vectorcraft_render::proof::set_view` and increments revision on all documents in `app.session`.
+- [proof_setup.rs:refresh_saved] Spawns a `"vectorcraft-proof-setups"` thread that lists `proof_setup_dir` via `file_access::unconfined` and calls `ctx.request_repaint()`.
+- [psd_import.rs:confirm] Saves last-used options in `app.ui.psd_import` and invokes `crate::place::run_for_user` or `crate::io::open_document`.
+- [recolor.rs:confirm] Commits `"swatch.newGroup"` or `CMD` via `form::commit_preview`, resets `app.ui.recolor_history` to `History::default()`, updates `app.ui.dialog` if `GROUP_ACTION` ran, and persists `app.ui.recolor_preserve` when `d.bool("__art")`.
+- [relink.rs:confirm] May open an OS file picker (`crate::picks::open`), executes `"links.relink"` via `app.run`, updates `app.ui.dialog`, and updates status via `app.status`.
+- [safe_mode.rs:confirm_stopped] Disables the plug-in in global state, writes disabled plug-ins to disk via `app.session.store_disabled_plugins()`, clears safe mode, sets `app.status` on save failure, and loads plug-ins via `vectorcraft_engine::cmd::plugin::load_prefs_folder`.
+- [save_for_web.rs:browser_preview] Creates temp folder under `std::env::temp_dir()`, runs `"document.exportForWeb"` to write HTML/assets (or deletes folder on error), launches URL via `app.open_url`, and reports warnings via `io::report_saved`.
+- [save_options.rs:confirm] Clears `app.ui.dialog` and triggers follow-up format dialogs (`io::ask_format_options`) or file writes (`io::save`).
+- [save_pdf.rs:write] & [save_pdf.rs:confirm] Write/export PDF files via `io::save_pdf`, `io::export_pdf`, or `io::export`, run `pdf.preset.save` when `SAVE_AS` is active, and store or remove `__error` in `app.ui.dialog`.
+- [save_swatch_library.rs:save] Runs `cmd` via `run_and_close` and updates `app.status` when saving to user libraries, or clears `app.ui.dialog` and triggers a host save dialog / web download via `crate::io::save_command_output_named`.
+- [script_run.rs:choose] Opens host file/folder pickers via `crate::picks::{open, open_files, save, folder, folder_at}` inside `crate::picks::in_app_dialog` and mutates `app.script_picked` and `app.script_picked_left_out`.
+- [shapes.rs:confirm] Dispatches engine commands via `app.run` and `super::run_and_close` / `super::set_tool_options_and_close`, creating shape nodes (`shape.*`), updating tool options (`tool.setOption`), and persisting changed corner radius preferences (`prefs.set` with key `"cornerRadius"`).
+- [spot_colors.rs:open], [swatch_conflict.rs:ask], [swatch_options.rs:open], [symbol_delete.rs:ask], [symbol_delete.rs:ask_many], [symbol_options.rs:open], [symbol_options.rs:open_edit], [symbolism_options.rs:open], [tate_chu_yoko.rs:open], [text_export.rs:open], [text_import.rs:open], [three_point_arc_options.rs:open], [tile_edge_color.rs:open], [tools.rs:open_tool_dialog], [trace_presets.rs:open], [tracing_presets.rs:open], [tracing_presets.rs:open_import], [tracing_presets.rs:confirm_replace], [tracing_presets.rs:confirm_preset], [variables.rs:open], [warichu.rs:open] & [width_point.rs:open] Populate, replace, or restore `app.ui.dialog` (or `app.ui.open_panel` in [swatch_options.rs:open]).
+- [symbol_options.rs:body], [symbolism_options.rs:rows], [text_import.rs:body], [three_d_classic.rs:map_art_controls], [three_d_materials.rs:controls], [tiff_bmp_tga.rs:normalize_bmp], [variables.rs:body], [warichu.rs:body], [warp_effect.rs:body], [transform_each.rs:field_set] & [width_point.rs:note_set] Mutate `Dialog::fields`; [tiff_bmp_tga.rs:defaults] inserts defaults into the provided `serde_json::Map`.
+- [smart_punctuation.rs:confirm], [svg_filter.rs:import_file], [svg_options.rs:browser_preview], [symbol_delete.rs:ask], [symbol_delete.rs:ask_many], [tools.rs:open_tool_dialog], [tracing_presets.rs:body] & [variables.rs:open] Report status, errors, or warnings via `app.status`, `io::report_saved`, or `super::confirm::tell`.
+- [smooth_slider.rs:STRIP], [swatch_options.rs:body], [transform_each.rs:body], [swatch_options.rs:confirm] & [transform.rs:confirm] Begin/cancel session interaction and trigger live previews (`"object.path.smooth"`, `"swatch.edit"`, `"object.transformEach"` via `form::preview_without_check`); `swatch_options.rs:confirm` and `transform.rs:confirm` cancel active interaction prior to commit.
+- [svg_options.rs:code_view], [three_d_classic.rs:surfaces], [three_d_classic.rs:flat_view], [three_d_classic.rs:track_cube], [three_d_classic.rs:surface_outline] & [warp_effect.rs:style_preview] Cache/update preview or drag state in egui temporary data (`ui.ctx().data_mut` / `cube_drag_id()`), stop active text input, set focus lock filters/cursor icon, mutate rotation fields, and paint red outline segments on `egui::Order::Middle` or warped 3x3 grid lines via `ui.painter().add(egui::Shape::line(...))`.
+- [svg_filter.rs:names_store], [smart_punctuation.rs:confirm], [svg_options.rs:confirm], [text_import.rs:confirm], [transform.rs:confirm] & [transform_each.rs:confirm] Mutate global `OnceLock<RwLock<Vec<&'static str>>>` via `crate::shortcut_editor::intern` (incrementing `crate::shortcut_editor::GENERATION`) and persist dialog options to `app.ui.*` (`smart_punctuation`, `svg_options`, `text_import`, `move_options`, `transform_each`).
+- [svg_filter.rs:import_file], [svg_filter.rs:body], [tracing_presets.rs:run], [tracing_presets.rs:file_contents], [text_export.rs:confirm] & [svg_options.rs:browser_preview] Open file pickers (`crate::picks::open`, `crate::picks::open_async`, `crate::picks::in_dialog`), read metadata/bytes via `std::fs::metadata` and `app.services.read_head`/`read`, write outputs via `io::save_command_output` or `io::write_to` into a temp directory under `PREVIEW_ROOT`, and open the OS browser via `app.open_url`.
+- [smart_punctuation.rs:confirm], [tate_chu_yoko.rs:confirm], [warichu.rs:confirm], [spot_colors.rs:confirm], [swatch_options.rs:corrected], [swatch_options.rs:confirm], [swatch_conflict.rs:ask], [swatch_conflict.rs:confirm], [tile_edge_color.rs:confirm] & [transform.rs:with_scale_options] Run `"type.smartPunctuation"`, `character::run_format`, `"swatch.spotOptions"`, `"color.convert"`, `"swatch.edit"`, `"clipboard.conflicts"`, `"prefs.set"`, or cancel/confirm swatch paste via `crate::placing`.
+- [svg_filter.rs:confirm], [svg_filter.rs:body], [svg_options.rs:confirm], [text_import.rs:confirm], [symbol_delete.rs:ask], [symbol_delete.rs:ask_many], [symbol_delete.rs:confirm_unused], [symbol_delete.rs:confirm_used], [symbol_options.rs:confirm] & [symbolism_options.rs:confirm] Execute SVG filter, SVG export/save, text placement, symbol, and symbolism commands (`"svgFilter.*"`, `"file.export.svg"`, `"file.saveAs"`, `"file.saveCopy"`, `crate::place::run_for_user`, `"symbol.list"`, `"symbol.unused"`, `"symbol.delete"`, `"symbol.options"`, `"symbol.new"`, `"symbol.setDensity"`, `"tool.setOption"`).
+- [three_point_arc_options.rs:confirm], [tools.rs:open_tool_dialog], [trace_presets.rs:confirm], [tracing_presets.rs:run], [tracing_presets.rs:import_file], [tracing_presets.rs:confirm_replace], [tracing_presets.rs:confirm_preset], [transform.rs:confirm], [transform_each.rs:confirm], [variables.rs:confirm], [width_point.rs:confirm] & [width_point.rs:confirm_several] Execute tool option, eyedropper/missing-font forwarding, Image Trace preset (`"imageTrace.presets.*"`), transform (`"object.transformEach"`), variable/dataset, and stroke width (`"stroke.widthPoint.remove"`, `"stroke.widthPoint.set"`, `"stroke.widthProfile.set"`) commands.
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

@@ -1,0 +1,298 @@
+# crates/eps/src/import/ai
+
+## Overview
+The `crates/eps/src/import/ai` package implements the Adobe Illustrator (AI) PostScript and editing-data importer for `vectorcraft-eps`, converting AI artwork, containers, text, paths, styles, and resources into `vectorcraft_doc::Document` structures under strict size, nesting, and verification budgets:
+
+- **Top-level reader & orchestration (`read.rs`, `./read`)**: Defines `Reader`, `Structure`, and entry points (`read_in`, `read_over_page`, `read_program`, `read_beside`) coordinating token lexing, swatch-name reservation, XML ID tracking, type clipping, and EOF container validation. The `./read` child module implements the PostScript/comment `Reader` methods and standalone resource extractors converting AI art, containers, styles, graphs, masks, constraints, and raster data.
+- **Lexing & object model (`lex.rs`, `obj.rs`)**: Re-exports `craft_eps::ai_lex` (`Lexer`, `Tok`, `Token`, `number`) and defines postfix dictionary/operand structures (`V`, `Obj`) plus legacy code-page name decoding and non-UTF-8 note tracking (`NameEncoding`, `Names`).
+- **Color, gradients, palettes & meshes (`paint.rs`, `palette.rs`, `mesh.rs`)**: Decodes color operators, separation inks, gradient definitions/instances, global display names (`ShownNames`), `%AI5_BeginPalette` swatch lists/color groups (`Palette`), and gradient mesh patches/Coons-patch grid stitching (`MeshReader`, `mesh_reads`).
+- **Text & frames (`legacy_text.rs`, `frames.rs`)**: Reads AI v7+ legacy PostScript text (`LegacyText`, `TypeState`)—covering font encodings/CMaps, modal type/paragraph/tab attributes, kerning, discretionary hyphens, linked frames, text-on-path, and type masks—and scans `/AI11Text` `/Art` `BezPath` frames (`text_frames`).
+- **Brushes, arrowheads, blends & envelopes (`brush.rs`, `arrowhead.rs`, `blend.rs`, `envelope.rs`)**: Extracts custom arrowheads from symbol art (`head`), parses and budgets plug-in brushes and brush-manager order (`BrushDraft`, `BrushesRead`), reconstructs live path blends (`blend_reads`, `live_blend`), and decodes Adobe Deform Plugin envelopes (`WarpedType`, `live`), verifying candidate live blends and warped/typed envelopes against saved drawn art under pixel/geometry/check budgets.
+- **Art styles & filter descriptors (`style.rs`, `./style`)**: Parses `%AI9_BeginArtStyleList` and `%AI9_BeginArtStyles` sections into `ArtStyle`, `StyleItem`, `StrokeArrows`, and `ItemLook` representations, classifying style capabilities (`plain`, `simple`, `uneven`, `stacked`, `image_warp`, `pathfinder`) and decoding bounded big-endian binary filter-gallery descriptors (including Bas Relief JSON conversion) via `./style/adapter.rs`.
+
+## Interface
+- [arrowhead.rs:head] pub(super) fn head(name: &str, art: &Node) -> Option<CustomArrowhead> — builds a CustomArrowhead from symbol art containing a 1 pt level line sample and opaque painted shapes
+- [blend.rs:PLUGIN] pub(crate) const PLUGIN: &str = "Adobe Path Blends" — Illustrator plugin name for path blends
+- [blend.rs:MAX_RECORD] pub(super) const MAX_RECORD: usize = 4096 — maximum byte length of a blend binary record
+- [blend.rs:MAX_KEYS] pub(super) const MAX_KEYS: usize = 64 — maximum number of blend key objects supported
+- [blend.rs:MAX_BLEND_OBJECTS] pub(super) const MAX_BLEND_OBJECTS: usize = 5_000 — maximum drawn objects allowed for a live blend
+- [blend.rs:DRAWN] pub(super) const DRAWN: &str = "a blend VectorCraft couldn't read as a live blend comes in as its drawn steps" — fallback note string
+- [blend.rs:Roles] pub(super) type Roles = HashMap<NodeId, (String, Option<String>)> — map from node ID to blend part type ("K" or "S") and optional key ID
+- [blend.rs:hex_bytes] pub(super) fn hex_bytes(hex: &[u8]) -> Option<Vec<u8>> — decodes even-length ASCII hex slices into bytes
+- [blend.rs:Record] pub(super) struct Record — decoded blend binary record (ids, spacing, orientation)
+- [blend.rs:record] pub(super) fn record(bytes: &[u8]) -> Option<Record> — parses a little-endian "DCBA" blend binary record
+- [blend.rs:live_blend] pub(super) fn live_blend(edit: &Node, drawn: &Node, record: &Record, roles: &Roles, budget: &mut usize) -> Option<NodeKind> — reconstructs and validates a live NodeKind::Blend against drawn steps within a layout budget
+- [blend.rs:blend_reads] pub(crate) fn blend_reads(keys: &[Arc<Node>], ids: &[String], spine: Option<&PathData>, bytes: &[u8], drawn: &[Node], budget: &mut usize) -> Option<BlendSpec> — parses a blend record and verifies live blend expansion from keys, optional spine, and drawn steps
+- [brush.rs:MANAGER] pub(super) const MANAGER: &str = "Adobe Brush Manager Order"
+- [brush.rs:MAX_BRUSHES] pub(super) const MAX_BRUSHES: usize = 4096
+- [brush.rs:MAX_BRUSH_ART] pub(super) const MAX_BRUSH_ART: usize = 5 * MAX_BRUSHES
+- [brush.rs:MAX_BRUSH_ART_COLORS] pub(super) const MAX_BRUSH_ART_COLORS: usize = 20_000
+- [brush.rs:Tool] pub(super) enum Tool { Calligraphic, Scatter, Art, Pattern, Bristle }
+- [brush.rs:tool] pub(super) fn tool(name: &str) -> Option<Tool>
+- [brush.rs:BrushDraft] pub(super) struct BrushDraft { pub name: String, pub kind: DraftKind }
+- [brush.rs:DraftKind] pub(super) enum DraftKind { Calligraphic(Calligraphic), Scatter { brush: Scatter, art: String }, Art { brush: ArtBrush, art: String, settings: Option<ArtSettings> }, Pattern { tiles: [Option<String>; 5], scale: f64 }, Bristle(Bristle) }
+- [brush.rs:DraftKind::tool] pub(super) fn tool(&self) -> Tool
+- [brush.rs:BrushError] pub(super) enum BrushError { Values, NoArt }
+- [brush.rs:plugin_strings] pub(super) fn plugin_strings(section: &[u8], names: &Names) -> Option<(String, Option<Vec<u8>>, String)>
+- [brush.rs:parse_brush_manager] pub(super) fn parse_brush_manager(params: &str) -> Option<Vec<(Tool, String)>>
+- [brush.rs:calligraphic] pub(super) fn calligraphic(values: [f64; 3], variation: [f64; 3], codes: [f64; 3]) -> Calligraphic
+- [brush.rs:ArtSettings] pub(super) type ArtSettings = [f64; 14]
+- [brush.rs:PathBrush] pub(super) enum PathBrush { Calligraphic(Calligraphic), Art(ArtSettings) }
+- [brush.rs:art_bends] pub(super) fn art_bends(art: &Node) -> bool
+- [brush.rs:bending_art] pub(super) fn bending_art(drafts: &[BrushDraft], art: &HashMap<String, Node>) -> HashMap<String, f64>
+- [brush.rs:draws_as] pub(super) fn draws_as(draft: &BrushDraft, settings: &PathBrush, bending: &HashMap<String, f64>) -> bool
+- [brush.rs:parse_tool_object] pub(super) fn parse_tool_object(kind: Tool, name: &str, params: &str) -> Result<BrushDraft, BrushError>
+- [brush.rs:turn_over] pub(crate) fn turn_over(art: &mut Node)
+- [brush.rs:finish_brushes] pub(crate) fn finish_brushes(drafts: Vec<BrushDraft>, art: &HashMap<String, Node>, order: Option<&[(Tool, String)]>) -> (Vec<Brush>, usize)
+- [brush.rs:art_weight] pub(super) fn art_weight(art: &Node) -> usize
+- [brush.rs:kept] pub(super) fn kept(drafts: &[BrushDraft], art: &HashMap<String, Node>) -> Vec<bool>
+- [brush.rs:kept_brushes] pub(super) fn kept_brushes(drafts: &[BrushDraft], art: &HashMap<String, Node>, budget: usize) -> Vec<bool>
+- [brush.rs:finish_brushes_within] pub(super) fn finish_brushes_within(drafts: Vec<BrushDraft>, art: &HashMap<String, Node>, order: Option<&[(Tool, String)]>, budget: usize) -> (Vec<Brush>, usize)
+- [brush.rs:left_out_note] pub(super) fn left_out_note(n: usize) -> String
+- [brush.rs:without_frame] pub(super) fn without_frame(art: Node) -> Node
+- [brush.rs:plugin_name] pub(crate) fn plugin_name(kind: &BrushKind) -> &'static str
+- [brush.rs:MANAGER_NAME] pub(crate) const MANAGER_NAME: &str = MANAGER
+- [brush.rs:BrushRead] pub(crate) struct BrushRead { pub brush: Brush, pub live: bool }
+- [brush.rs:read_brush_object] pub(crate) fn read_brush_object(plugin: &str, name: &str, params: &str, art: Option<&Node>) -> Option<BrushRead>
+- [brush.rs:brushes_kept] pub(crate) fn brushes_kept(brushes: &[(&str, &str, &str, Option<&Node>)]) -> Vec<bool>
+- [brush.rs:BrushesRead] pub(crate) struct BrushesRead
+- [brush.rs:BrushesRead::new] pub(crate) fn new(brushes: &[(&str, &str, &str, Option<&Node>)]) -> Self
+- [brush.rs:BrushesRead::style_reads] pub(crate) fn style_reads(&self, parsed: &crate::import::ParsedStyle) -> bool
+- [envelope.rs:PLUGIN] pub(crate) const PLUGIN: &str = "Adobe Deform Plugin"
+- [envelope.rs:DRAWN] pub(crate) const DRAWN: &str
+- [envelope.rs:TYPE_DRAWN] pub(crate) const TYPE_DRAWN: &str
+- [envelope.rs:WARPED_TYPE_DRAWN] pub(crate) const WARPED_TYPE_DRAWN: &str
+- [envelope.rs:drawn_note] pub(crate) fn drawn_note(typed: bool) -> &'static str
+- [envelope.rs:MAX_PENDING] pub(super) const MAX_PENDING: usize = 64
+- [envelope.rs:MAX_CHECKED] pub(super) const MAX_CHECKED: usize = 256
+- [envelope.rs:MAX_DASH_CHECKS] pub(crate) const MAX_DASH_CHECKS: usize = 256
+- [envelope.rs:DASH_CHECKS_MADE] #[cfg(test)] thread_local! pub(crate) static DASH_CHECKS_MADE: std::cell::Cell<u64>
+- [envelope.rs:MAX_SOLID] pub(crate) const MAX_SOLID: f64 = 0.03
+- [envelope.rs:MAX_ANY] pub(crate) const MAX_ANY: f64 = 0.1
+- [envelope.rs:options] pub(super) fn options(o: &Obj) -> Option<(EnvelopeOptions, f64)>
+- [envelope.rs:moved_onto] pub(super) fn moved_onto(envelope: &Node, drawn: &Node) -> Option<NodeKind>
+- [envelope.rs:GridPoint] pub(crate) type GridPoint = (Point, [Vec2; 4])
+- [envelope.rs:upright] pub(crate) fn upright(m: &GradientMesh) -> Option<(u32, u32, Vec<GridPoint>)>
+- [envelope.rs:outline] pub(crate) fn outline(rows: u32, cols: u32, pts: &[GridPoint]) -> Option<PathData>
+- [envelope.rs:live] pub(super) fn live(o: &Obj, before: Option<Node>, inner: Vec<Node>, scale: f64) -> Option<NodeKind>
+- [envelope.rs:Shared] pub(super) struct Shared<'a> { patterns, images }
+- [envelope.rs:Spent] pub(crate) struct Spent { any, solid }
+- [envelope.rs:WarpedLook] pub(super) struct WarpedLook { slot, look, left_out }
+- [envelope.rs:TypedEnvelope] pub(crate) struct TypedEnvelope { obj, before, inner, drawn, scale }
+- [envelope.rs:TypeKept] pub(crate) enum TypeKept { Font, Type, Read, Budget, Differs, Page }
+- [envelope.rs:TypedSettled] pub(crate) struct TypedSettled { live, kept, put_back }
+- [envelope.rs:WarpedType] pub struct WarpedType — with pub(crate) methods has_envelopes, compared, open_alone, envelope_count, settle_envelopes, settle, and #[cfg(test)] pub(crate) fn unchecked
+- [envelope.rs:warps] pub(super) fn warps(appearance: &Appearance) -> bool
+- [envelope.rs:drawn_alike] pub(super) fn drawn_alike(live: &Node, drawn: &Node, layer: NodeId, shared: &Shared<'_>, page: Option<Rect>, spent: &mut Spent) -> bool
+- [envelope.rs:warped_alike] pub(super) fn warped_alike(live: &Node, drawn: &Node, layer: NodeId, shared: &Shared<'_>, page: Option<Rect>, spent: &mut Spent) -> bool
+- [frames.rs:TEXT_FRAME_SCANS] #[cfg(test)] thread_local! pub(crate) static TEXT_FRAME_SCANS: std::cell::Cell<u64>
+- [frames.rs:text_frames] pub(crate) fn text_frames(data: &[u8]) -> HashMap<(u32, usize), BezPath>
+- [legacy_text.rs:LegacyText] pub(super) struct LegacyText (implements Default) — in-progress legacy AI text object state
+- [legacy_text.rs:TypeState] pub(super) struct TypeState (implements Default) — modal character, paragraph, encoding, CMap, and tab state across text objects
+- [legacy_text.rs:TypeState::encoding_comment] pub(super) fn encoding_comment(&mut self, line: &str)
+- [legacy_text.rs:Reader::te] pub(super) fn te(&mut self, vals: &[V])
+- [legacy_text.rs:Reader::tz] pub(super) fn tz(&mut self, vals: &[V])
+- [legacy_text.rs:Reader::encoding_section] pub(super) fn encoding_section(&mut self, section: &[u8])
+- [legacy_text.rs:Reader::in_text_path] pub(super) fn in_text_path(&self) -> bool
+- [legacy_text.rs:Reader::begin_text] pub(super) fn begin_text(&mut self, vals: &[V], hidden: bool)
+- [legacy_text.rs:Reader::begin_text_path] pub(super) fn begin_text_path(&mut self, vals: &[V])
+- [legacy_text.rs:Reader::text_path] pub(super) fn text_path(&mut self)
+- [legacy_text.rs:Reader::end_text_path] pub(super) fn end_text_path(&mut self)
+- [legacy_text.rs:Reader::text_attr] pub(super) fn text_attr(&mut self, w: &str, vals: &[V])
+- [legacy_text.rs:Reader::text_body] pub(super) fn text_body(&mut self, w: &str, vals: &[V])
+- [legacy_text.rs:Reader::text_kern] pub(super) fn text_kern(&mut self, vals: &[V])
+- [legacy_text.rs:Reader::discretionary_hyphen] pub(super) fn discretionary_hyphen(&mut self, printed: bool)
+- [legacy_text.rs:Reader::end_text] pub(super) fn end_text(&mut self, hidden: bool) -> Result<(), String>
+- [legacy_text.rs:Reader::each_linked_frame] pub(super) fn each_linked_frame(&mut self, mut f: impl FnMut(&mut Node))
+- [lex.rs:Lexer] pub(super) use craft_eps::ai_lex::Lexer
+- [lex.rs:Tok] pub(super) use craft_eps::ai_lex::Tok
+- [lex.rs:Token] pub(super) use craft_eps::ai_lex::Token
+- [lex.rs:number] pub(super) use craft_eps::ai_lex::number
+- [mesh.rs:MAX_SIDE] pub(crate) const MAX_SIDE: usize = 128 — maximum grid side length (/Size) accepted as a single stitched mesh
+- [mesh.rs:NotOne] pub(super) enum NotOne { Unplaced, Unjoined } — reason mesh patches cannot be combined into one grid
+- [mesh.rs:ink] pub(super) fn ink(a: &[V]) -> Option<Color> — parses a DeviceCMYK or DeviceRGB named/ink color array
+- [mesh.rs:MeshReader] pub(super) struct MeshReader (fields: patches, unread; methods: entry, one_mesh) — incrementally reads /Mesh X! … /End X! entries into GradientMesh patches and stitches them via one_mesh
+- [mesh.rs:mesh_reads] pub(crate) fn mesh_reads(record: &[u8], to_doc: Affine) -> Option<GradientMesh> — lexes and parses a standalone mesh record into a single stitched GradientMesh
+- [obj.rs:V] pub(super) enum V { Num(f64), Str(Vec<u8>), Name(String), Arr(Vec<V>), Obj(Rc<Obj>), Mark } (methods: num, obj, text) — PostScript/AI operand stack value
+- [obj.rs:text] pub(super) fn text(bytes: &[u8]) -> String — decodes bytes as UTF-8 with Windows-1252 fallback
+- [obj.rs:NameEncoding] pub enum NameEncoding { Windows1252, Macintosh, Korean, ShiftJis, Gbk, Big5 } (const LABELS; methods: from_label, label, decoded) — legacy code-page selector for non-UTF-8 object/resource names
+- [obj.rs:Names] pub struct Names (field: encoding; methods: new, quiet, bytes, text, entry, xml_id_name, note, absorb, absorb_among, notes) — decodes names under NameEncoding and tracks non-UTF-8 warning notes
+- [obj.rs:Obj] pub(super) struct Obj (fields: ty, entries, content, art, unread; methods: get, nums, text, obj, items, content_text) — postfix dictionary/array representation for AI editing data
+- [obj.rs:add_entry] pub(super) fn add_entry(o: &mut Obj, stack: &mut Vec<V>, base: usize) — drains operand stack above base into an Obj entry
+- [obj.rs:close] pub(super) fn close(o: &mut Obj, stack: &mut Vec<V>, base: usize) — finalizes an Obj on ';' as a trailing keyed entry or content values
+- [obj.rs:xml_name] pub(super) fn xml_name(id: &str) -> String — converts an AI10_ArtUID XML identifier to a document object name via vectorcraft_doc::xml_id::to_object_name
+- [paint.rs:MAX_STOPS] pub(crate) const MAX_STOPS: usize = 256
+- [paint.rs:Named] pub(super) struct Named { pub name: String, pub color: Color, pub tint: f32, pub spot: bool }
+- [paint.rs:color_op_in] pub(super) fn color_op_in(op: &str, vals: &[V], names: &mut Names) -> Option<(Paint, Option<Named>)>
+- [paint.rs:separation_ink] pub(super) fn separation_ink(vals: &[V], names: &mut Names) -> Option<(Paint, Option<Named>)>
+- [paint.rs:GradientDef] pub(super) struct GradientDef { pub name: String, pub gradient: Gradient } with pub fn begin, stop, finish
+- [paint.rs:ColorNames] pub(super) struct ColorNames { pub names: HashSet<String>, pub gradients: Vec<String> } with pub fn new, token
+- [paint.rs:Global] pub(super) enum Global { Gradient, Pattern }
+- [paint.rs:ShownNames] pub(super) struct ShownNames with pub fn get, reserve, define
+- [paint.rs:Instance] pub(super) struct Instance { pub stroke: bool, pub name: Option<String> } with pub fn begin, bg, bm, xm, bh, has_matrix, paint
+- [paint.rs:affine] pub(super) fn affine(n: &[f64]) -> Option<Affine>
+- [palette.rs:Cell] pub(super) enum Cell { Color { color: Color, global: bool, spot: bool }, Gradient(String), Pattern(String) }
+- [palette.rs:Entry] pub(super) struct Entry { pub name: String, pub cell: Cell }
+- [palette.rs:Palette] pub(super) struct Palette { pub swatches: Vec<Entry>, pub groups: Vec<(String, Vec<Entry>)> } with pub fn is_empty, own_names
+- [palette.rs:palette] pub(super) fn palette(data: &[u8], names: &mut Names) -> Palette
+- [read.rs:Structure] pub struct Structure — output of reading AI editing data (doc, to_doc, bbox, artboard, template, hidden_unread, unread, unread_elsewhere, slot_names, type_clips, restyled, placeholders, placed_elsewhere, placed_pages, envelopes_drawn, warped_type, styles_read, text_patterns, canvas_scale, symbols_own_size, xml_ids, bindings, bindings_skipped, warnings)
+- [read.rs:MAX_XML_ID_BYTES] pub(super) const MAX_XML_ID_BYTES: usize = 16 << 20 — byte cap for retained XML IDs
+- [read.rs:remember_xml_id] pub(super) fn remember_xml_id(xml_ids: &mut HashMap<String, Option<NodeId>>, bytes: &mut usize, uid: String, id: NodeId)
+- [read.rs:read] #[cfg(test)] pub fn read(data: &[u8], large_canvas: bool) -> Result<Structure, String>
+- [read.rs:read_in] pub fn read_in(data: &[u8], large_canvas: bool, names: NameEncoding) -> Result<Structure, String>
+- [read.rs:read_over_page] pub(crate) fn read_over_page(data: &[u8], large_canvas: bool, names: NameEncoding) -> Result<Structure, String>
+- [read.rs:read_program] pub(crate) fn read_program(data: &[u8], large_canvas: bool, page_art: bool, names: NameEncoding) -> Result<Structure, String>
+- [read.rs:objects_read] #[cfg(test)] pub(crate) fn objects_read(data: &[u8]) -> Result<usize, String>
+- [read.rs:read_beside] pub fn read_beside(data: &[u8], large_canvas: bool, ps: &[u8], page_art: bool, names: NameEncoding) -> Result<Structure, String>
+- [read.rs:is_look_slot] pub(crate) fn is_look_slot(name: Option<&str>) -> bool
+- [read.rs:clip_by_type] pub(crate) fn clip_by_type(n: &mut Node, clips: &HashMap<NodeId, NodeId>, typed: &impl Fn(NodeId) -> Option<NodeId>, clipping: &mut impl FnMut(&mut Node)) -> usize
+- [read.rs:join_and] pub(crate) use art::join_and
+- [read.rs:document] pub use document::{BindingRef, Brushes, PaletteSwatches, Symbols, VariableRead, active_artboard, artboards, bindings_note, brushes, graphic_styles, palette, symbols, variables} and pub(crate) use document::{slot_frame, slot_of}
+- [read.rs:ops] pub(crate) use ops::{ParsedStyle, parse_art_style, parsed_moves_with, read_parsed_style, read_style_list}
+- [read.rs:with_image_limits] #[cfg(test)] pub(crate) use raster::with_image_limits
+- [read.rs:types] pub use types::PlacedPage, #[cfg(test)] pub use types::{GRAPH_PLAIN, GRAPH_UNENDED, LINKED_PLACEHOLDERS, NON_NATIVE_ART, NON_NATIVE_ART_UNREAD, VERSIONED_UNENDED}, pub(crate) use types::{BLEND_BUDGET, MAX_NODES, MAX_SYMBOLS}, and pub(super) use types::{blend_mode, blend_name}
+- [read.rs:symbol_art_member] pub(crate) use directives::symbol_art_member
+- [style.rs:warp_style] pub(super) fn warp_style(n: i64) -> Option<&'static str> — maps 1-based DeformStyle index to warp style suffix
+- [style.rs:warp_number] pub(crate) fn warp_number(style: &str) -> Option<i64> — maps warp style suffix to 1-based DeformStyle index
+- [style.rs:ArtStyle] pub(super) struct ArtStyle { pub plain: bool, pub simple: bool, pub uneven: bool, pub stacked: bool, pub image_warp: bool, pub items: Vec<StyleItem>, pub looks: Vec<ItemLook>, pub effects: Vec<Effect>, pub contents_index: Option<usize>, pub transparency: Option<(f32, BlendMode, bool, Knockout)>, pub pathfinder: bool, pub simple_pattern: Option<StyleItem>, pub one_paint: Option<Result<Vec<StyleItem>, ()>> } with pub fn moves_outline(&self) -> bool
+- [style.rs:StyleItem] pub(super) enum StyleItem { Fill(Paint), Gradient { name: Option<String>, angle: f64 }, Pattern { name: String, matrix: Option<[f64; 6]>, controls: Vec<f64> }, Stroke { paint: Paint, width: f64, cap: LineCap, join: LineJoin, miter: f64, dash: Option<Dash>, profile: Option<WidthProfile>, align: StrokeAlign, brush: Option<(String, PathBrush)>, arrows: Option<Box<StrokeArrows>> } }
+- [style.rs:StrokeArrows] pub(super) struct StrokeArrows { pub start: Option<(String, f64)>, pub end: Option<(String, f64)> } with pub fn symbols(&self) -> impl Iterator<Item = &str>
+- [style.rs:ItemLook] pub(super) struct ItemLook { pub visible: bool, pub opacity: f32, pub blend: BlendMode, pub effects: Vec<Effect> }
+- [style.rs:MAX_LISTED] pub(crate) const MAX_LISTED: usize = 4096 — maximum entries read from an art style list
+- [style.rs:MAX_LISTED_NAME] pub(crate) const MAX_LISTED_NAME: usize = 1024 — maximum byte length of a listed style name
+- [style.rs:art_style_list] pub(super) fn art_style_list(data: &[u8]) -> Vec<Vec<u8>> — parses %AI9_BeginArtStyleList literal string names in panel order
+- [style.rs:ART_STYLE_PARSES] #[cfg(test)] pub(crate) static ART_STYLE_PARSES: std::cell::Cell<u64> (thread-local) — counts art_styles calls on the current thread
+- [style.rs:art_styles] pub(super) fn art_styles(data: &[u8]) -> HashMap<String, ArtStyle> — parses %AI9_BeginArtStyles section using default Names decoding
+- [style.rs:art_styles_in] pub(super) fn art_styles_in(data: &[u8], names: &mut Names) -> HashMap<String, ArtStyle> — parses %AI9_BeginArtStyles section into named ArtStyle entries using names
+- [art.rs:Reader::text_slot] (child ./read) pub(super) fn text_slot(&mut self, o: &Obj) -> Result<(), String>
+- [art.rs:Reader::foreign_art] (child ./read) pub(super) fn foreign_art(&mut self, o: &Obj) -> Result<(), String>
+- [art.rs:Reader::path_op] (child ./read) pub(super) fn path_op(&mut self, w: &str, vals: &[V]) -> Result<(), String>
+- [art.rs:Reader::end_path_quietly] (child ./read) pub(crate) fn end_path_quietly(&mut self)
+- [art.rs:Reader::paint] (child ./read) pub(super) fn paint(&mut self, op: &str, hidden: bool, guide: bool) -> Result<(), String>
+- [art.rs:Reader::mesh_entry] (child ./read) pub(super) fn mesh_entry(&mut self, vals: &[V])
+- [art.rs:Reader::end_mesh] (child ./read) pub(super) fn end_mesh(&mut self) -> Result<(), String>
+- [art.rs:Reader::stroke_last] (child ./read) pub(super) fn stroke_last(&mut self)
+- [art.rs:Reader::set_instance] (child ./read) pub(super) fn set_instance(&mut self, i: &Instance)
+- [art.rs:Reader::image] (child ./read) pub(super) fn image(&mut self, data: &[u8], hidden: bool) -> Result<(), String>
+- [art.rs:Reader::image_link_op] (child ./read) pub(super) fn image_link_op(&mut self, w: &str, vals: Vec<V>, hidden: bool) -> Result<(), String>
+- [art.rs:Reader::sample_bytes] (child ./read) pub(super) fn sample_bytes(&self, vals: &[V]) -> usize
+- [adapter.rs:MAX_ENCODED] (child ./style) pub(super) const MAX_ENCODED: usize = 6 * 1024 — maximum encoded block byte count
+- [adapter.rs:MAX_DECODED] (child ./style) pub(super) const MAX_DECODED: usize = 4 * 1024 — maximum decoded byte count
+- [adapter.rs:Key] (child ./style) pub(super) type Key = [u8; 4] — four-byte descriptor field key
+- [adapter.rs:Value] (child ./style) pub(super) enum Value { Long(i32), Doub(f64), Bool(bool), Enum([u8; 4], [u8; 4]), Object([u8; 4], Vec<(Key, Value)>) } — decoded descriptor field value
+- [adapter.rs:decode] (child ./style) pub(super) fn decode(data: &[u8]) -> Option<Vec<(Key, Value)>> — decodes big-endian binary descriptor bytes into key-value fields
+- [adapter.rs:bas_relief] (child ./style) pub(super) fn bas_relief(fields: &[(Key, Value)]) -> Option<serde_json::Value> — validates and converts Bas Relief descriptor fields into JSON parameters
+
+### Subdirectories
+- [read](./read/README.md) — Implements the in-memory Adobe Illustrator (AI) PostScript/comment reader (`Reader`) and standalone resource extractors in `crates/eps/src/import/ai/read`, converting AI art, containers, styles, graphs, masks, constraints, and raster data into document structures under strict resource and nesting limits.
+- [style](./style/README.md) — Decodes bounded big-endian binary filter-gallery descriptors from art style blocks and converts validated Bas Relief effect parameters into JSON.
+
+## Invariants
+- [arrowhead.rs:Parts::member] Caps group nesting at MAX_DEPTH (16) and rejects clip groups, group-level paints, non-plain nodes (opacity < 1.0, node effects, or active opacity masks), and non-path/compound/group node kinds.
+- [arrowhead.rs:Parts::painted] and [arrowhead.rs:Parts::room] Reject fills/strokes with effects or partial opacity (< 1.0), brushed strokes, and symbol art exceeding MAX_ART_ANCHORS (65_536) total anchors (including outlined strokes).
+- [arrowhead.rs:head] and [arrowhead.rs:sample_line] Require exactly one open, >=2-anchor level line sample at the top level with a 1.0 pt stroke width (within 1e-6), finite coordinates, non-empty shapes uniting cleanly with finite bounds and height > 1e-9, and a valid CustomArrowhead stop.
+- [blend.rs:hex_bytes] Requires an even byte length and valid base-16 ASCII digits, returning None otherwise.
+- [blend.rs:record], [blend.rs:record_ids], and [blend.rs:distance] Require a "DCBA" prefix, length <= MAX_RECORD (4096), spacing code in {0, 1, 2} with finite positive f64 distance for code 2, key count in 2..=MAX_KEYS (64), remaining words a non-zero multiple of key count, and ASCII-alphanumeric key IDs.
+- [blend.rs:live_blend] Requires >= 2 keys with unique IDs matching record.ids, drawn object count in keys.len()..=MAX_BLEND_OBJECTS (5_000), Specified Steps in 1..=MAX_STEPS (1000), exact step-count parity with drawn.len(), and sufficient layout budget (drawn.len().saturating_mul(2) <= *budget, subtracted from *budget before expanding both orientations).
+- [blend.rs:on_spine] Requires each key's centre to lie within 1.0 pt of a distinct anchor on the spine's first subpath.
+- [blend.rs:how_far], [blend.rs:outline], and [blend.rs:same_fill] Require laid steps to match drawn steps in count, centre within PLACE_TOLERANCE (0.5 pt), solid RGB channels within COLOR_TOLERANCE (0.02), and dimensions/sampled outlines within 2.0 * PLACE_TOLERANCE, while bounding outline checks to MAX_OUTLINE_CHECKS (16) drawn steps, MAX_MARK_ANCHORS (64) anchors per step, group/compound depth < 8, and MAX_OUTLINE_COMPARISONS (64) comparisons.
+- [brush.rs:MAX_BRUSHES], [brush.rs:MAX_BRUSH_ART], [brush.rs:MAX_BRUSH_ART_COLORS], [brush.rs:MAX_BRUSH_ART_NODES], and [brush.rs:MAX_PARAMS] cap brush count at 4096, brush art sections at 5 * MAX_BRUSHES, named brush-art colors at 20_000, copied brush-art node/anchor weight at 250_000, and plugin parameter bytes read at 1 << 20.
+- [brush.rs:plugin_strings] Caps concatenated parameter bytes at MAX_PARAMS via saturating_sub and bounded .get(..room.min(s.len())) slicing, returning None when no string or hex token is present.
+- [brush.rs:parse_brush_manager] Takes at most 2 * MAX_BRUSHES slash-delimited fields, emits at most MAX_BRUSHES (Tool, String) entries for known tools, and returns None if no valid entries are found.
+- [brush.rs:numbers] and [brush.rs:parse_tool_object] Reject non-finite f64 values (!v.is_finite()) and insufficient/malformed parameter counts with Err(BrushError::Values), and require a non-empty first art section name (Err(BrushError::NoArt)) for Scatter and Art brushes; Art brushes accept only 15-number or 8-number parameter lists, and Bristle brushes read only the first 8 whitespace-separated tokens.
+- [brush.rs:art_options] and [brush.rs:guides] Restrict live Art brush settings to Colorization::None/Tints (0.0/1.0), width within ArtBrush::WIDTH_RANGE, fixed width (varies == 0.0), spacing == 0.0, adjustment == 1.0, fold == 1.0, boolean flags in {0.0, 1.0} with proportional and segmented not both 1.0, and non-negative guide margins summing to strictly less than art length (before + after < length).
+- [brush.rs:art_bends] Requires art geometric width > 1e-9 and every walked node to be Path, Compound, or Group with no mask, no node or item effects, no painted stroke, and only Paint::Solid or Paint::None paints.
+- [brush.rs:draws_as] and [brush.rs:BrushesRead::style_reads] Require Calligraphic parameters to match within relative tolerance 1e-3 * a.abs().max(b.abs()).max(1.0) with equal modes, require Art brush settings (after zeroing non-drawn fields via [brush.rs:drawn]) and normalized guide ratios to match within the same tolerance with opens_live true on both and art in bending, and require st.plain with no style effects on Art brush strokes.
+- [brush.rs:kept_brushes] and [brush.rs:finish_brushes_within] Drop Pattern brushes, duplicate brush names (keeping the first), brushes missing their named art section, and brushes whose [brush.rs:art_weight] (calculated with saturating_add) would exceed budget, call Brush::sanitize() on each created brush, and order outputs by the brush manager's (Tool, name) list before remaining drafts.
+- [brush.rs:without_frame] Removes the first child of an unclipped Group only when [brush.rs:unpainted_rectangle] matches an unpainted, plain, axis-aligned rectangle within 1e-3 pt of the remaining children's union bounds, and unwraps the group only when one child remains and the group itself has default/plain state.
+- [brush.rs:turn_over] Flips art vertically (scale_non_uniform(1.0, -1.0) with patterns: true) and recursively turns over unlinked opacity masks (!m.linked).
+- [envelope.rs:whole] Accepts only finite whole numbers with v.fract() == 0.0 and v.abs() < 1e12 before casting to i64.
+- [envelope.rs:options] Rejects negative AIDeformOptionsKey values or bits outside KNOWN_BITS (0b111 | 1 << 16 | 1 << 17), and constrains AIDeformFidelityKey to 0..=100.
+- [envelope.rs:warp] Requires DeformStyle to map via super::style::warp_style, DeformValue to exist, and DeformValue/DeformHoriz/DeformVert fractions to be finite and within -1.0..=1.0.
+- [envelope.rs:upright] Requires rows and cols in 1..=MAX_GRID (50), m.points.len() == (rows + 1) * (cols + 1), and all points/handles to be finite; reorients the grid so rows run left-to-right and columns run top-to-bottom.
+- [envelope.rs:envelope_as] Requires non-empty content, valid options/fidelity, and uses checked_add/checked_mul when computing TopObject corner indices.
+- [envelope.rs:saved_margin] Uses saved AIDeformArtWidthKey/AIDeformArtHeightKey bounds margins only when within SAVED_SIZE_SLACK (0.5) of stroked bounds and strictly closer than plain bounds.
+- [envelope.rs:moved_onto] Only translates Edit Contents (editing: true) Mesh or TopObject grids onto drawn art when size difference <= MOVED_SLACK (0.5) and finite center offset > MOVED_SLACK (0.5).
+- [envelope.rs:typed_live] Rejects typed envelopes with empty/look slots or missing font families in FontDb::global(), and reserves remaining check budget on retry attempts (i > 0 && self.checks <= waiting + self.looks.len()).
+- [envelope.rs:alike_within] Requires non-zero finite region bounds with max dimension <= 1e6, inked > 0, solid / inked <= MAX_SOLID (0.03), any / inked <= MAX_ANY (0.1), and cumulative page differences within MAX_DIFFERENCE / 2.0 and MAX_SOLID_DIFFERENCE / 2.0 (with unpainted nodes short-circuiting as alike and paints() capping recursion at depth > 64).
+- [envelope.rs:WarpedType::open_alone] Records alone indices only when self.envelopes.len() == count and filters indices to < count.
+- [frames.rs:text_frames] Bounds scanning to MAX_OBJECTS (100_000) entries and MAX_OBJECT (256 KiB) bytes per /AI11Text : segment using slice::get, skips /FreeUndo == 1.0, constrains /StoryIndex to [0.0, u32::MAX) and /FrameIndex to [0.0, 1e6), and inserts only the first readable path per (story, frame).
+- [frames.rs:path] Requires an active current point (cur.is_some()) for path segments and closing operators and returns Some only when bp.elements().len() >= 2.
+- [legacy_text.rs:MAX_CHARS] and [legacy_text.rs:Reader::add_chars] Cap total characters decoded per file at 1 << 22 (4,194,304), stopping once remaining budget is 0.
+- [legacy_text.rs:MAX_FONTS], [legacy_text.rs:TypeState::font_names], and [legacy_text.rs:Reader::tz] Cap font-name mappings and per-font encoding tables at 4096 entries each and preserve the first definition for a given font name.
+- [legacy_text.rs:MAX_ENCODING_VALUES] and [legacy_text.rs:Reader::encoding_section] Cap buffered operand values per operator at 1024 and balance dropped `[` / `]` array delimiters without underflow.
+- [legacy_text.rs:MAX_TABS], [legacy_text.rs:MAX_TAB_POSITION], and [legacy_text.rs:Reader::text_attr] Limit `Xe` tab stops to 1024 per definition with finite positions in [0.0, 100_000.0] and align codes 1..=4; `XB` sorts stops with `total_cmp` and deduplicates positions within 1e-6.
+- [legacy_text.rs:MAX_STORY_TABS], [legacy_text.rs:within_tabs], [legacy_text.rs:each_paragraph], and [legacy_text.rs:Reader::end_text] Cap tab stops copied across paragraph runs, expanded paragraphs, and linked frames at 1 << 20, falling back to empty tab stops and emitting `TABS_LEFT_OUT` when exceeded.
+- [legacy_text.rs:MAX_TEXT_PATHS], [legacy_text.rs:MAX_THREAD_WORK], [legacy_text.rs:Reader::begin_text_path], and [legacy_text.rs:Reader::end_text] Cap stored text paths per object at 4096 and linked area frames at (MAX_THREAD_WORK / chars.max(1)).max(1), emitting `LINKED_AREAS_LEFT_OUT` if frames are omitted.
+- [legacy_text.rs:nums], [legacy_text.rs:flag], [legacy_text.rs:KERNING_RANGE], [legacy_text.rs:MAX_SIZE], and [legacy_text.rs:Reader::text_attr] Reject non-finite operands and non-binary flags (anything other than 0.0 or 1.0), and clamp type attributes (size/shift/indent/leading to +/-1e4, scale to [1.0, 10_000.0], tracking to [-10_000.0, 10_000.0], manual kerning to [-1000.0, 10_000.0]).
+- [legacy_text.rs:Reader::begin_text_path] and [legacy_text.rs:start_fraction] Accept a `Tp` transform only when `determinant().is_finite() && determinant().abs() > 1e-12`, clamp `start` to finite >= 0.0, and return a `start_fraction` clamped to [0.0, 1.0] (0.0 on zero/non-finite total length, 1.0 when segment index exceeds segment count).
+- [legacy_text.rs:Reader::tz] Validates `TZ` operands so the last two `V::Name` tokens are adjacent (`new_at + 1 == old_at`) and followed only by `V::Num` operands plus at most one trailing `V::Arr` weight vector.
+- [legacy_text.rs:Reader::begin_text] Calls `end_path_quietly()` and clears `type_state.tabs = None` so an unclosed `Xb` tab definition does not carry over between text objects.
+- [legacy_text.rs:Reader::end_text] and [legacy_text.rs:Reader::each_linked_frame] Insert linked frames in reverse order (`nodes.into_iter().rev()`) so the first frame ends up last in `frames.last().children`, and allow type masking (`t.clips`) only when `!linked && nodes.len() == 1 && !in_wrap_or_compound`, emitting `MASK_NOT_CLIPPED` otherwise.
+- [mesh.rs:MAX_PATCHES], [mesh.rs:MAX_POINTS], [mesh.rs:MAX_INKS], [mesh.rs:MAX_LINES], [mesh.rs:MAX_ENTRY] Bound mesh parsing and stitching budgets: MAX_PATCHES = 16_384, MAX_POINTS = MAX_PATCHES * 16, MAX_INKS = 32, MAX_LINES = 256, and MAX_ENTRY = 64 values per record entry.
+- [mesh.rs:Space::read] and [mesh.rs:Space::color] NChannel color spaces require non-empty ink arrays up to MAX_INKS matching the declared count; corner color components must be finite and are clamped to [0.0, 1.0].
+- [mesh.rs:MeshReader::entry] and [mesh.rs:MeshReader::read_corners] Cap corners per patch at 4 and edge anchors (/A, /S) at 64 with finite coordinates; require corner handle weights (nw, pw) to be 0.0 or 1.0 and finite geometry/opacity values, setting unread = true on violations.
+- [mesh.rs:MeshReader::one_mesh] and [mesh.rs:stitch] Require kind to be absent or "Cartesian", !self.unread, /Size dimensions within 1..=MAX_SIDE, cells.len() == a * b with unique in-bounds /P [i j] coordinates, shared corner positions matching within 1e-6 * (1.0 + had.p.to_vec2().hypot()), finite coordinates/opacity/handles, and stitched grid lines <= MAX_LINES with total points <= MAX_POINTS.
+- [mesh.rs:mesh_reads] Returns None if stack length exceeds MAX_ENTRY, brackets are unbalanced, unexpected tokens appear, read.unread is true, or read.patches is empty.
+- [obj.rs:NameEncoding::decode] Decodes valid UTF-8 directly without fallback; non-UTF-8 bytes fall back to the configured NameEncoding (Windows-1252 maps every byte via cp1252; encoding_rs decoders substitute U+FFFD on invalid sequences).
+- [obj.rs:Names::note] and [obj.rs:Names::count] Deduplicate noted non-UTF-8 names, cap individually named notes at MAX_NAME_NOTES (3), and cap overflow name hashes in more at MAX_NAMES_COUNTED (10_000).
+- [obj.rs:add_entry] and [obj.rs:close] Clamp base via base.min(stack.len()) when draining the stack to prevent out-of-bounds panics; arrays store entries with key None while dictionaries extract trailing Str/Name keys.
+- [paint.rs:MAX_STOPS] and [paint.rs:GradientDef::stop] Cap stops per gradient at 256 and clamp stop offset to [0.0, 1.0], opacity to [0.0, 1.0], and midpoint to [0.13, 0.87].
+- [paint.rs:GradientDef::finish] Returns None on empty stops; reverses stops when first.offset > last.offset (or linear with > 1 stops and equal first/last offset), then sorts stops by total_cmp on offset.
+- [paint.rs:color_op_in] and [paint.rs:named] Clamp grey/RGB/CMYK/tint values to [0.0, 1.0] (inverting grey and tint via 1.0 - unit), clamp Lab components in type-2 Xx to L [0.0, 100.0] and a/b [-128.0, 127.0], and set spot = false for xk.
+- [paint.rs:separation_ink] Requires a /Separation array operand, skips "None", maps Registration aliases to REGISTRATION CMYK (1,1,1,1) with Named = None, and maps Cyan/Magenta/Yellow/Black process plates to pure CMYK without a spot Named.
+- [paint.rs:ColorNames::take] Caps buffered operand values at < MAX_STOPS (256) and limits recursive lexing of @/& pattern strings to one outer level (outer flag).
+- [paint.rs:ShownNames::define] Preserves existing mappings and names without '\n'; for '\n'-delimited names it takes the prefix (defaulting empty prefix to "Gradient"/"Pattern") and disambiguates collisions against taken names with a numeric suffix.
+- [paint.rs:affine] and [paint.rs:Instance::matrix] Require 6 finite coefficients, and Instance::matrix additionally requires determinant().abs() > 1e-12 for Bm/Xm transforms.
+- [paint.rs:Instance::paint] Returns None when start or end is non-finite or start.distance(end) < 1e-9, clamps radial aspect to [0.01, 100.0], and drops focal unless radial with hilight.hypot() > 1e-9 and finite coordinates.
+- [palette.rs:MAX_SWATCHES] and [palette.rs:palette] Cap both total swatches and color groups at 20_000.
+- [palette.rs:MAX_VALUES] and [palette.rs:push] Cap buffered operands between operators at 64.
+- [palette.rs:palette] Skips _Alternate_Content blocks inside _Begin_Content_if_version.._End_Versioned_Content using nesting depth, ignores built-in swatches whose Pc name starts with '[', and clears pending cell on Registration operators (Xs/Xz/XS/XZ) or unrecognized non-gradient operators.
+- [read.rs:remember_xml_id] Caps retained XML IDs at [read.rs:MAX_XML_IDS] (1_000_000) entries and [read.rs:MAX_XML_ID_BYTES] (16 << 20 bytes) using checked/saturating addition; clears duplicate IDs seen on distinct NodeIds to None so ambiguous XML IDs do not resolve.
+- [read.rs:swatch_names] Reserves swatch names in ShownNames strictly from kept content (Registration, non-newline pattern/gradient names, the last top-level palette or default RGB/CMYK swatches if empty, and named colors), skipping Prolog/Resource/non-apart sections, stopping at %PageTrailer/%Trailer, and rewinding unended Alternate_Content blocks to Begin_Content_if_version_gt.
+- [read.rs:clip_by_type] Only converts an unclipped Group in clips to a clipping group when typed(slot) resolves to a Text node that is still the group's last child, moving that text node to index 0 and setting clip = true; leaves Compound nodes and non-matching groups unchanged.
+- [read.rs:Reader::run] Enforces balanced container/layer state at EOF: returns Err if subreader_depth == 0 and non-Obj/non-Mask frames remain outside a layer, if any Kind::Layer(_) frame remains open, or if multi_mask is Some; unclosed placed files at EOF are marked unreadable rather than returning Err.
+- [read.rs:Reader::new] Clears default Document layers and initializes import budgets (blend_budget = BLEND_BUDGET, envelope_checks = envelope::MAX_CHECKED, dash_checks = MAX_DASH_CHECKS, canvas_scale = 1.0).
+- [read.rs:read_beside] Reserves custom color names from the accompanying PostScript header in r.global_names before running Reader::run so gradients and patterns do not claim them.
+- [style.rs:art_style_list], [style.rs:MAX_LISTED], and [style.rs:MAX_LISTED_NAME] Cap returned style names at 4096 and skip unclosed literal strings (checked via closes) or names exceeding 1024 bytes.
+- [style.rs:MAX_FILTERS] and [style.rs:art_styles_in] Cap parsed Filter entries per style at 4096, clear the operand stack whenever operands.len() > 64, and restrict simple_pattern/one_paint to styles with filters.is_empty().
+- [style.rs:binary_block], [style.rs:block_data], and [style.rs:keep_block] Bound encoded settings block scanning to adapter::MAX_ENCODED bytes and decoded payload to adapter::MAX_DECODED bytes via crate::ps::ascii85_decode_within; require a leading `,`, `%`-prefixed comment lines ending in `~>`, followed by `; (data)`, rewinding the lexer if `; (data)` is absent; and reject a second binary/settings block on the same filter with Err(()).
+- [style.rs:descriptor] Requires dataSize to have Kind::Int and equal data.len() as f64 before calling adapter::decode(data).
+- [style.rs:paint_op] and [style.rs:pattern_operands] Constrain stroke width `w` to finite values >= 0.0, miter limit `M` to [1.0, 500.0] (ignoring values < 1.0), dash `d` arrays to 1..=64 finite non-negative numbers, `Xy` opacity to finite values clamped to 0.0..=1.0, and pattern matrices to 6 finite numbers.
+- [style.rs:OnePaint::items] Requires `Xd` to have been read and every enabled fill or stroke to resolve to a known color or gradient-instance swatch (rejecting patterns and unresolved gradients with Err(())).
+- [style.rs:width_profile] Rejects BSVariableWidthTValuesArray with > 1024 points, drops non-finite samples, requires matching-length left/right or centered width arrays, clamps positions to 0.0..=1.0 and widths to >= 0.0, sorts by position, and returns None when all widths are uniform (1.0 within 1e-9).
+- [style.rs:entry], [style.rs:switch], and [style.rs:real] Enforce exact dictionary entry types (Kind::Real, integral Kind::Int with fract() == 0.0, 0.0/1.0 Kind::Bool), finite values, and effect-specific numeric ranges.
+- [style.rs:transform] Rejects randomize == true, out-of-range scales (-1000.0..=1000.0), moves (-1e7..=1e7), copies (0.0..=1000.0), or pinPoint (0.0..=8.0), and missing scaleLines/transformPatterns flags when scaling strokes or moving patterns under `under`.
+- [style.rs:free_distort] Requires either 0 corner entries (identity) or all 16 src/dst coordinates forming an upright positive-extent source rectangle (tolerance 1e-5 * max(width, height)) and finite normalized destination coordinates within [-1e4, 1e4].
+- [style.rs:effect], [style.rs:stylize], [style.rs:shape_effect], [style.rs:path_effect], [style.rs:pathfinder_effect], [style.rs:tweak], and [style.rs:zig_zag] Reject unknown keys, mismatched Kinds, unexpected arrays/paints, or out-of-range values by returning None (keeping the drawn look), enforcing [style.rs:MAX_SHAPE_SIZE] (1e5), [style.rs:MAX_OFFSET] (1e5), Bas Relief dataSize == data.len(), and Pathfinder Command in 0..12 with f.repeated == false and exact PATHFINDER_OPTIONS (except softMix Mix in 0.01..=1.0).
+- [style.rs:stroke_arrows] Accepts only [style.rs:ARROW_ENTRIES] keys for BSArrow* entries, rejects unknown BSArrow* keys or missing symbol names, and requires arrowhead scales within [style.rs:ARROW_SCALES] (1.0..=1000.0).
+- [style.rs:calligraphic_stroke] and [style.rs:art_stroke] Reject filters with gradients, patterns, repeated keys, arrays, or keys outside [style.rs:CALLIGRAPHIC_ENTRIES] / [style.rs:ART_ENTRIES]; calligraphic_stroke also rejects AngleRelativeTo != 0.0.
+- [style.rs:Builder::item] Requires a Chain Style Filter to contain exactly one paint filter (paints == 1) and marks self.plain = false if convertToShape.* or Pathfinder effects appear on an individual fill or stroke.
+- [style.rs:style], [style.rs:any_object_takes], [style.rs:object_takes], [style.rs:affine], [style.rs:bas_relief_read], and [style.rs:centered_widths] Classify styles into plain/simple/uneven/stacked/image_warp/pathfinder flags: marking plain = false on unread filters, chains without exactly 1 paint, nested compounds, item-level convertToShape/pathfinder effects, or Pathfinder effects outside a chain root or after non-Pathfinder effects; restricting simple/uneven (excluding centered_widths from simple into uneven, <= 1 fill, <= 1 stroke, no item looks/opacity/effects, <= 1 effect if moves_outline(), Transform copies == 0, Pucker & Bloat amount == 0.0, Free Distort parallelogram corners, Bas Relief only with settings block, Pathfinder only with empty items); stacked (no centered_widths, brushes, Pathfinder, outline-moving effects, item effects, or effects over pattern fills); and image_warp (plain, single warp.* effect, unpainted items, no item effects).
+- [art.rs:Reader::path_op] (child ./read) Enforces a per-path point budget: increments self.points and returns Err("a path has too many points") if self.points > MAX_POINTS; [art.rs:Reader::end_path_quietly] and [art.rs:Reader::paint] reset self.points to 0.
+- [art.rs:path_data] (child ./read) Preserves default PathData::from_bezpath anchor kinds unless subpath counts and per-subpath anchor counts match (transferring a closed subpath's closing anchor kind to its first anchor).
+- [art.rs:Reader::text_slot] (child ./read) Ignores StoryIndex when FreeUndo == 1.0 (naming the group LOOK_SLOT) and constrains StoryIndex/FrameIndex values to [0.0, u32::MAX as f64).
+- [art.rs:Reader::foreign_art] (child ./read) Skips non-native art inside symbol definitions (self.symbol.is_some()), requires ASCII85-decodable data, valid RTransform/Origin/Bounds, sane(art_box) with positive dimensions, and non-empty PDF art with positive bounding box dimensions.
+- [art.rs:Reader::paint] (child ./read) Records a ruler guide only when guide && op == "N" && !hidden && !clip && self.pattern.is_none(), the current frame is Kind::Layer(_), and the path is a single MoveTo + LineTo with finite coordinates.
+- [art.rs:Reader::image_from] (child ./read) Requires >= 11 numeric operands and a matrix array, non-zero dimensions, and bit depth in [1.0, 8.0]; checks Shape::step(&Limits::for_channels(channels)) and Shape::lens() before decoding/allocating, routing oversized images to [art.rs:Reader::too_large_image].
+- [adapter.rs:MAX_ENCODED] and [adapter.rs:MAX_DECODED] (child ./style) Define byte-size budgets of 6 * 1024 (encoded) and 4 * 1024 (decoded) for filter-gallery blocks.
+- [adapter.rs:MAX_FIELDS] and [adapter.rs:MAX_DEPTH] (child ./style) Cap total parsed fields per descriptor (including nested objects) at 32 and object nesting depth at 2.
+- [adapter.rs:fields] (child ./style) Requires big-endian descriptor version == 1, restricts field markers to 0 (long/doub/bool with byte 0 or 1), 0x2000 (enum), and 0x8000_0000 (object when depth < MAX_DEPTH), and rejects trailing or truncated data.
+- [adapter.rs:Value::finite] (child ./style) Rejects non-finite f64 values (!v.is_finite() returns None).
+- [adapter.rs:Reader::take] and [adapter.rs:fields] (child ./style) Enforce bounds-safe, non-panicking slicing via checked_add, slice::get, and usize::try_from, returning Option on overflow or out-of-bounds reads.
+- [adapter.rs:gallery] (child ./style) Requires a leading GEfk enum field, if present, to have enum type b"GEft" matching the target effect code (b"BsRl" in [adapter.rs:bas_relief]).
+
+## Side Effects
+- [envelope.rs:DASH_CHECKS_MADE] Declares #[cfg(test)] thread_local! DASH_CHECKS_MADE: std::cell::Cell<u64>.
+- [envelope.rs:typed_live] Queries global font database vectorcraft_text::FontDb::global() to verify font family availability.
+- [envelope.rs:differing] Renders live and drawn documents via vectorcraft_render::Renderer::new().render_region(...) for pixel-level comparison.
+- [envelope.rs:WarpedType::settle_envelopes] and [envelope.rs:WarpedType::settle] Mutate Document (allocating IDs, removing hidden text nodes, replacing drawn/text nodes with live envelopes or saved looks, or restoring drawn art via doc.insert_beside).
+- [frames.rs:TEXT_FRAME_SCANS] Under #[cfg(test)], increments thread_local! TEXT_FRAME_SCANS on every call to text_frames.
+- [read.rs:Reader::new] Calls vectorcraft_text::register_envelope_ink() to register envelope glyph/ink measurement in the text subsystem.
+- [style.rs:art_styles] and [style.rs:ART_STYLE_PARSES] Under #[cfg(test)], increments thread_local! Cell<u64> ART_STYLE_PARSES each time art_styles is called.
+- [ops.rs:style_marker] (child ./read) Under #[cfg(test)], increments crate::import::ai::DASH_CHECKS_MADE (thread-local/cell counter) when evaluating corner-aligned dash appearances against drawn looks.
+- [raster.rs:Limits::get] (child ./read) Initializes a process-wide static OnceLock<u64> (TARGET) from vectorcraft_render::installed_memory().
+- [raster.rs:with_image_limits] (child ./read) Under #[cfg(test)], writes and clears thread_local! TEST_LIMITS (Cell<Option<Limits>>).
+
+## Verification
+- Run: `cargo test -p vectorcraft-eps`

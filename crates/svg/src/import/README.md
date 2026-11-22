@@ -1,0 +1,220 @@
+# crates/svg/src/import
+
+## Overview
+`crates/svg/src/import` implements the multi-stage SVG import pipeline for `vectorcraft-svg`, spanning bounded XML/CSS pre-validation, metadata preservation and SVG rewriting prior to `usvg` parsing, and conversion of the resulting `usvg` tree into `vectorcraft_doc::Node` structures. Before `usvg` runs, `depth.rs` performs non-recursive XML prescanning and reference-aware height calculation, `budget.rs` enforces iterative element/style-byte/selector-test/depth caps, `css.rs` and `css_transform.rs` evaluate CSS cascades and rewrite CSS `transform` declarations, and `prepass.rs` (assisted by `prepass/id_styles.rs`, `symbol_units.rs`, `vector_effect.rs`, `files.rs`, and `text.rs`) collects metadata `usvg` discards (links, labels, hidden elements, `data-*`/events/foreign attributes, sublayers, ellipses, scripts, non-scaling strokes), resolves linked images and data URLs under strict read/byte/sandbox limits, and replaces `<text>`/`<flowRoot>`/`<use>` elements with bounded placeholder `<g>`/`<path>` slots. After `usvg` parsing, `layers.rs`, `linear_rgb.rs`, `fx.rs`, `convert.rs`, and `importer.rs` resolve root units and Inkscape/sublayer artboard structure, bake `linearRGB` gradients to display RGB, translate filter graphs into live `Effect`s or preserved `<filter>` XML, and map groups, symbols, text slots, clip paths, masks, paints, paths, rasters, and nested SVGs into `Node` trees within node, clip-depth, and nested-SVG budgets.
+
+## Interface
+- [budget.rs:MAX_SVG_ELEMENTS] pub(crate) const MAX_SVG_ELEMENTS: usize — upper bound on SVG elements (min of super::MAX_NODES and 999_999).
+- [budget.rs:MAX_COPIED_STYLES] pub(crate) const MAX_COPIED_STYLES: u64 = 64 << 20 — 64 MiB limit on copied style bytes.
+- [budget.rs:MAX_SELECTOR_TESTS] pub(crate) const MAX_SELECTOR_TESTS: u64 = 50_000_000 — selector test work budget.
+- [budget.rs:Cost] pub(crate) struct Cost { pub(crate) elements: u64, pub(crate) bytes: u64, pub(crate) tests: u64 } with Cost::LIMITS, Cost::add, and Cost::less.
+- [budget.rs:check] pub(super) fn check(xml: &roxmltree::Document, left: Cost, depth: usize) -> Result<Cost, SvgError> — checks XML element, style-byte, selector-test, and depth budgets.
+- [budget.rs:check_spending] pub(super) fn check_spending(xml: &roxmltree::Document, left: Cost, depth: usize) -> (Result<Cost, SvgError>, u64) — runs check and also returns selector tests performed.
+- [convert.rs:without_ids] pub(super) fn without_ids(n: &Node) -> Node — clones a Node tree and mask art with all NodeIds zeroed.
+- [convert.rs:unique_name] pub(super) fn unique_name(base: &str, next: &mut HashMap<String, usize>, taken: impl Fn(&str) -> bool) -> String — generates a non-colliding suffixed name.
+- [convert.rs:midpoint_stops] pub(super) fn midpoint_stops(xml: &roxmltree::Document) -> HashMap<String, Vec<Option<f32>>> — extracts data-vc-midpoint attributes per gradient id.
+- [convert.rs:gradient_stops] pub(super) fn gradient_stops(g: &usvg::BaseGradient, marks: Option<&[Option<f32>]>) -> Vec<GradientStop> — converts usvg gradient stops and folds midpoint markers into preceding stops.
+- [convert.rs:mask_flags] pub(super) fn mask_flags(xml: &roxmltree::Document) -> HashMap<String, (bool, bool)> — reads exported MASK_FLAGS (clip, invert) on <mask> elements.
+- [convert.rs:MADE_UP_ID] pub(super) const MADE_UP_ID: &str = "vectorcraft-id-" — prefix for synthetic prepass element IDs.
+- [convert.rs:made_up] pub(super) fn made_up(id: &str) -> bool — checks whether id starts with MADE_UP_ID.
+- [convert.rs:href] pub(crate) fn href<'a>(a: XNode<'a, '_>) -> Option<&'a str> — reads non-empty href or xlink:href attribute.
+- [convert.rs:aff] pub(super) fn aff(t: usvg::Transform) -> Affine — converts usvg::Transform to Affine.
+- [convert.rs:is_plain] pub(super) fn is_plain(g: &usvg::Group) -> bool — true if group has no clip path, mask, filter, opacity < 1.0, or non-Normal blend.
+- [convert.rs:only_clips] pub(super) fn only_clips(g: &usvg::Group) -> bool — true if group has no mask, filter, opacity < 1.0, or non-Normal blend.
+- [convert.rs:blend] pub(super) fn blend(b: usvg::BlendMode) -> BlendMode — maps usvg::BlendMode to BlendMode.
+- [convert.rs:bezpath] pub(super) fn bezpath(p: &usvg::tiny_skia_path::Path, m: Affine) -> BezPath — converts and transforms a tiny_skia_path::Path into BezPath.
+- [convert.rs:drawn_ellipse] pub(super) fn drawn_ellipse(p: &usvg::tiny_skia_path::Path) -> Option<PathData> — recovers a 4-anchor KAPPA ellipse PathData from a usvg ellipse path.
+- [convert.rs:ClipText] pub(super) type ClipText<'a> = &'a dyn Fn(&usvg::Path, Affine) -> Option<Vec<(BezPath, FillRule)>> — callback resolving text placeholder paths in clip paths.
+- [convert.rs:clip_shapes] pub(super) fn clip_shapes(cp: &usvg::ClipPath, ts: Affine, text: ClipText) -> Vec<(BezPath, FillRule)> — collects and intersects clip-path geometry in document space.
+- [convert.rs:uncut] pub(super) fn uncut(cp: &usvg::ClipPath, ts: Affine, art: &Node, xf: Affine, text: ClipText) -> bool — checks if art's visual bounds lie inside a clip path without parent clips.
+- [convert.rs:rule] pub(super) fn rule(r: usvg::FillRule) -> FillRule — converts usvg::FillRule to FillRule.
+- [css.rs:XNode] pub(super) type XNode<'a, 'i> = roxmltree::Node<'a, 'i> — alias for XML AST nodes.
+- [css.rs:parse_decls] pub(super) fn parse_decls(s: &str) -> Vec<(String, String, bool)> — parses CSS declarations with !important flags and expands font shorthands.
+- [css.rs:scan_tests] pub(super) fn scan_tests(len: usize) -> u64 — computes selector scan cost (1 + len / 16).
+- [css.rs:selector_tests] #[cfg(test)] pub(super) fn selector_tests() -> u64 — returns thread-local SELECTOR_TESTS counter.
+- [css.rs:Styles] pub(super) struct Styles — CSS cascade over a parsed roxmltree::Document with methods new, has_rules, declared, matched_bytes, has_not_rules, set_by_not_rules, own, and prop.
+- [css_transform.rs:to_svg] pub(super) use craft_svg::transform_compat::css_transform_to_svg as to_svg — re-export of CSS-to-SVG transform converter.
+- [css_transform.rs:rewrites] pub(super) fn rewrites(svg: &str, xml: &roxmltree::Document) -> Vec<(Range<usize>, String)> — finds byte ranges of CSS transform declarations that rewrite to SVG syntax.
+- [depth.rs:MAX_ELEMENT_DEPTH] pub const MAX_ELEMENT_DEPTH: usize (256 natively, WEB_DEPTH = 34 on wasm32).
+- [depth.rs:Prescan] pub(crate) struct Prescan<'s> { pub too_deep: bool, pub markers: Cow<'s, str> }.
+- [depth.rs:xml_too_deep] pub(crate) fn xml_too_deep(svg: &str) -> bool.
+- [depth.rs:xml_deeper_than] pub(super) fn xml_deeper_than(svg: &str, most: usize) -> bool.
+- [depth.rs:prescan] pub(crate) fn prescan(svg: &str) -> Prescan<'_>.
+- [depth.rs:height] pub(super) fn height(xml: &roxmltree::Document, most: usize) -> Option<usize>.
+- [files.rs:MAX_NESTED_SVG_IMAGES] pub const MAX_NESTED_SVG_IMAGES: usize = 256.
+- [files.rs:MAX_NESTED_SVG_READS] pub const MAX_NESTED_SVG_READS: usize = 1024.
+- [files.rs:MAX_NESTED_SVG_TEXT] pub const MAX_NESTED_SVG_TEXT: u64 = 512 << 20.
+- [files.rs:MAX_DATA_URL_BYTES] pub const MAX_DATA_URL_BYTES: u64 = 512 << 20.
+- [files.rs:Files] pub(in crate::import) struct Files with methods read, stored, linked, nested_text, left_out, spent_by_svg, refused, resolver, and data_href.
+- [files.rs:Linked] pub(in crate::import) struct Linked { pub link: LinkInfo, pub missing: bool }.
+- [fx.rs:BLEND] pub(crate) const BLEND: &str = "data-vc-blend".
+- [fx.rs:blends] pub(super) fn blends(xml: &roxmltree::Document, markers: &str) -> HashMap<String, String>.
+- [fx.rs:Source] pub(crate) struct Source.
+- [fx.rs:sources] pub(super) fn sources(xml: &roxmltree::Document, markers: &str, href: impl Fn(&str) -> Option<Arc<str>>) -> HashMap<String, Source>.
+- [fx.rs:kept] pub(super) fn kept(filters: &[Arc<Filter>], ts: Affine, sources: &HashMap<String, Source>) -> Option<Vec<Effect>>.
+- [fx.rs:Blurs] pub(super) enum Blurs { Exact, Nearest }.
+- [fx.rs:imported] pub(super) fn imported(filters: &[Arc<Filter>], ts: Affine, blends: &HashMap<String, String>, sources: &HashMap<String, Source>) -> Option<(Vec<Effect>, bool)>.
+- [importer.rs:PT_PER_IN] pub(crate) const PT_PER_IN: f64 = 72.0.
+- [importer.rs:CSS_PX_PER_IN] pub(super) const CSS_PX_PER_IN: f64 = 96.0.
+- [importer.rs:SymbolMade] pub(super) struct SymbolMade.
+- [importer.rs:Importer::warn] pub(super) fn warn(&mut self, s: String).
+- [importer.rs:Importer::wrapper] pub(super) fn wrapper<'g>(&self, g: &'g usvg::Group) -> Option<&'g usvg::Group>.
+- [importer.rs:Importer::children] pub(super) fn children(&mut self, g: &usvg::Group, acc: Affine) -> Vec<Arc<Node>>.
+- [importer.rs:Importer::node] pub(super) fn node(&mut self, n: &usvg::Node, acc: Affine) -> Option<Node>.
+- [importer.rs:Importer::keep_data] pub(super) fn keep_data(&self, id: &str, n: &mut Node).
+- [importer.rs:Importer::keep_events] pub(super) fn keep_events(&self, id: &str, n: &mut Node).
+- [importer.rs:Importer::keep_foreign] pub(super) fn keep_foreign(&self, id: &str, n: &mut Node).
+- [importer.rs:Importer::name_of] pub(super) fn name_of<'a>(&'a self, id: &'a str) -> &'a str.
+- [importer.rs:Importer::alloc_id] pub(super) fn alloc_id(&mut self) -> Option<NodeId>.
+- [importer.rs:Importer::text_slot] pub(super) fn text_slot(&self, g: &usvg::Group) -> Option<(usize, usize)>.
+- [importer.rs:Importer::clipped] pub(super) fn clipped(&mut self, cp: &usvg::ClipPath, ts: Affine, children: Vec<Arc<Node>>, label: &str) -> Option<Vec<Arc<Node>>>.
+- [importer.rs:Importer::add_unclipped] pub(super) fn add_unclipped(&mut self, l: &mut Node, index: usize, art: Vec<Arc<Node>>).
+- [layers.rs:SUBLAYER] pub(crate) const SUBLAYER: &str = "data-vc-layer" — attribute marking nested `<g>` elements as sublayers.
+- [layers.rs:INKSCAPE] pub(super) const INKSCAPE: &str — Inkscape XML namespace URI.
+- [layers.rs:root_layer_name] pub(super) fn root_layer_name(root: XNode) -> Option<String> — resolves root `<svg>` layer name from `data-name` or non-Inkscape `id`.
+- [layers.rs:root_title] pub(super) fn root_title(root: XNode) -> Option<String> — extracts normalized whitespace text from root's first SVG `<title>` child.
+- [layers.rs:marked_layer] pub(super) fn marked_layer(g: XNode) -> bool — checks whether `<g>` has a non-empty `id` and either `SUBLAYER` or `inkscape:groupmode="layer"`.
+- [layers.rs:promote_sublayers] pub(super) fn promote_sublayers(l: &mut Node, marked: &HashSet<NodeId>) — recursively promotes marked `NodeKind::Group` children inside a `NodeKind::Layer` to sublayers.
+- [layers.rs:DEFAULT_FONT_SIZE] pub(crate) const DEFAULT_FONT_SIZE: f64 = 12.0.
+- [layers.rs:RootUnits] pub(super) struct RootUnits { dpi: f64, k: f64, unit: Unit } and pub(super) fn of(root: XNode) -> Self — computes root DPI, points-per-user-unit factor, and document `Unit`.
+- [layers.rs:filter_names] pub(super) fn filter_names(filters: &[Arc<usvg::filter::Filter>]) -> String — formats filter ids and unique primitive names for warnings.
+- [layers.rs:inkscape_pages] pub(super) fn inkscape_pages(xml: &roxmltree::Document, user: Affine) -> Option<Vec<vectorcraft_doc::Artboard>> — converts `<inkscape:page>` elements into `Artboard`s.
+- [linear_rgb.rs:MAX_STOPS] pub(super) const MAX_STOPS: usize = 4096.
+- [linear_rgb.rs:linear_rgb_ids] pub(super) fn linear_rgb_ids(xml: &roxmltree::Document, tree: &usvg::Tree) -> HashSet<String> — identifies `color-interpolation="linearRGB"` gradients and matching usvg-generated copies.
+- [linear_rgb.rs:bake] pub(super) fn bake(stops: Vec<GradientStop>) -> Vec<GradientStop> — subdivides linearRGB gradient stop spans into display-RGB stops within tolerance.
+- [prepass.rs:Found] pub(super) struct Found — metadata recovered from XML before usvg runs (`links`, `hidden`, `uses`, `files`, `non_scaling`, `data`, `events`, `foreign`, `scripts`, `sublayers`, `ellipses`, `text_source`, `warnings`).
+- [prepass.rs:Edits] pub(crate) struct Edits with `pub(super) fn id`, `pub(super) fn set`, `pub(super) fn set_value`, `pub(super) fn apply` — collects and applies range-based SVG text edits and generated tracking IDs.
+- [prepass.rs:prepass] pub(super) fn prepass<'s>(svg: &'s str, markers: &str, xml: &roxmltree::Document, opts: &ImportOptions) -> Result<(Cow<'s, str>, Found), crate::SvgError> — rewrites SVG text and collects metadata lost by usvg.
+- [prepass.rs:Extras] pub(super) type Extras = (Vec<(String, String)>, Vec<String>) — per-element `data-*` attributes and CSS classes.
+- [prepass.rs:MAX_FOREIGN] pub const MAX_FOREIGN: usize = 64.
+- [prepass.rs:MAX_FOREIGN_VALUE] pub const MAX_FOREIGN_VALUE: usize = 64 * 1024.
+- [prepass.rs:link] pub(super) fn link(n: &mut Node, url: &str) — attaches URL to `Node` if none is already set.
+- [prepass.rs:labels] pub(super) fn labels(xml: &roxmltree::Document) -> HashMap<String, String> — extracts element labels by `id` from `data-name`, `inkscape:label`, `serif:id`, or `aria-label`.
+- [id_styles.rs:preserve_matches] pub(super) fn preserve_matches(svg: &str, xml: &roxmltree::Document, edits: &mut Edits, warnings: &mut Vec<String>) -> Result<(), SvgError> — entry point (in `prepass/id_styles.rs`) for inlining matching CSS stylesheet rules onto SVG elements and clearing `<style>` element children.
+- [symbol_units.rs:rewrites] pub(super) fn rewrites(xml: &roxmltree::Document) -> Vec<(Range<usize>, String)> — converts percentage geometry attributes inside `<symbol viewBox="...">` scopes to numeric user units.
+- [text.rs:PendingText] pub(super) struct PendingText — parsed `<text>` / `<flowRoot>` data awaiting `usvg` placement, with `pub name: String`, `pub obj: TextObject`, `pub servers: Vec<(Option<usize>, Option<usize>)>`, `pub rest: Vec<(TextObject, Vec<Key>)>`, `pub paints: usize`, `pub non_scaling: bool`, and `pub under: Option<(StrokeLayer, Option<usize>)>`.
+- [text.rs:TextSlots] pub(super) struct TextSlots — registry of placeholder text slots (`pub texts: Vec<PendingText>`) populated during pre-processing for lookup after `usvg` conversion.
+- [text.rs:TextSlots::find] pub fn find(&self, p: &usvg::Path) -> Option<usize> — resolves a placeholder `usvg::Path` to its `TextSlots` index via `{prefix}{index}` / `{prefix}{index}-{k}` id or, when id is empty (e.g. inside `<use>`), via its 24-bit RGB fill color and bounding box.
+- [text.rs:TextSlots::inner] pub fn inner(&self, p: &usvg::Path) -> Affine — returns the transform from a clip placeholder path's user space to its target text space (`Affine::IDENTITY` if none was deferred).
+- [text.rs:TextSlots::outlines] pub fn outlines(&self, i: usize) -> Option<Rc<BezPath>> — lays out and memoizes glyph outlines in text space for slot `i` (including split `rest` objects transformed into `t.obj`'s space).
+- [text.rs:prepare] pub(super) fn prepare<'s>(svg: &'s str, xml: &roxmltree::Document, original_xml: Option<&roxmltree::Document>, dpi: f64, warnings: &mut Vec<String>) -> (Cow<'s, str>, TextSlots) — replaces SVG `<text>`/`<flowRoot>` elements and `<use>` references to them (both inside and outside `<clipPath>`) with placeholder `<g>` or `<path>` elements so `usvg` preserves z-order, transforms, clips, masks, and `url(#...)` paint servers.
+- [text.rs:size_scale] pub(super) fn size_scale(t: &TextObject, xf: Affine) -> f64 — computes the scale factor from transform xf (within 0.1..=1296.0 pt run bounds, or 1.0 if collapsed/non-finite) to fold into text size.
+- [text.rs:fold_scale] pub(super) fn fold_scale(t: &mut TextObject, k: f64) — scales text run sizes, leading, baseline shifts, character strokes, paths/frames, and cached_bounds by k while scaling t.xf by 1.0 / k.
+- [text.rs:Key] pub(super) type Key = (Option<usize>, Option<usize>) — pair of optional indices into a text element's url(#…) fill and stroke paint list.
+- [vector_effect.rs:NON_SCALING] pub(super) const NON_SCALING: &str = "non-scaling-stroke".
+- [vector_effect.rs:is_non_scaling] pub(super) fn is_non_scaling(css: &Styles, n: XNode) -> bool — returns true if element n's own trimmed CSS/attribute `vector-effect` property equals NON_SCALING.
+- [vector_effect.rs:find] pub(super) fn find(svg: &str, xml: &roxmltree::Document, css: &Styles, edits: &mut Edits, ids: &mut HashSet<String>, warnings: &mut Vec<String>) — collects IDs (creating made-up IDs via `edits.id`) for shape elements with non-scaling-stroke outside `pattern`/`marker`/`symbol`, and emits warnings when inside `pattern`/`marker`/`symbol` or `<use>`-referenced ancestors.
+- [vector_effect.rs:conformal] pub(super) fn conformal(m: Affine) -> bool — returns true when affine matrix `m` represents only uniform scale, rotation, and/or reflection within numerical tolerance.
+- [vector_effect.rs:unscale_text] pub(super) fn unscale_text(t: &mut TextObject, screen: f64) -> bool — scales `t`'s character strokes by `screen / t.xf.determinant().abs().sqrt()` and reports whether strokes are exact (conformal transform or no stroked runs).
+
+### Subdirectories
+- [prepass](./prepass/README.md) — `crates/svg/src/import/prepass` contains `id_styles.rs`, which exposes `preserve_matches` to inline `<style>` CSS rules onto matching SVG elements as `Edits` under work-count and expanded-size budgets.
+
+## Invariants
+- [depth.rs:MAX_ELEMENT_DEPTH] Bounds element depth to 256 natively and WEB_DEPTH (WEB_STACK / (2 * LEVEL_STACK) = 34) on wasm32.
+- [depth.rs:prescan_with] Scans SVG bytes non-recursively, returning early with too_deep = true if elements.1 + 10 * entities.1 > most (weighting DOCTYPE entity markup 10x), and strips data: attribute values and url(data:...) payloads from markers while preserving quotes, parentheses, and DOCTYPE entities.
+- [depth.rs:height] Computes reference-aware tree depth iteratively without recursion, resolving #id references to the first element per id, weighting INHERITED properties additively via used(true), breaking cycles via 0 sentinel entries on Step::Enter, and returning None if height > most.
+- [depth.rs:references] Parses style attributes via parse_decls only when !css.has_rules(), otherwise reading declarations from css.declared(n).
+- [budget.rs:walk] Checks cascade budget first via Measure::cascade, subtracts spent Cost from left, and traverses XML iteratively without recursion using open: HashSet<NodeId> and costs: HashMap<NodeId, Cost>; returns Err(Past::Depth) on cycles or open.len() > depth, and fails with Past::Elements, Past::Bytes, or Past::Tests when limits are exceeded (mapped in check_spending to SvgError::TooDeep, TooLarge, StylesTooLarge, or StylesTooComplex).
+- [budget.rs:Element::test] Increments tests via saturating_add and returns false once tests > self.most, halting further simplecss selector traversal.
+- [budget.rs:Measure::target] and [budget.rs:Measure::shows] Match usvg 0.48.1 reference rules: first element per id wins, unprefixed href precedes xlink:href, and cyclic/self/ancestor-containing <use> references yield Shows::Nothing or Shows::Bare.
+- [budget.rs:Cost::add] and [budget.rs:Cost::less] Use saturating_add and saturating_sub so cost arithmetic never overflows or underflows.
+- [css.rs:Selector::parse_nested] Enforces MAX_NOT_NESTING = 8 and rejects unsupported combinators, pseudo-classes, empty attribute names, or trailing '>' by returning None.
+- [css.rs:Selector::matches_counting] Memoizes suffix matches by (rest.len(), n.id()) to bound visited states to parts * ancestors, and aborts matching when *steps > most.
+- [css.rs:Styles::new] and [css.rs:parse_sheet] Skip <style> elements whose type is neither empty nor "text/css", strip non-quoted CSS comments, and skip @-rules.
+- [css.rs:Styles::declared] Resolves property precedence strictly by (important, inline, specificity, order) where highest wins.
+- [css.rs:Styles::matched_bytes] Returns None if *steps exceeds most, preventing unbounded selector-matching work.
+- [css_transform.rs:rewrites] Only scans unnamespaced style attribute value ranges and <style> text nodes, verifying word boundaries around "transform" and stopping at delimiters [; } ! " ' <] before calling to_svg.
+- [id_styles.rs:preserve_matches] Initializes the style-expansion byte budget from `usize::try_from(crate::MAX_SVGZ).unwrap_or(usize::MAX)` and [id_styles.rs:append] enforces it with `remaining.checked_sub(text.len())`, returning `Err(SvgError::TooBig)` if expanded declarations exceed the limit.
+- [id_styles.rs:preserve_with_limit] Bounds selector-matching work via `element_count.checked_mul(sheet.rules.len())`: if it overflows or exceeds `1_000_000`, it pushes a warning to `warnings` and returns `Ok(())` without modifying `edits`.
+- [id_styles.rs:preserve_with_limit] Filters `<style>` elements to those with no `type` attribute or `type="text/css"`, only queues removal of `<style>` children into `edits.list` after all element style expansions succeed, skips elements with no matched rules, and appends declarations in order: matched `<style>` declarations, inline `style` declarations, and any prior entry removed from `edits.styles` for `node.id()`.
+- [id_styles.rs:append] Normalizes `transform` CSS properties via `css_transform::to_svg` (falling back to the raw value), preserves `!important`, and XML-escapes every declaration via `crate::xml_escape`.
+- [id_styles.rs:Element] Implements `simplecss::Element` over `XNode`, matching only `simplecss::PseudoClass::FirstChild` (when `prev_sibling_element().is_none()`) in `pseudo_class_matches`.
+- [prepass.rs:Edits::id] Generates `{MADE_UP_ID}{n}` only for elements without a non-empty `id`, skipping numbers present anywhere in `xml` attribute values or text nodes (`named_made_up_ids`).
+- [prepass.rs:Edits::apply] Merges `id_edits` and `styles`, sorts stably by `(r.start, r.end)`, and skips overlapping or non-UTF-8-boundary ranges via `svg.get(...)` checks without panicking.
+- [prepass.rs:prepass] Skips `<circle>`/`<ellipse>` tracking when any `<style>` element text contains `[`, snapshots `found.text_source` before `id_styles::preserve_matches` if `<text>` or `<flowRoot>` exists, and invokes `id_styles::preserve_matches` only when `attribute_selectors && !edits.ids.is_empty()`.
+- [prepass.rs:hidden_objects] Leaves elements whose `id` is targeted by a `#id` `href` unshown, and forces `display:inline` in `style` on hidden `OBJECTS` outside `<defs>` (recursing into `g`, `a`, `switch`).
+- [prepass.rs:user_classes] Caps classes at `MAX_CLASSES` (`64`) per element, splits only on SVG's five ASCII whitespace bytes, deduplicates, and drops generated `cls-<digits>` classes.
+- [prepass.rs:user_data] Caps retained `data-*` attributes at `MAX_DATA` (`64`) per element, skipping empty suffixes, `data-name`, and `data-vc-*`.
+- [prepass.rs:foreign] Skips `OWN_NAMESPACES`, caps attributes at `MAX_FOREIGN` (`64`) per element and values at `MAX_FOREIGN_VALUE` (`64 * 1024` bytes), emitting a deduplicated warning when truncated.
+- [prepass.rs:linked_scripts] Deduplicates linked script URLs, caps at `MAX_SVG_SCRIPTS`, never reads or executes scripts, and warns on inline scripts or overflow.
+- [prepass.rs:link] Preserves existing inner links by only setting `url` when `n.url().is_none()`.
+- [symbol_units.rs:rewrites] Only rewrites non-namespaced percentage attributes on `SHAPES` whose nearest `SCOPES` ancestor is a `<symbol>` with a finite positive `viewBox` (`vb.w > 0 && vb.h > 0`).
+- [vector_effect.rs:find] Only processes element descendants in `SHAPES` where `is_non_scaling` is true; deduplicates warnings in `warnings` and omits `ids` insertion when an ancestor is `pattern`, `marker`, or `symbol` (`!placed`).
+- [vector_effect.rs:conformal] Compares linear coefficients `[a, b, c, d]` for similarity or reflection-similarity within `1e-9 * (|a| + |b| + |c| + |d|).max(1e-12)`.
+- [vector_effect.rs:unscale_text] Computes `k = screen / t.xf.determinant().abs().sqrt()` and returns `false` without mutating `t` if `!k.is_finite() || k <= 0.0`; returns `true` only if `conformal(t.xf)` holds or no run in `t.runs` has `style.has_stroke()`.
+- [files.rs:Files::take_data_urls] Rewrites `<image>` and `<feImage>` hrefs (null or xlink namespace) that parse as data URLs or start with `DATA_URL_KEY` ("vectorcraft-data-url-") to sequential keys in edits while storing original hrefs in `DataUrls::hrefs` for `Files::data_href` so each URL is decoded at most once.
+- [files.rs:Files::links_of] Detects cyclic linked SVG references against `reading.active` via `identity(f)`, skips caching in `reading.by_file` when `reading.placed` is true, creates a distinct placeholder `Arc`, `Linked { missing: true }`, warning, and `preserveAspectRatio="none"` edit per unreadable/cyclic href, and omits nested links when `Outcome { capped: true }` or `None`.
+- [files.rs:Reading::spent] Bounds nested linked SVG file reads and bytes to `MAX_NESTED_SVG_READS` (1024) and `MAX_NESTED_SVG_TEXT` (512 MiB), while [files.rs:Files::svg_file] also checks remaining depth (`MAX_ELEMENT_DEPTH - inside`) and cumulative `budget::Cost::LIMITS` before reading nested links.
+- [files.rs:Files::decode] and [files.rs:Files::resolver] Cap cumulative decoded data URL bytes at `MAX_DATA_URL_BYTES` (512 MiB), aborting decoding on overflow and setting `too_much_data`.
+- [files.rs:Files::svg] and [files.rs:Files::svg_tree] Enforce `MAX_NESTED_SVG_IMAGES` (256), `MAX_NESTED_SVG_READS` (1024), `MAX_NESTED_SVG_TEXT` (512 MiB), shared SVGZ decompression limit `MAX_SVGZ` via `crate::text_within`, remaining depth (`MAX_ELEMENT_DEPTH - self.depth`), `convolve_matrices_ok`, and cumulative `budget::Cost::LIMITS`; non-TooDeep budget errors record the first refusal in `self.refused`, and failed `usvg::Tree::from_str` calls roll back `svg_images` and `spent`.
+- [files.rs:Files::svg_tree] Sets `resources_dir: None` and delegates `image_href_resolver` on nested `usvg::Options` so `usvg` never resolves external resources directly.
+- [files.rs:shown], [files.rs:decoded], and [files.rs:tiff_pixels] Reject TIFFs flagged by `vectorcraft_doc::cmyk::oversized_tiff`, enforce `vectorcraft_doc::MAX_RASTER_ALLOC` on both decoded layout and RGBA buffer size, re-encode oriented or non-usvg rasters to PNG with applied orientation, quarter-turn-swapped PPI, and color-space-matched ICC profiles (`png_takes_icc`), and store associated CMYK TIFF bytes in `Files::cmyk` keyed by PNG `Arc` pointer address.
+- [files.rs:target] Refuses non-`file:` URI schemes containing `"://"` from file resolution (returning `None` for the file path) and resolves relative/file paths via `craft_docpath`.
+- [text.rs:prepare] Ensures `slots.prefix` (`"vectorcraft-text-"` prefixed with `'_'` as needed) does not match the start of any existing element `id` in `xml`, skips `<text>`/`<flowRoot>` inside `<style>`, `display="none"`, and overlapping source ranges (`r.start < copied`), warns on non-direct-child text inside `<clipPath>`, sorts edits by `r.start`, and returns `Cow::Borrowed(svg)` when `slots.texts.is_empty()`.
+- [text.rs:placeholder] Encodes placeholder slot indices into path fill colors masked to 24 bits (`index & 0xff_ffff`) and XML-escapes attributes, styles, and `url(#...)` paint strings via `crate::xml_escape`.
+- [text.rs:TextSlots::find] For id-less paths requires a `usvg::Paint::Color` fill, no stroke, `p.data().segments().count() == 5`, and all four bounds within `1e-3 * b.abs().max(1.0)` of `self.texts[i].marker`.
+- [text.rs:use_slot] Prevents self-inheritance when `<use>` is a descendant of its target text (`style_u.ancestors().any(|a| a == style_t)`), memoizes instances by `UseKey`, and enforces a cumulative work budget of `MAX_INSTANCE_WORK` (`1 << 20`) across all `<use>` text/textPath builds before clamping `inst.work`, warning once, and falling back to `shared`.
+- [text.rs:both_clips] Guards `text_xf.inverse()` with `!det.is_finite() || det == 0.0`, returning `None` for non-invertible text transforms when combining `<text>` and `<use>` clip paths.
+- [text.rs:variation_settings] Rejects `font-variation-settings` declarations (returning `None`) unless the value is `normal`/`initial` or every comma-separated item has a quoted 4-byte printable ASCII tag (`0x20..=0x7e`) and a finite `f64`.
+- [text.rs:Cell::final_style] Applies `finite(...)` to `baseline_shift` and only converts `kern` to em-thousandths kerning when `self.kern.is_finite() && self.kern.abs() > 1e-9 && st.size > 0.0`.
+- [text.rs:Ctx::new] Derives viewport dimensions from `viewBox` when both width and height exceed 0.0, otherwise falling back to positive width/height attributes or 100.0.
+- [text.rs:Ctx::length] Rejects non-finite computed lengths by returning `None` via `v.is_finite().then_some(v)`.
+- [text.rs:Ctx::weight] Constrains numeric `font-weight` values to `1.0..=1000.0`, falling back to the inherited parent weight (default 400).
+- [text.rs:Ctx::elem] Clamps `stroke_miterlimit` to `>= 1.0` (default 4.0) and clears fill, stroke, and paint URLs when visibility is `"hidden"` or `"collapse"`.
+- [text.rs:Ctx::char_direction] Restricts `char_direction` embeddings to `"tspan"`, `"textPath"`, and `"a"` elements and deduplicates `bidi_notes` per element.
+- [text.rs:Ctx::fit_lengths] Clamps `textLength` to `vectorcraft_doc::MAX_COORD`, iterates up to 4 shaping passes until `|want - have| < 0.01`, clamps horizontal scaling to `1.0..=10_000.0`, and forces spacing-only adjustment on vertical text.
+- [text.rs:Ctx::build_flow] Requires a `<flowRegion><rect>` with positive finite width/height and finite transformed bounds, otherwise emitting a warning and returning `None`.
+- [text.rs:Ctx::build] Clamps open `textPath` start shares to `-vectorcraft_doc::PATH_LEAD_MAX..=1.0`, wraps single-subpath closed paths to `[0.0, 1.0)`, clamps other paths to `0.0..=1.0`, and enforces a minimum 1.0 marker extent.
+- [text.rs:stroke_under] Promotes stroke-first `paint-order` to the object `StrokeLayer` only when at least one non-whitespace character has both fill and positive-width stroke-first and all non-whitespace characters share an identical `(stroke_layer, stroke)` key.
+- [text.rs:size_scale] Clamps scale folding within `SIZES` (`0.1..=1296.0`) against existing run sizes and returns `1.0` when `k` is non-finite or `<= 0.0`.
+- [text.rs:MAX_LINE_GAP], [text.rs:MAX_LINE_BREAKS], and [text.rs:lines] Cap inserted blank lines per break via `MAX_LINE_GAP` (`10_000.0`) and total added line breaks via `MAX_LINE_BREAKS` (`10_000`), and bound absolute-x kerning refinement to 4 rounds (stopping early when `worst < 0.01`).
+- [text.rs:split] Limits unplaced-character recursive splitting to `MAX_SPLITS` (3) rounds before splitting at every remaining x-positioned character, returning pieces sorted by start index.
+- [text.rs:keep_reader_anchors] Exits early unless the object is horizontal `TextKind::Point` with nonzero tracking and at least one centered or right-aligned paragraph, guarding non-finite trailing tracking as `0.0`.
+- [text.rs:FirstStrong::new] Matches LRI/RLI/FSI isolate initiators to PDI in a single pass and `FirstStrong::of` restricts strong-character lookups to `at < span.end`.
+- [layers.rs:root_layer_name] Ignores root `id` when `inkscape:version` is present, prefers `data-name`, and trims to `None` when blank.
+- [layers.rs:marked_layer] Requires tag `<g>`, a non-empty `id`, and either `data-vc-layer` or `inkscape:groupmode="layer"`.
+- [layers.rs:promote_sublayers] Only promotes direct `NodeKind::Group` children of `NodeKind::Layer` nodes, preserving `clip`, `children`, and parent layer `color`.
+- [layers.rs:RootUnits::of] Selects `CSS_PX_PER_IN` (96) and `PT_PER_IN / CSS_PX_PER_IN` when either `width` or `height` has a physical unit (`In|Cm|Mm|Pt|Pc`), otherwise `PT_PER_IN` (72) and `1.0`, defaulting `unit` to `Unit::Pixels`.
+- [layers.rs:inkscape_pages] Bounds extracted pages to `.take(1000)`, requires positive finite `width`/`height` and finite transformed `Rect`, and assigns sequential 1-based IDs.
+- [linear_rgb.rs:linear_rgb_ids] Propagates `linearRGB` to usvg-copied gradients (IDs absent from `named`) only when every original gradient with the identical `signature` (geometry, spread method, stops) is also `linearRGB`.
+- [linear_rgb.rs:bake] Caps total output stops at `MAX_STOPS` (`4096`) via `saturating_sub(out.len() + it.len())` and skips spans where `b.offset <= a.offset`, `(a.midpoint - 0.5).abs() > 1e-6`, or RGB endpoints are equal.
+- [linear_rgb.rs:steps] Bounds recursive midpoint subdivision to `depth <= MAX_DEPTH` (`8`) while error at `[0.25, 0.5, 0.75]` exceeds `TOLERANCE` (`0.4 / 255.0`), and [linear_rgb.rs:mix] clamps finite channel values to `0.0..=1.0` (falling back to `0.0`).
+- [fx.rs:blends] Returns an empty map when `!markers.contains(BLEND)` and otherwise records only `<filter>` elements that have both `id` and `data-vc-blend` attributes.
+- [fx.rs:sources] Returns an empty map when `markers` contains neither `<filter` nor `:filter`; otherwise collects SVG-namespace `<filter>` elements with an `id`, preserving document `order`, restoring in-bounds `<feImage>` `href`/`xlink:href` values XML-escaped via `crate::xml_escape`, and recording style dependence via `vectorcraft_effects::svg_filter::depends_on_styles`.
+- [fx.rs:Source] Lazily computes and caches `name` (`svg_filter::check`) and `forms` (`svg_filter::primitive_forms`) once via `std::cell::OnceCell`.
+- [fx.rs:source_of] Resolves a filter by exact `id` first, then falls back to matching primitive element names and `usvg` primitive debug forms only when all matching sources are identical modulo `id` (`with_id(&s.xml, "")`), picking the earliest by `order`.
+- [fx.rs:kept] Returns `None` if `svg_filter::user_space(ts)` is `None`, if any filter lacks a `Source`, if `source.styled` is true, or if `source.name()` is `None`.
+- [fx.rs:V::stack] Bounds combined filter layer count to `MAX_LAYERS = 64`, returning `None` if exceeded.
+- [fx.rs:even_space] Treats `ts` as isotropic within `1e-9 * ts.determinant().abs().sqrt().max(1.0)`; [fx.rs:imported] tries `effects(..., Blurs::Exact)` (live), then `kept(...)` (SVG Filter effect), then `effects(..., Blurs::Nearest)` (live).
+- [fx.rs:effects] Maps evaluated filter graphs only to `blur.gaussian`, `stylize.feather`, `stylize.dropShadow` (requiring `*keep == 0.0 || (!*linear && *keep == 1.0)` for `V::Shade`), `stylize.outerGlow`, or `stylize.innerGlow`, returning `None` for any other graph.
+- [convert.rs:clip_shapes_depth] Bounds recursive clip-path traversal by `MAX_CLIP_DEPTH = 16` and `MAX_CLIP_READS = 1024`, returning `Vec::new()` when `depth > MAX_CLIP_DEPTH` or `*reads == 0`.
+- [convert.rs:drawn_ellipse] Rejects paths unless closed, starting at the right-most axis point, with radii `>= 2.0 * step`, all four axis points within `tol = 16.0 * step`, and all segment endpoints on the ellipse within `off`.
+- [convert.rs:gradient_stops] Only applies midpoint marks when `marks.len() == g.stops().len()` and clamps each midpoint to `[0.0, 1.0]`.
+- [convert.rs:uncut] Returns `false` if `art.visual_bounds()` is `None` or `cp.clip_path().is_some()`, and checks that all four slightly inset bounding corners fall inside at least one clip shape.
+- [importer.rs:Importer::alloc_id] Enforces `self.converted_nodes < self.max_nodes`, setting `self.error = Some(SvgError::TooLarge(self.max_nodes))` and returning `None` at the limit; `children` and `node` halt further conversion once `self.error.is_some()`.
+- [importer.rs:Importer::keep_data], [importer.rs:Importer::keep_events], and [importer.rs:Importer::keep_foreign] Only populate `data`/`classes`, `events`, or `foreign` when the target attribute fields on `Node` are currently unset or empty.
+- [importer.rs:Importer::clipped] Caps `<clipPath clip-path>` nesting at `MAX_CLIP_NEST = 16`, emitting a warning and ignoring deeper clips past that limit.
+- [importer.rs:Importer::add_unclipped] Keeps ruler guides at the end of a layer (`Node::guide_run_start`) outside converted clip groups and clamps insertion index to `Node::guide_run_start(ch)`.
+- [importer.rs:Importer::region_clipped] Omits clipping when `ts` is degenerate (`!det.is_finite() || det.abs() < 1e-12`), visual bounds are unavailable, or all four corners of `bounds.inflate(reach, reach)` mapped by `ts.inverse()` lie inside `region` within `eps = 1e-6 * (1.0 + r.width().max(r.height()))`.
+- [importer.rs:Importer::svg_image] Enforces `self.nested_svg_images < crate::MAX_NESTED_SVG_IMAGES` (setting `SvgError::TooManyImages` on overflow) and isolates nested SVG import by taking and restoring the outer per-document maps (`links`, `hidden`, `uses`, `labels`, `non_scaling`, `data`, `events`, `ellipses`, `filter_sources`) around `group_node`.
+- [importer.rs:Importer::image_key] Caches image keys keyed by `Arc::as_ptr(source) as usize` while storing `source.clone()` in `self.image_keys` so the pointer stays valid for the importer's lifetime.
+
+## Side Effects
+- [budget.rs:USVG_TESTS] #[cfg(test)] thread_local Cell<u64> mutated on every Element::test call during tests.
+- [css.rs:SELECTOR_TESTS] #[cfg(test)] thread_local Cell<u64> incremented on every Selector::matches call during tests.
+- [css.rs:Styles::cache] Interior RefCell<HashMap<roxmltree::NodeId, Rc<HashMap<String, String>>>> mutated on Styles::declared cache misses.
+- [files.rs:identity] Calls std::fs::canonicalize on the filesystem to resolve symlinks and relative segments when checking for SVG link cycles.
+- [files.rs:target] Calls std::path::absolute on relative folder paths, reading the process working directory.
+- [files.rs:Files::file] Invokes the caller-provided ImportOptions::read callback to load linked image and SVG files.
+- [files.rs:tiff_pixels] Reads global color management state via vectorcraft_color::cms::active() when converting extra-samples CMYK TIFFs to sRGB.
+- [files.rs:Files] Mutates interior-mutable Mutex and Atomic* fields during linked-file preloading and usvg image-resolver callbacks.
+- [importer.rs:Importer::image_key] Under `#[cfg(test)]` only, reads `tests::UNKEPT.get()` and increments `tests::IMAGE_HASHES`; no file I/O, network, environment variable, or non-test global state side effects occur in `fx.rs` or `importer.rs`.
+- [text.rs:TextSlots::outlines] Accesses the global font database via `FontDb::global()` and mutates the `RefCell` cache `self.outlines`.
+- [text.rs:measure] Reads the global font database singleton via `vectorcraft_text::layout(FontDb::global(), t)`.
+- [text.rs:TEXT_PATH_READS], [text.rs:ID_WALKS], and [text.rs:LINEAR_IDS] Declare `#[cfg(test)] thread_local!` `Cell` counters/flags mutated and read by [text.rs:Ctx::read_text_path] and [text.rs:Ctx::element] under `#[cfg(test)]`.
+- [text.rs:Ctx::font_size], [text.rs:Ctx::weight], [text.rs:Ctx::elem], [text.rs:Ctx::first_strong_rtl], [text.rs:Ctx::text_path], and [text.rs:Ctx::element] Populate interior-mutable caches (`RefCell` / `OnceCell`) on `Ctx`.
+- [text.rs:prepare], [text.rs:clip_uses], [text.rs:text_uses], [text.rs:use_slot], [text.rs:Ctx::fit_lengths], [text.rs:Ctx::build_flow], [text.rs:Ctx::build], and [text.rs:stroke_under] Append user-facing diagnostic messages to `warnings: &mut Vec<String>`.
+
+## Verification
+- Run: `cargo test -p vectorcraft-svg`

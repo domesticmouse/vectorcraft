@@ -1,0 +1,174 @@
+# crates/tools/src/addons
+
+## Overview
+The `crates/tools/src/addons` module in `vectorcraft-tools` provides fourteen interactive `Tool` state machines for path precision, parametric geometry, selection, and inspection:
+
+- **Brush & Path Editing Tools**: `AnchorEraserTool` (`anchor_eraser.rs`, `"anchorEraserBrush"`, emitting `addon.pathtools.erase`), `ContourTool` (`contour.rs`, `"contour"`, emitting `addon.contour.set`), `CornerTool` (`corner_tool.rs`, `"cornerTool"`), `ExtendPathTool` (`extend_path.rs`, `"extendPath"`), `SharedEdgeTool` (`shared_edge.rs`, `"sharedEdge"`, emitting `addon.pathtools.mergeEdge`), `SlideAnchorTool` (`slide_anchor.rs`, `"slideAnchor"`, emitting `addon.pathtools.slideAnchor`), `SmartPenTool` (`smart_pen.rs`, `"smartPen"`), `TangentCircleTool` (`tangent_circle.rs`, `"tangentCircle"`, emitting `shape.circleThroughPoints` and confirming via `notify("tangentCircle.drawn")`), and `TrimTool` (`trim.rs`, `"trimAtCrossings"`, emitting `addon.pathtools.trim`).
+- **Parametric Shape & 3D Box Tools**: `Box3dTool` and `CustomShape` (`box3d.rs`, `"box3d"`, syncing with `LiveShape` and `vc-shape-tools` node attributes) and `ParametricShapeTool` (`parametric_shape.rs`, `"parametricShape"`, syncing JSON/fingerprinted `vc-pathtools-shape` attributes via `to_json`, `apply`, `stored`, and `read`).
+- **Selection & Inspection Tools**: `EnclosingLassoTool` (`enclosing_lasso.rs`, `"enclosingLasso"`), `PolygonalLassoTool` (`polygonal_lasso.rs`, `"polygonalLasso"`), and `MeasureInspectTool` (`measure_inspect.rs`, `"measureInspect"`).
+- **Supporting Child Submodules**: `enclosing_lasso/region.rs` implements `Region`, a row-indexed polyline spatial acceleration structure for point-in-loop, near-edge, and rectangular box-coverage checks; `trim/plan.rs` implements budgeted, read-only crossing-based trim planning (`plan::plan`) with reusable `Stretches` crossing caches and `Limits`/`TooMuch` work guards.
+
+Across the package, tools inspect `ToolContext` purely in memory and emit `Action` previews/executions/commits and `Overlay` geometries without performing direct I/O, network, or OS mutations.
+
+## Interface
+- [anchor_eraser.rs:ID] pub const ID: &str = "anchorEraserBrush"
+- [anchor_eraser.rs:SIZE] pub const SIZE: f64 = 20.0
+- [anchor_eraser.rs:SIZE_RANGE] pub const SIZE_RANGE: (f64, f64) = (1.0, 2500.0)
+- [anchor_eraser.rs:TOLERANCE] pub const TOLERANCE: f64 = 10.0
+- [anchor_eraser.rs:TOLERANCE_RANGE] pub const TOLERANCE_RANGE: (f64, f64) = (1.0, 100.0)
+- [anchor_eraser.rs:AnchorEraserTool] pub struct AnchorEraserTool implementing Default and crate::Tool
+- [box3d.rs:ID] pub const ID: &str = "box3d"
+- [box3d.rs:KEY] pub const KEY: &str = "vc-shape-tools"
+- [box3d.rs:parse_arc_mode] pub fn parse_arc_mode(s: &str) -> Option<EllipseMode>
+- [box3d.rs:arc_mode_str] pub fn arc_mode_str(m: EllipseMode) -> &'static str
+- [box3d.rs:CustomShape] pub enum CustomShape { Rectangle, Ellipse, Polygon, Spiral, Box3d } with pub fn to_path, to_live_shape, needs_extra_storage, write_to_node, read, read_for_update, detect_star_from_path
+- [box3d.rs:Box3dTool] pub struct Box3dTool with pub shape/corner/arc/polygon/star/spiral/3D-angle fields, pub fn command_at, Default, and crate::Tool impls
+- [contour.rs:ID] pub const ID: &str = "contour"
+- [contour.rs:ContourTool] pub struct ContourTool implementing Default and crate::Tool
+- [corner_tool.rs:ID] pub const ID: &str = "cornerTool"
+- [corner_tool.rs:RADIUS] pub const RADIUS: f64 = 10.0
+- [corner_tool.rs:MAX_RADIUS] pub const MAX_RADIUS: f64 = 1e6
+- [corner_tool.rs:CornerTool] pub struct CornerTool (implements Default, Tool)
+- [enclosing_lasso.rs:ID] pub const ID: &str = "enclosingLasso"
+- [enclosing_lasso.rs:MAX_POINTS] pub(crate) const MAX_POINTS: usize = 65_536
+- [enclosing_lasso.rs:EnclosingLassoTool] pub struct EnclosingLassoTool (implements Default, Tool)
+- [region.rs:Region] pub(super) struct with pub(super) fields path: BezPath and data: PathData
+- [region.rs:Region::new] pub(super) fn new(path: BezPath) -> Option<Self>
+- [region.rs:Region::contains] pub(super) fn contains(&self, p: Point) -> bool
+- [region.rs:Region::near] pub(super) fn near(&self, b: Rect) -> impl Iterator<Item = &Line>
+- [region.rs:Region::box_coverage] pub(super) fn box_coverage(&self, b: Rect) -> Option<bool>
+- [extend_path.rs:ID] pub const ID: &str = "extendPath"
+- [extend_path.rs:ExtendPathTool] pub struct ExtendPathTool (implements Default, Tool)
+- [measure_inspect.rs:ID] pub const ID: &str = "measureInspect"
+- [measure_inspect.rs:MeasureInspectTool] pub struct MeasureInspectTool (implements Default, Tool)
+- [parametric_shape.rs:MAX_COUNT] pub use vectorcraft_pathops::addons::pathtools::shapes::MAX_COUNT
+- [parametric_shape.rs:MAX_SIZE] pub use vectorcraft_pathops::addons::pathtools::shapes::MAX_SIZE
+- [parametric_shape.rs:MIN_COUNT] pub use vectorcraft_pathops::addons::pathtools::shapes::MIN_COUNT
+- [parametric_shape.rs:MIN_SIZE] pub use vectorcraft_pathops::addons::pathtools::shapes::MIN_SIZE
+- [parametric_shape.rs:ParametricShape] pub use vectorcraft_pathops::addons::pathtools::shapes::ParametricShape
+- [parametric_shape.rs:ShapeKind] pub use vectorcraft_pathops::addons::pathtools::shapes::ShapeKind
+- [parametric_shape.rs:ID] pub const ID: &str = "parametricShape"
+- [parametric_shape.rs:KEY] pub const KEY: &str = "vc-pathtools-shape"
+- [parametric_shape.rs:CREATE] pub const CREATE: &str = "Parametric Shape"
+- [parametric_shape.rs:EDIT] pub const EDIT: &str = "Edit Parametric Shape"
+- [parametric_shape.rs:to_json] pub fn to_json(s: &ParametricShape) -> Value
+- [parametric_shape.rs:apply] pub fn apply(mut s: ParametricShape, p: &Value) -> Result<ParametricShape, String>
+- [parametric_shape.rs:stored] pub fn stored(s: &ParametricShape, path: &PathData) -> String
+- [parametric_shape.rs:read] pub fn read(n: &Node) -> Option<ParametricShape>
+- [parametric_shape.rs:ParametricShapeTool] pub struct ParametricShapeTool (implements Default, Tool)
+- [polygonal_lasso.rs:ID] pub const ID: &str = "polygonalLasso"
+- [polygonal_lasso.rs:MAX_VERTICES] pub(crate) const MAX_VERTICES: usize = 65_536
+- [polygonal_lasso.rs:PolygonalLassoTool] pub struct PolygonalLassoTool (implements Default, Tool)
+- [shared_edge.rs:COINCIDENCE] pub use vectorcraft_pathops::addons::pathtools::COINCIDENCE
+- [shared_edge.rs:MAX_COINCIDENCE] pub use vectorcraft_pathops::addons::pathtools::MAX_COINCIDENCE
+- [shared_edge.rs:ID] pub const ID: &str = "sharedEdge"
+- [shared_edge.rs:DIAMETER] pub const DIAMETER: f64 = 20.0
+- [shared_edge.rs:DIAMETER_RANGE] pub const DIAMETER_RANGE: (f64, f64) = (0.25, 200.0)
+- [shared_edge.rs:SharedEdgeTool] pub struct SharedEdgeTool (implements Default, Tool)
+- [slide_anchor.rs:ID] pub const ID: &str = "slideAnchor"
+- [slide_anchor.rs:SlideAnchorTool] pub struct SlideAnchorTool (implements Default, Tool)
+- [smart_pen.rs:ID] pub const ID: &str = "smartPen"
+- [smart_pen.rs:SmartPenTool] pub struct SmartPenTool (implements Default, Tool)
+- [tangent_circle.rs:ID] pub const ID: &str = "tangentCircle"
+- [tangent_circle.rs:RADIUS] pub const RADIUS: f64 = 36.0
+- [tangent_circle.rs:RADIUS_RANGE] pub const RADIUS_RANGE: (f64, f64) = (0.01, 1e6)
+- [tangent_circle.rs:NO_CIRCLE] pub const NO_CIRCLE: &str = "No tangent circle here"
+- [tangent_circle.rs:TangentCircleTool] pub struct TangentCircleTool (implements Default and Tool)
+- [trim.rs:plan] pub mod plan
+- [trim.rs:ID] pub const ID: &str = "trimAtCrossings"
+- [trim.rs:REACH] pub const REACH: f64 = 4.0
+- [trim.rs:MAX_POINTS] pub(crate) const MAX_POINTS: usize = 65_536
+- [trim.rs:HOVER] pub const HOVER: Limits = Limits { crossings: PREVIEW_CROSSINGS, ..Limits::COMMAND } (where PREVIEW_CROSSINGS = pt::Work::share(20))
+- [trim.rs:PREVIEW] pub const PREVIEW: Limits = Limits { paths: 32, box_tests: 10_000_000, line_tests: 1_000_000, crossings: PREVIEW_CROSSINGS }
+- [trim.rs:TrimTool] pub struct TrimTool (derives Default, implements Tool)
+- [plan.rs:Pick] enum Pick { At(Point, f64), Rect(Rect), Line(Vec<Point>, Rect) }
+- [plan.rs:TooMuch] enum TooMuch { Crossings, Line, Paths }
+- [plan.rs:TooMuch::message] fn message(self) -> &'static str
+- [plan.rs:Limits] struct Limits { pub paths: usize, pub box_tests: usize, pub line_tests: usize, pub crossings: pt::Work }
+- [plan.rs:Limits::COMMAND] const COMMAND: Limits
+- [plan.rs:Trimmed] struct Trimmed { pub id: NodeId, pub pieces: Vec<PathData>, pub removed: Vec<SubPath>, pub count: usize }
+- [plan.rs:Stretches] struct Stretches (with #[derive(Default)])
+- [plan.rs:Stretches::clear] fn clear(&mut self)
+- [plan.rs:plan] fn plan(d: &Document, isolation: Option<NodeId>, pick: &Pick, limits: Limits, stretches: &mut Stretches) -> Result<Vec<Trimmed>, TooMuch>
+
+### Subdirectories
+- [enclosing_lasso](./enclosing_lasso/README.md) — Implements `Region` in `region.rs`, a row-indexed polyline spatial structure used to validate and accelerate point-in-loop, near-edge, and rectangular coverage queries for an Enclosing Lasso selection gesture.
+- [trim](./trim/README.md) — Read-only trim planning module that computes which path stretches a point, rectangle, or polyline pick removes under explicit work and test budgets, with reusable per-document crossing caches.
+
+## Invariants
+- [anchor_eraser.rs:AnchorEraserTool::pointer] Does not begin a stroke when cx.selection.objects is empty, caps stored samples at MAX_STROKE_SAMPLES, and emits Action::Preview("addon.pathtools.erase", ...) on Down, Drag (when previews_at(points.len()) is true), and Up.
+- [anchor_eraser.rs:AnchorEraserTool::params] Clamps preview "diameter" (cx.tol(self.size)) to [0.1, SIZE_RANGE.1] and rounds pressure values < 1.0 (when pressure is enabled) to 3 decimal places.
+- [anchor_eraser.rs:AnchorEraserTool::set_option] Clamps finite "size" to SIZE_RANGE ((1.0, 2500.0)) and finite "tolerance" to TOLERANCE_RANGE ((1.0, 100.0)); check_option validates these bounds and boolean "pressure".
+- [anchor_eraser.rs:AnchorEraserTool::key] Scales size by 1/1.25 or 1.25 on BracketLeft/BracketRight, rounded and clamped to SIZE_RANGE.
+- [box3d.rs:CustomShape::read] Reads only NodeKind::Path nodes with guide == false, ignores vc-shape-tools entries longer than MAX_STORED (4096 bytes), and falls back to LiveShape or detect_star_from_path.
+- [box3d.rs:CustomShape::detect_star_from_path] Requires exactly one closed subpath with an even anchor count >= 6, r_outer > 1e-3, (r_outer - r_inner).abs() > 1e-3 * r_outer, and alternating radii within 0.15 * r_outer.
+- [box3d.rs:CustomShape::write_to_node] Updates path and live on NodeKind::Path, storing KEY ("vc-shape-tools") in Node::extras only when needs_extra_storage() (to_live_shape().is_none()) is true and retaining only non-KEY entries otherwise.
+- [box3d.rs:CustomShape::read_for_update] Upgrades a non-live open path to CustomShape::Spiral only when spiral_hint is true and the first subpath is open with >= 3 anchors.
+- [box3d.rs:Box3dTool::pointer] Delays Action::Begin until drag distance reaches cx.tol(2.0), and creates a 100.0 x 100.0 default shape if released before dragging begins.
+- [box3d.rs:Box3dTool::set_option] Clamps finite options (cornerRadius/cornerRadii in [0.0, MAX_CORNER_RADIUS], arc angles via rem_euclid(360.0), sides/points in [3, 1000], starRatio in [0.01, 1.0], rounded/randomized in [-10.0, 10.0], turns in [0.01, 1024.0], divergence in [0.0, 1000.0], innerRadius in [0.0, 0.999], angleX/angleY/angleZ in [-180.0, 180.0]) matching check_option.
+- [contour.rs:ContourTool::pointer] Operates only on selected Path/Compound nodes with finite signed_distance; suppresses Action::Preview("addon.contour.set", ...) until offset is finite, differs from drag.last, and (before first preview) differs from drag.start, cancelling on Up if no preview was emitted.
+- [contour.rs:round_distance] Rounds contour offset to whole points when Shift is held or 0.01 pt otherwise, and clamps to [-MAX_OFFSET, MAX_OFFSET] ([-1e5, 1e5]).
+- [contour.rs:ContourTool::set_option] Accepts only "sharp", "round", or "square" (case-insensitive) for "corners" and clamps finite "miterLimit" to [1.0, 500.0], matching check_option.
+- [corner_tool.rs:CornerTool::check_option] Validates "radius" within 0.0..=MAX_RADIUS (1e6) and "kind" as CornerKind (round, invertedRound, chamfer); rejects unknown keys.
+- [corner_tool.rs:CornerTool::markers] Caches cut corners in Cell<Option<Marks>> keyed by cx.revision, recomputing cut_corners(cx.doc) only when the revision changes.
+- [corner_tool.rs:CornerTool::overlays] Caps rendered cut-corner marker overlays to MAX_MARKERS (2000).
+- [corner_tool.rs:CornerTool::drag_corner] Begins an undo step only after pointer movement reaches cx.tol(DRAG_PX) (3.0) and clamps the requested radius to [0.0, max_radius(cx.doc, &spot)].
+- [corner_tool.rs:CornerTool::pointer] Cancels instead of committing when dragging a sharp corner (drawn <= 0.0) finishes with radius <= 0.0; clicking/pressing a cut corner adopts its drawn radius and kind into the tool.
+- [enclosing_lasso.rs:EnclosingLassoTool::pointer] Ignores non-finite pointer coordinates (except clearing active/points on Up); records drag points spaced by >= cx.tol(1.0) and cancels/clears the loop if points.len() >= MAX_POINTS (65_536); requires points.len() >= 3 and Region::new to evaluate enclosure_candidates, emitting no action when ids is empty under Alt or Shift modifiers.
+- [enclosing_lasso.rs:enclosed] Requires all MoveTo points plus all segment endpoints, interior line-intersection t parameters in (0.0, 1.0), and interval midpoints to satisfy region.contains.
+- [enclosing_lasso.rs:path_inside] Requires enclosed(&path.to_bezpath(), region) and, if filled, requires try_boolean(..., BoolOp::Difference, DEFAULT_PRECISION) against region.data to return Ok with an empty path.
+- [region.rs:Region::new] Returns None unless try_normalize(&data, FillRule::EvenOdd) succeeds with a non-empty result, bounds width and height are finite and > 0.0, and every segment in path.segments() is a PathSeg::Line; spatial row bucket count is clamped via edges.len().clamp(1, 256), with every edge registered across rows spanning [min_y - 1e-7, max_y + 1e-7].
+- [region.rs:Region::row] Row index calculation clamps the scaled y value to [0.0, self.rows.len() as f64 - 1.0].
+- [region.rs:Region::contains] Returns false for non-finite points or points outside bounds expanded by 1e-7; returns true if edge.nearest(p, 1e-9).distance_sq <= 1e-14; otherwise applies even-odd ray-crossing within the single row for p.y.
+- [region.rs:Region::near] Yields each candidate edge at most once by checking first + offset == first.max(start), and filters to edges whose bounding box overlaps b expanded by 1e-7.
+- [region.rs:Region::box_coverage] Returns Some(false) if !b.is_finite(); otherwise returns Some(self.contains(b.origin())) when near(b) is empty and None when edges are near b.
+- [extend_path.rs:end_at] Matches only editable, non-guide NodeKind::Path open subpaths (!sp.closed && sp.anchors.len() >= 2) within cx.point_tol().
+- [extend_path.rs:ExtendPathTool::length_at] Snaps extension length to 0.0 within cx.point_tol() of the start/end anchor and rounds to multiples of cx.keyboard_increment when Shift is held and keyboard_increment is positive and finite.
+- [extend_path.rs:ExtendPathTool::pointer] Emits Action::Cancel on PointerKind::Up when length == 0.0; otherwise emits Action::Preview followed by Action::Commit.
+- [extend_path.rs:ExtendPathTool::check_option] Accepts only key "mode" matching ExtendMode::ALL ids.
+- [measure_inspect.rs:MeasureInspectTool::inspect_at] Uses HitOptions { outline: true, ..cx.hit_options() } and returns Some only when inspect(path, p, cx.point_tol()) yields i.point.distance(p) <= cx.pick_tol() * 2.0.
+- [measure_inspect.rs:MeasureInspectTool::key] Pressing Escape while dragging stops dragging and restores self.line to self.before.
+- [parametric_shape.rs:apply] Applies "kind" first, validates finite numbers, [x, y] for "center", normalizes "rotation" via normalize_deg, requires integer "count" in MIN_COUNT..=MAX_COUNT (3..=1000), and enforces s.check().
+- [parametric_shape.rs:read] Returns None for non-path or guide nodes, entries larger than MAX_STORED (4096) bytes, or invalid JSON/hex fingerprint; attempts s.recover(path) when stored fingerprint differs from fingerprint(path).
+- [parametric_shape.rs:ParametricShapeTool::shaped] Clamps created/resized width and height to [MIN_SIZE, MAX_SIZE] and corner radius to [0.0, rx.min(MAX_SIZE)].
+- [parametric_shape.rs:ParametricShapeTool::pointer] Cancels Create drags on Up if from.distance(ev.pos) <= cx.tol(2.0), cancels Edit drags if from == ev.pos, and ignores DoubleClick when dragging or over an existing parametric shape.
+- [parametric_shape.rs:ParametricShapeTool::check_options] Excludes "center" from options, rejects unknown keys and null values, and validates combined maps via apply(self.next, ...).
+- [polygonal_lasso.rs:PolygonalLassoTool::pointer] Ignores pointer events with non-finite ev.pos, caps vertices at MAX_VERTICES (65_536), and skips adding a new vertex within reach(cx) = cx.tol(5.0).max(cx.point_tol()) of the previous vertex.
+- [polygonal_lasso.rs:PolygonalLassoTool::close] Requires at least 3 vertices to emit a selection action (lasso_select); closing with fewer than 3 clears state and returns no actions.
+- [polygonal_lasso.rs:PolygonalLassoTool::drop_press] Pops the last vertex only if pressed_vertex is true for the active press.
+- [polygonal_lasso.rs:PolygonalLassoTool::claims_key] Claims Enter, Escape, Backspace, and Delete only while !self.vertices.is_empty().
+- [shared_edge.rs:paths_under] Collects editable non-guide NodeKind::Path nodes whose nearest distance to at is <= radius, sorts ascending by distance via total_cmp, and truncates to MAX_PATHS (6).
+- [shared_edge.rs:SharedEdgeTool::look] Orders path pairs with higher paint order first, skips stretches_at when mods.shift && mods.alt (falling back to ends_at), and sets Follow::First (Shift), Follow::Second (Alt), or Follow::Average.
+- [shared_edge.rs:SharedEdgeTool::pointer] On PointerKind::Up after a press, emits Action::Exec("addon.pathtools.mergeEdge", ...) only when a target exists and is not MergePreview::Edge { done: true, .. }.
+- [shared_edge.rs:SharedEdgeTool::overlays] Renders target preview overlays only when t.revision == cx.revision.
+- [shared_edge.rs:SharedEdgeTool::check_option] Validates "diameter" within DIAMETER_RANGE (0.25..=200.0), "tolerance" within 0.0..=MAX_COINCIDENCE, and "together" as boolean, returning Err on unknown keys; set_option applies the same bounds checks.
+- [slide_anchor.rs:grip_at] Matches only the nearest anchor within cx.point_tol() on an editable non-guide NodeKind::Path node, excluding the first and last anchors of open subpaths (!sp.closed).
+- [slide_anchor.rs:SlideAnchorTool::pointer] Emits Action::Begin on Down when a grip is hit, previews "addon.pathtools.slideAnchor" during Drag/Up, and on Up emits Action::Cancel if t == 0.0 or [preview, Action::Commit] otherwise.
+- [slide_anchor.rs:SlideAnchorTool::claims_key] Claims ToolKey::Escape only while self.drag.is_some().
+- [smart_pen.rs:SmartPenTool::active] Yields the active subpath only when self.drawing is true, selected_alone(cx, id) and cx.doc.is_editable(id) hold, and the subpath exists, is open (!sp.closed), and is non-empty.
+- [smart_pen.rs:SmartPenTool::hit] Resolves hits in strict priority: Close (requires >1 anchor, distance <= tol, and closer/equal to first than last), Handle, Anchor (on shown_paths), Join (open end excluding active subpath), Continue (open end when inactive), Segment (shown_paths when active, else any pickable path), or Nothing.
+- [smart_pen.rs:SmartPenTool::marquee_event] Starts an Alt-drag marquee only when active(cx).is_none() and hit == Hit::Nothing, and ignores releases whose Rect width and height are both < cx.tol(DRAG_THRESHOLD) (DRAG_THRESHOLD = 3.0).
+- [smart_pen.rs:SmartPenTool::press_drag] Does not enter dragged state or emit drag actions until ev.pos.distance(pr.at) >= cx.tol(DRAG_THRESHOLD).
+- [smart_pen.rs:SmartPenTool::handle_to] When keep is true and (was - anchor).hypot() > 1e-9, projects onto the existing handle unit vector clamped at >= 0.0.
+- [smart_pen.rs:SmartPenTool::check_option] Restricts the "next" option to "curved" or "straight" and rejects unknown keys; set_option updates curved only for those two string values.
+- [tangent_circle.rs:RADIUS_RANGE] Option "radius" is bounded to 0.01..=1e6; TangentCircleTool::set_option ignores out-of-range values and TangentCircleTool::check_option validates via option_check::number.
+- [tangent_circle.rs:second_set] Returns empty if second matches first's (id, subpath, segment), otherwise returns sorted deduplicated indices for the second segment and its immediate neighbors (wrapping when sp.closed is true) excluding first.
+- [tangent_circle.rs:round_step] Returns 1.0 when least is non-finite or <= 0.0; otherwise chooses the smallest 1/2/5/10 * 10^floor(log10(least)) >= least.
+- [tangent_circle.rs:draw] Reconstructs the circle from three sample points (90°, 210°, 330°) via crate::circle::circle_of and returns None if reconstruction fails or either center distance or radius delta exceeds tol (cx.tol(0.05)).
+- [tangent_circle.rs:TangentCircleTool::circles_on] Caches candidate circles keyed by (pick.id, pick.subpath, pick.segment, radius.map(f64::to_bits), first.curve, second), recomputing only when identity, radius bits, or curve shapes change.
+- [tangent_circle.rs:TangentCircleTool::drag_to] Enters radius-drag only after pointer distance exceeds cx.tol(3.0), clamps drag radius to >= 0.0, scales increments by 0.1 when mods.cmd is held, and yields no circle when shown_radius <= 0.0.
+- [tangent_circle.rs:TangentCircleTool::pointer] Retains the picked first segment on PointerKind::Up unless a drawable circle is emitted and subsequently confirmed via notify("tangentCircle.drawn"); forgets first on Escape, drop_press during initial pick, history_moved, or document curve mismatch in forget_if_changed.
+- [trim.rs:reach] Pick tolerance is clamped via cx.tol(REACH).min(100.0).
+- [trim.rs:TrimTool::look] Clears the Stretches cache whenever state(cx) = (cx.revision, cx.isolation) changes, and clears preview on plan::plan errors.
+- [trim.rs:TrimTool::look_at_drag] Suppresses drag preview when gave_up is true or a freehand line exceeds PREVIEW_POINTS (4_096) or has < 2 points; look_or_give_up latches gave_up = true on TooMuch::Crossings or TooMuch::Line (not TooMuch::Paths).
+- [trim.rs:TrimTool::pointer] Ignores non-finite pointer positions (resetting on Up), drops and resets a freehand drag if line.len() >= MAX_POINTS (65_536) with 1.0px minimum step spacing, treats movements < cx.tol(3.0) without prior drag as a click, and skips emitting a freehand trim command with < 2 points.
+- [trim.rs:TrimTool::overlays] Displays preview paths only when preview_state == Some(state(cx)), preventing stale highlights across revision or isolation changes.
+- [plan.rs:parts] Filters document nodes bottom-to-top to include only editable NodeKind::Path nodes with control_bounds(), guide == false, clipping == false, and outside the first-child mask subtree of any node where n.clips() is true.
+- [plan.rs:plan] When isolation is Some(r), restricts trim targets to r or nodes with r in d.ancestry(id) while keeping overlapping crossing paths; for Pick::At(at, tolerance), picks at most one path within tolerance breaking ties toward topmost; returns Err(TooMuch::Paths) if targets.len() > limits.paths or targets.len().saturating_mul(parts.len()) > limits.box_tests; shares limits.crossings across targets, returning Err(TooMuch::Crossings) when exhausted and caching failed paths in stretches.too_much only when started with stretches.whole == Some(limits.crossings) (resetting stretches.too_much when whole differs).
+- [plan.rs:crossed_by_line] Inflates each subpath cubic segment's control-point box by (1e-9, 1e-9) and decrements the shared line-test budget (initialized to limits.line_tests) via checked_sub(1) per line-segment pair and segment test, returning Err(TooMuch::Line) via [plan.rs:touches] when exhausted.
+
+## Side Effects
+- None
+
+## Verification
+- Run: `cargo test -p vectorcraft-tools`

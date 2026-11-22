@@ -1,0 +1,300 @@
+# crates/eps/src/import/ai/read
+
+## Overview
+`crates/eps/src/import/ai/read` implements the in-memory Adobe Illustrator (AI) PostScript and comment-directive reader (`Reader`) alongside standalone editing-data extractors:
+
+- **Operator & Directive Dispatch (`ops.rs`, `directives.rs`, `types.rs`)**: `Reader::op` dispatches AI/PostScript operators while managing graphics state (`GState`), transparency, patterns, gradients, object tags, live-appearance/style reconstruction, and `Dictionaries` ASCII85 skipping. `directives.rs` handles comment directives and sub-reader parsing for headers, notes, placed files, patterns (including v7 legacy layer patterns), symbols, symbol lists, plug-in brush objects, and brush art. `types.rs` defines reader state structs, notices, operator tables, and resource limits.
+- **Art, Containers & Masks (`art.rs`, `containers.rs`, `masks.rs`)**: `art.rs` reads text slots, `/ForeignObject` PDF imports, vector paths, gradient meshes/instances, inline/linked/large raster images, and placed files. `containers.rs` manages container, layer, mask, dictionary, symbol instance, blend, and envelope frames, enforcing nesting/node budgets and handling clipping fills, duplicate text-slot pruning, and path closing. `masks.rs` handles legacy multi-layer mask state (`Mb`/`Mv`/`Md`/`ME`/`MB`).
+- **Document Assembly, Graphs, Align-on-Path & Rasters (`document.rs`, `graph.rs`, `on_path.rs`, `raster.rs`)**: `document.rs` extracts standalone editing-data sections (artboards, palette swatches, brushes, graphic styles, symbols, variable libraries), parses art/document dictionaries, resolves coordinate transforms and guides, and assembles the final `Structure` in `Reader::finish`. `graph.rs` decodes and validates live graph records via a state machine with plain-art fallback. `on_path.rs` parses "Adobe Align On Path" constraint records and attaches `ObjectsOnPath` metadata to matching non-clip groups. `raster.rs` provides image size budgeting, block-averaging downsampling (`reduce`), 1-bit grayscale PNG encoding (`gray1_png`), and hex sample decoding (`push_hex`/`end_hex`).
+
+## Interface
+- [art.rs:Reader::text_slot] pub(super) fn text_slot(&mut self, o: &Obj) -> Result<(), String>
+- [art.rs:Reader::foreign_art] pub(super) fn foreign_art(&mut self, o: &Obj) -> Result<(), String>
+- [art.rs:Reader::path_op] pub(super) fn path_op(&mut self, w: &str, vals: &[V]) -> Result<(), String>
+- [art.rs:Reader::end_path_quietly] pub(crate) fn end_path_quietly(&mut self)
+- [art.rs:Reader::paint] pub(super) fn paint(&mut self, op: &str, hidden: bool, guide: bool) -> Result<(), String>
+- [art.rs:Reader::mesh_entry] pub(super) fn mesh_entry(&mut self, vals: &[V])
+- [art.rs:Reader::end_mesh] pub(super) fn end_mesh(&mut self) -> Result<(), String>
+- [art.rs:Reader::stroke_last] pub(super) fn stroke_last(&mut self)
+- [art.rs:Reader::set_instance] pub(super) fn set_instance(&mut self, i: &Instance)
+- [art.rs:Reader::image] pub(super) fn image(&mut self, data: &[u8], hidden: bool) -> Result<(), String>
+- [art.rs:Reader::image_link_op] pub(super) fn image_link_op(&mut self, w: &str, vals: Vec<V>, hidden: bool) -> Result<(), String>
+- [art.rs:Reader::sample_bytes] pub(super) fn sample_bytes(&self, vals: &[V]) -> usize
+- [art.rs:Reader::image_from] pub(super) fn image_from(&mut self, vals: Vec<V>, data: &[u8], decoded: bool) -> Result<(), String>
+- [art.rs:Reader::left_out_of_symbol] pub(super) fn left_out_of_symbol(&mut self)
+- [art.rs:Reader::end_place] pub(super) fn end_place(&mut self, hidden: bool) -> Result<(), String>
+- [art.rs:Reader::placed_page] pub(super) fn placed_page(&mut self, o: &Obj)
+- [art.rs:Reader::warn] pub(super) fn warn(&mut self, w: &str)
+- [art.rs:path_data] pub(super) fn path_data(bp: &BezPath, kinds: &[AnchorKind]) -> PathData
+- [art.rs:element_name] pub(super) fn element_name(o: &Obj) -> Option<String>
+- [art.rs:preview_png] pub(super) fn preview_png(data: &[u8]) -> Option<(Vec<u8>, u32, u32)>
+- [art.rs:relative_path] pub(super) fn relative_path(folder: &str, name: &str) -> Option<String>
+- [art.rs:sane] pub(super) fn sane(r: Rect) -> bool
+- [art.rs:four] pub(super) fn four(v: &str) -> Option<[f64; 4]>
+- [art.rs:two] pub(super) fn two(v: &str) -> Option<(f64, f64)>
+- [art.rs:join_and] pub(crate) fn join_and(items: &[&str]) -> String
+- [containers.rs:Reader::open] pub(super) fn open(&mut self, kind: Kind, hidden: bool) -> Result<(), String>
+- [containers.rs:Reader::add] pub(super) fn add(&mut self, node: Node, hidden: bool) -> Result<(), String>
+- [containers.rs:Reader::last_object] pub(super) fn last_object(&mut self) -> Option<&mut Node>
+- [containers.rs:Reader::new_node] pub(super) fn new_node(&mut self, kind: NodeKind, gs: &GState) -> Node
+- [containers.rs:Reader::end_container] pub(super) fn end_container(&mut self, what: &str, hidden: bool) -> Result<(), String>
+- [containers.rs:Reader::fill_apart] pub(super) fn fill_apart(&mut self, n: &mut Node) -> Option<Node>
+- [containers.rs:Reader::end_layer] pub(super) fn end_layer(&mut self) -> Result<(), String>
+- [containers.rs:Reader::note_unknown] pub(super) fn note_unknown(&mut self, w: &str, hidden: bool)
+- [containers.rs:Reader::begin_obj] pub(super) fn begin_obj(&mut self, hidden: bool) -> Result<(), String>
+- [containers.rs:Reader::end_mask] pub(super) fn end_mask(&mut self) -> Result<(), String>
+- [containers.rs:Reader::end_obj] pub(super) fn end_obj(&mut self) -> Result<(), String>
+- [containers.rs:Reader::reid] pub(super) fn reid(&mut self, n: &mut Node)
+- [containers.rs:Reader::unreadable] pub(super) fn unreadable(&mut self, what: &str, hidden: bool)
+- [containers.rs:Reader::mark_unread] pub(super) fn mark_unread(&mut self, what: String) -> bool
+- [containers.rs:Reader::unread_box] pub(super) fn unread_box(&mut self, what: &str, bounds: super::Rect, hidden: bool) -> Result<Option<NodeId>, String>
+- [containers.rs:Reader::check_symbols] pub(super) fn check_symbols(&mut self)
+- [containers.rs:Reader::drop_envelope_art] pub(super) fn drop_envelope_art(&mut self) -> bool
+- [containers.rs:Reader::shown] pub(super) fn shown(&self) -> bool
+- [containers.rs:Reader::in_mask] pub(super) fn in_mask(&self) -> bool
+- [containers.rs:Reader::end_blend] pub(super) fn end_blend(&mut self)
+- [containers.rs:Reader::end_envelope] pub(super) fn end_envelope(&mut self)
+- [containers.rs:drop_commented_copies] pub(super) fn drop_commented_copies(layers: &mut [Arc<Node>], hidden: &HashSet<NodeId>)
+- [containers.rs:close] pub(super) fn close(bp: &mut BezPath)
+- [directives.rs:Reader::push] pub(super) fn push(&mut self, v: V) -> Result<(), String>
+- [directives.rs:Reader::operands] pub(super) fn operands(&mut self) -> Vec<V>
+- [directives.rs:Reader::nums] pub(super) fn nums(vals: &[V]) -> Vec<f64>
+- [directives.rs:Reader::comment] pub(super) fn comment(&mut self, c: &[u8], hidden: bool) -> Result<(), String>
+- [directives.rs:Reader::reid_masks] pub(super) fn reid_masks(&mut self, n: &mut Node, depth: usize)
+- [directives.rs:Reader::take_head] pub(super) fn take_head(&mut self, mut vals: Vec<V>) -> Vec<V>
+- [directives.rs:MAX_CUSTOM_COLORS] pub(super) const MAX_CUSTOM_COLORS: usize = 1000
+- [directives.rs:symbol_art_member] pub(crate) fn symbol_art_member(n: &Node) -> Option<&Arc<Node>>
+- [directives.rs:symbol_registration] pub(super) fn symbol_registration(v: f64) -> Option<SymbolRegistration>
+- [document.rs:AiArtboard] pub(super) struct holding artboard name, rect, display flags (center_mark, cross_hairs, safe_areas), and par
+- [document.rs:TEXT_SLOT] pub(crate) const &str marker prefix for text object placeholder groups
+- [document.rs:slot_of] pub(crate) fn(&str option) -> Option<Option<u32>> extracting story index from a text slot name
+- [document.rs:slot_frame] pub(crate) fn(&str option) -> usize extracting frame index from a text slot name
+- [document.rs:LOOK_SLOT] pub(crate) const &str name for text slots drawn as an appearance look
+- [document.rs:artboards] pub fn(&[u8], &mut obj::Names) -> (Vec<(String, Rect)>, Option<usize>) extracting artboard rects/names and active index
+- [document.rs:active_artboard] pub fn(&[u8]) -> Option<usize> extracting CropAreaActive index from ArtboardArray context
+- [document.rs:PaletteSwatches] pub struct containing swatches, groups, patterns, and images read from a palette
+- [document.rs:palette] pub fn(&[u8], &[PatternDef], &mut obj::Names) -> Option<PaletteSwatches> reading palette swatches and referenced patterns
+- [document.rs:Brushes] pub struct containing brushes, patterns, images, and unread-brush note
+- [document.rs:brushes] pub fn(&[u8], &[PatternDef], &mut obj::Names) -> Option<Brushes> reading brush definitions and used patterns
+- [document.rs:graphic_styles] pub fn(&[u8], bool, &mut obj::Names) -> (Vec<GraphicStyle>, f64) reading graphic styles and large-canvas scale
+- [document.rs:Symbols] pub struct containing ordered (Symbol, SymbolRegistration) pairs, images, swatches, canvas_scale, and own_size
+- [document.rs:symbols] pub fn(&[u8], &mut obj::Names) -> Option<Symbols> reading symbol definitions, style links, images, and linked spot swatches
+- [document.rs:BindingRef] pub struct mapping a variable name to an optional target XML id
+- [document.rs:VariableRead] pub struct holding Variables, bindings, bindings_skipped, skipped, and present flag; includes pub fn note(&self) -> Option<String>
+- [document.rs:bindings_note] pub fn(usize) -> Option<String> formatting a note when variable bindings were skipped
+- [document.rs:variables] pub fn(&[u8], &mut obj::Names) -> VariableRead reading the variableSets library without full layer import
+- [document.rs:Reader::program_header] pub(super) fn merging author, ruler_units, names, and custom_colors from an outer PS header Reader
+- [document.rs:Reader::header_of] pub(super) fn(&[u8], NameEncoding) -> Reader<'_> parsing comment lines up to %%EndComments
+- [document.rs:Reader::art_dictionary] pub(super) fn(&mut self, &Obj) applying object metadata (tile marker, symbol registration/dynamic/overrides, blend roles, envelope art drop, opacity mask, text wrap, XML id, art name)
+- [document.rs:Reader::document] pub(super) fn(&mut self, &Obj) reading /Document variables, constraint data, AI Auto Rasterize settings, and ArtboardArray entries
+- [document.rs:Reader::page_in_doc] pub(super) fn(&self) -> Option<Rect> returning the primary page rect transformed into document space
+- [document.rs:Reader::ensure_space] pub(super) fn(&mut self) -> Affine computing and caching the art-space-to-document-space Affine transform
+- [document.rs:Reader::space] pub(crate) fn(&mut self) -> Affine returning the active coordinate transform (pattern, symbol/envelope, or document)
+- [document.rs:Reader::space_scale] pub(super) fn(&mut self) -> f64 returning the positive finite scale factor of Reader::space
+- [document.rs:Reader::image_space] pub(super) fn(&mut self) -> Option<Affine> returning the transform for placed image matrices
+- [document.rs:Reader::canvas_origin] pub(super) fn(&self) -> Option<Point> computing art-space origin relative to CANVAS_CENTRE from template bounds
+- [document.rs:Reader::finish] pub(super) fn(mut self) -> Result<Structure, String> finalizing document artboards, guides, brushes, swatches, styles, variables, symbols, and warnings
+- [document.rs:find_entry] pub(super) fn find_entry<'o>(o: &'o Obj, key: &str, depth: usize) -> Option<&'o Obj>
+- [graph.rs:Graph] pub(super) struct Graph (with pub(super) fields settings: bool, frames: usize)
+- [graph.rs:Reader::graph_record] pub(super) fn graph_record(&mut self, w: &str, vals: &[V], hidden: bool, ended: (bool, bool)) -> bool
+- [graph.rs:Reader::graph_plain] pub(super) fn graph_plain(&mut self)
+- [masks.rs:PER_LAYER] pub(crate) const PER_LAYER: &str
+- [masks.rs:MultiMask] pub(super) struct MultiMask
+- [masks.rs:Reader::multi_mask_op] pub(super) fn multi_mask_op(&mut self, w: &str) -> Result<(), String>
+- [masks.rs:Reader::end_layer_in_mask] pub(super) fn end_layer_in_mask(&mut self) -> Result<(), String>
+- [masks.rs:Reader::multi_mask_layer_starts] pub(super) fn multi_mask_layer_starts(&mut self) -> Result<(), String>
+- [masks.rs:Reader::multi_mask_go_on] pub(super) fn multi_mask_go_on(&mut self)
+- [masks.rs:Reader::multi_mask_container_ends] pub(super) fn multi_mask_container_ends(&self) -> Result<(), String>
+- [on_path.rs:Record] pub(super) struct holding parsed constraint IDs, pivot index, and rotation in degrees
+- [on_path.rs:OnPath] pub(super) struct storing parsed constraint records, Persistent ID-to-NodeId mappings, and per-node Tag metadata
+- [on_path.rs:Reader::constraint_data] pub(super) fn parsing up to MAX_RECORDS Objects on Path entries from a /Document Constraint Data array
+- [on_path.rs:Reader::constraint_art] pub(super) fn recording Persistent ID, KeyPath, ConstraintArtOrderId, and BBAccumRotation for the last non-layer object
+- [on_path.rs:apply] pub(super) fn attaching ObjectsOnPath extras to matching non-clip groups in a Document
+- [ops.rs:Reader::op] pub(super) fn op(&mut self, w: &str, hidden: bool) -> Result<(), String>
+- [ops.rs:Reader::keep_state] pub(super) fn keep_state(&mut self, state: (f32, BlendMode, bool, Knockout, bool))
+- [ops.rs:Reader::read_arrowheads] pub(super) fn read_arrowheads(&mut self)
+- [ops.rs:paints_apart] pub(super) fn paints_apart(look: &Node) -> bool
+- [ops.rs:path_rule] pub(super) fn path_rule(n: &Node) -> FillRule
+- [ops.rs:style_pattern] pub(super) fn style_pattern(name: &str, matrix: Option<[f64; 6]>, controls: &[f64], tiles: &HashMap<String, Rect>, v7: &HashSet<String>, names: &ShownNames, space: Affine) -> Option<Paint>
+- [ops.rs:appearance_from_art_style] pub(super) fn converting an ArtStyle into an Appearance
+- [ops.rs:StyleRead] pub(crate) struct holding a parsed art style's Appearance and flags (simple, image_warp, pathfinder, transparency)
+- [ops.rs:read_style_list] pub(crate) fn returning style names from an art style list section
+- [ops.rs:ParsedStyle] pub(crate) struct wrapping an ArtStyle for repeated evaluation
+- [ops.rs:parse_art_style] pub(crate) fn parsing a named art style from an %AI9_BeginArtStyles section
+- [ops.rs:read_parsed_style] pub(crate) fn evaluating a ParsedStyle with optional own_gradient into StyleRead
+- [ops.rs:parsed_moves_with] pub(crate) fn checking whether an object supports a ParsedStyle's outline-moving effects
+- [ops.rs:ascii85_follows] pub(super) fn identifying dictionary keys followed by ASCII85 comment data
+- [ops.rs:Dictionaries] pub(super) struct tracking open dictionary types with pass() to skip embedded ASCII85 data
+- [raster.rs:SMALL] pub(super) const u64 (1 << 25) pixel threshold for full-size image reading
+- [raster.rs:MAX_BYTES] pub(super) const u64 (512 << 20) max decoded sample + alpha bytes per image
+- [raster.rs:MAX_PIXELS] pub(super) const u64 (1 << 31) max pixels per image
+- [raster.rs:Limits] pub(super) struct with get() and for_channels() specifying target, pixels, and bytes caps
+- [raster.rs:with_image_limits] #[cfg(test)] pub(crate) fn overriding image limits on the current thread
+- [raster.rs:Shape] pub(super) struct describing XI raster dimensions/channels/bits/alpha with row(), lens(), and step()
+- [raster.rs:reduce] pub(super) fn block-averaging raster samples and optional alpha by step k
+- [raster.rs:gray1_png] pub(super) fn encoding 1-bit grayscale rows directly into a PNG byte vector
+- [raster.rs:push_hex] pub(super) fn decoding hex digits into a sample buffer up to max bytes
+- [raster.rs:end_hex] pub(super) fn flushing a trailing odd hex nibble into a sample buffer up to max bytes
+- [types.rs:PlacedPage] pub struct recording a placed PDF/.ai page reference (id, page, bounding, page_box, size)
+- [types.rs:LINKED_PLACEHOLDERS] pub const &str notice for linked pictures without saved previews
+- [types.rs:VERSIONED_UNENDED] pub const &str notice for unclosed %AI17_End_Versioned_Content blocks
+- [types.rs:NON_NATIVE_ART_UNREAD] pub const &str notice for unreadable /ForeignObject PDF content
+- [types.rs:NON_NATIVE_ART] pub const &str group name ("Non-native art") for /ForeignObject content
+- [types.rs:GRAPH_PLAIN] pub const &str notice for graphs imported as plain art
+- [types.rs:GRAPH_UNENDED] pub const &str notice for unclosed graph records
+- [types.rs:GState] pub(crate) struct holding PostScript/AI graphics state with Default and line_width()
+- [types.rs:MAX_NODES] pub(crate) const usize (4_000_000) object limit
+- [types.rs:BLEND_BUDGET] pub(crate) const usize (50_000) blend layout budget
+- [types.rs:FLIP] pub(crate) const Affine flipping y between art space and pattern space
+- [types.rs:MAX_SYMBOLS] pub(crate) const usize (4096) symbol definition limit
+- [types.rs:blend_name] pub(in super::super) fn returning effect blend name for Xy mode index
+- [types.rs:blend_mode] pub(in super::super) fn mapping Xy mode index to BlendMode
+- [types.rs:MAX_DEPTH] pub(super) const usize (256) nesting limit
+- [types.rs:MAX_SUBREADERS] pub(super) const usize (32) nested pattern/symbol reader limit
+- [types.rs:MAX_STACK] pub(super) const usize (1 << 20) operand stack limit
+- [types.rs:MAX_POINTS] pub(super) const usize (4_000_000) points per path limit
+- [types.rs:MAX_PIXELS] pub(super) const u64 (1 << 25) placed preview pixel limit
+- [types.rs:MAX_PLACED_ELSEWHERE] pub(super) const usize (4096) placed_elsewhere limit
+- [types.rs:MAX_SIDE] pub(super) const f64 (1e6) max document/artboard side in points
+- [types.rs:MAX_PATTERNS] pub(super) const usize (4096) pattern limit
+- [types.rs:MAX_LISTED] pub(super) const usize (4 * MAX_SYMBOLS) symbol list name limit
+- [types.rs:MAX_NOTE] pub(super) const usize (1024) path note char limit
+- [types.rs:MAX_TAGS] pub(super) const usize (64) object tags per object limit
+- [types.rs:MAX_TAG_TEXT] pub(super) const usize (64 * 1024) tag identifier/string byte limit
+- [types.rs:MAX_PLACED_FOLDER] pub(super) const usize (4096) relative placed folder byte limit
+- [types.rs:IMAGE_TOO_LARGE] pub(super) const &str notice for oversized omitted images
+- [types.rs:LARGE_IMAGES] pub(super) const &str label for oversized images
+- [types.rs:URL_TAG] pub(super) const &str ("AdobeURL") tag key
+- [types.rs:PLACED_PAGE] pub(super) const &str ("AI11 PlacedPDFPageIndex") dictionary key
+- [types.rs:PLACED_CROP] pub(super) const &str ("AI11 PlacedPDFCropTo") dictionary key
+- [types.rs:LINKED_PREVIEWS] pub(super) const &str notice for linked pictures showing saved previews
+- [types.rs:BLENDS] pub(super) const [BlendMode; 16] table of Xy blend modes
+- [types.rs:IGNORED] pub(super) const &[&str] list of no-op operators
+- [types.rs:SKIPPED] pub(super) const &[(&str, &str)] list of skipped begin/end section markers
+- [types.rs:GRAPH_OPS] pub(super) const &[&str] list of two-letter graph operators
+- [types.rs:line_width] pub(super) fn mapping non-positive widths to HAIRLINE
+- [types.rs:LayerAttrs] pub(super) struct holding parsed layer attributes
+- [types.rs:Kind] pub(super) enum classifying stack frames (Layer, Group, Wrap, Compound, Clip, Mask, Obj)
+- [types.rs:Frame] pub(super) struct holding container/dictionary frame state
+- [types.rs:PendingEnvelope] pub(super) struct tracking envelope state awaiting drawn art/XP
+- [types.rs:PatternHead] pub(super) struct holding pattern header name and tile rect
+- [types.rs:SymbolHead] pub(super) struct tracking symbol registration, dynamic flag, and omitted art state
+- [types.rs:BrushArtColors] pub(super) struct collecting spot/process color usage with keep_first()
+- [types.rs:Raster] pub(super) struct holding XN/XI raster operands and hex sample buffer
+- [types.rs:Place] pub(super) struct holding placed file operands, preview PNG, and folder state
+- [types.rs:PlacedTail] pub(super) struct holding placed image metadata awaiting following dictionary
+
+## Invariants
+- [art.rs:Reader::path_op] Enforces a per-path point budget: increments self.points and returns Err("a path has too many points") if self.points > MAX_POINTS; [art.rs:Reader::end_path_quietly] and [art.rs:Reader::paint] reset self.points to 0.
+- [art.rs:path_data] Preserves default PathData::from_bezpath anchor kinds unless subpath counts and per-subpath anchor counts match (transferring a closed subpath's closing anchor kind to its first anchor).
+- [art.rs:Reader::text_slot] Ignores StoryIndex when FreeUndo == 1.0 (naming the group LOOK_SLOT) and constrains StoryIndex/FrameIndex values to [0.0, u32::MAX as f64).
+- [art.rs:Reader::foreign_art] Skips non-native art inside symbol definitions (self.symbol.is_some()), requires ASCII85-decodable data, valid RTransform/Origin/Bounds, sane(art_box) with positive dimensions, and non-empty PDF art with positive bounding box dimensions.
+- [art.rs:Reader::paint] Records a ruler guide only when guide && op == "N" && !hidden && !clip && self.pattern.is_none(), the current frame is Kind::Layer(_), and the path is a single MoveTo + LineTo with finite coordinates.
+- [art.rs:Reader::image_from] Requires >= 11 numeric operands and a matrix array, non-zero dimensions, and bit depth in [1.0, 8.0]; checks Shape::step(&Limits::for_channels(channels)) and Shape::lens() before decoding/allocating, routing oversized images to [art.rs:Reader::too_large_image].
+- [art.rs:Reader::image_from] Clears self.cmyk_cache whenever its length exceeds 1 << 16, and routes images with k > 1, w * h > raster::SMALL, or 1-bit gray without image_mask or opacity through large_image.
+- [art.rs:Reader::add_raster] Requires a 6-element matrix, valid image_space(), finite affine coefficients, and xf.determinant().abs() >= 1e-12; [art.rs:Reader::alpha_mask] returns None if all alpha bytes are 255.
+- [art.rs:Reader::linked_image] Requires image dimensions in 1.0..=MAX_SIDE, bit depth in [1.0, 8.0], valid image_space(), finite affine coefficients, and xf.determinant().abs() >= 1e-12.
+- [art.rs:Reader::end_place] Skips placed files inside symbols, requires non-broken Place with matrix/bounds/preview/non-empty path and finite non-singular xf (determinant().abs() >= 1e-12), caps placed_elsewhere and unread_elsewhere at MAX_PLACED_ELSEWHERE, and tracks placed_tails per frame depth.
+- [art.rs:Reader::placed_page] Only re-keys the last placed image when tail.depth == self.frames.len(), tail.size has positive width and height, placed_page_number is an integer in 1.0..=u32::MAX as f64, and placed_crop is in 0.0..=5.0.
+- [art.rs:preview_png] Validates non-zero dimensions, w * h <= MAX_PIXELS, 32-bit depth, row >= w * 4, and verified input byte length ((h - 1) * row + w * 4 via checked arithmetic) before allocating pixel buffers.
+- [art.rs:relative_path] Rejects empty file names, absolute folders (leading '/', Windows drive ':', or '://'), and any control characters in folder or name.
+- [art.rs:sane] Requires all four Rect coordinates to be finite with abs() <= MAX_SIDE (same bound enforced by [art.rs:four]; [art.rs:two] enforces finite values).
+- [art.rs:Reader::stroke_last] Appends a StrokeLayer only when self.after_object is true and the last node in the top frame is a NodeKind::Path with no existing AppearanceItem::Stroke.
+- [art.rs:Reader::warn] Deduplicates warning strings and caps self.warnings at 64 entries.
+- [containers.rs:Reader::open] Enforces frame stack depth < MAX_DEPTH and resets (envelope_checks, dash_checks) = (0, 0) on Kind::Layer(_) when defs_only is true.
+- [containers.rs:Reader::add] Enforces self.nodes <= MAX_NODES and requires an active parent frame in self.frames, returning Err otherwise.
+- [containers.rs:Reader::end_container] Enforces matching container close tags ("U" -> Kind::Group, "*U" -> Kind::Compound, "*W" -> Kind::Wrap, else Kind::Clip) and preserves post-clip transparency fields while restoring prior graphics state on Kind::Clip.
+- [containers.rs:Reader::clip_first] Rejects nested clipping structures with Err when at + deepest > MAX_DEPTH or when at + deepest > vectorcraft_doc::MAX_DEPTH && at + flat <= vectorcraft_doc::MAX_DEPTH.
+- [containers.rs:Reader::compound] Normalizes compound path children to opacity 1.0, BlendMode::Normal, knockout_shape = false, visible = true, and locked = false while hoisting the last painted subpath's appearance, opacity, blend, knockout_shape, and fill rule.
+- [containers.rs:Reader::fill_apart] Splits fills off clipping paths into non-clipping nodes with fresh IDs and increments self.nodes via saturating_add by fill.count_with_masks() plus subpath anchor_count().
+- [containers.rs:Reader::end_mask] Requires closing inside a Kind::Obj frame and errors if a mask dictionary receives more than one art block (o.art.replace(art).is_some()).
+- [containers.rs:Reader::end_obj] Pops pending envelopes deeper than the closed dictionary frame and caps queued envelopes at crate::import::ai::envelope::MAX_PENDING.
+- [containers.rs:Reader::note_unknown] Caps unknown operator records at 16 entries in self.hidden_unread, self.unknown, and (via defer_to_mask) mask frame unread lists.
+- [containers.rs:Reader::unread_box] Only constructs a placeholder path node when super::art::sane(bounds) and bounds.area() > 0.0; otherwise records what in self.unsupported.
+- [containers.rs:Reader::symbol_instance] Requires finite affine coefficients, determinant abs >= 1e-12, and no dynamic overrides (overrides(o) searches nested Obj/Arr up to depth 8) to emit a live NodeKind::SymbolInstance.
+- [containers.rs:Reader::check_symbols] Runs once per reader (symbols_checked), transitively prunes symbols referencing missing/removed symbols, and rewrites remaining instance symbol names to document names.
+- [containers.rs:symbol_uses] Stops recursion at depth > MAX_DEPTH (same bound in [containers.rs:rename_uses]).
+- [containers.rs:Reader::end_envelope] Requires envelope_checks > 0, no unread node IDs in the envelope/drawn art, and drawn_alike verification before replacing drawn art with a live envelope; wait_for_type caps typed_envelopes at crate::import::ai::envelope::MAX_CHECKED.
+- [directives.rs:Reader::push] Rejects pushes when self.stack.len() >= MAX_STACK, returning Err.
+- [directives.rs:Reader::operands] Clamps the active frame's base to self.stack.len() before split_off so operand extraction cannot panic.
+- [directives.rs:Reader::comment] Consumes at most len.saturating_mul(2) hex digits for blend_record; processes header comments only when !self.header_done && self.frames.is_empty(); reads BeginArtStyles only at self.subreader_depth == 0; rewinds and warns with VERSIONED_UNENDED if an Alternate_Content block lacks End_Versioned_Content; clamps EndPlacedRelativePath stack indices to base..=self.stack.len() and discards folders exceeding MAX_PLACED_FOLDER.
+- [directives.rs:Reader::large_canvas_scale] Applies AI24_LargeCanvasScale only when parsed within 1.0..=100.0.
+- [directives.rs:Reader::note_comment] Caps notes at MAX_NOTE characters (decoding at most 4 * MAX_NOTE bytes at a valid UTF-8 boundary) and ignores AI5_NoteMore: when no note is active.
+- [directives.rs:Reader::custom_color] Caps header custom colors at MAX_CUSTOM_COLORS, requires 4 CMYK or 3 RGB components in 0.0..=1.0, rejects empty or duplicate names, and reserves accepted names in self.global_names.
+- [directives.rs:Reader::section] Tracks nested matching begin/end markers while skipping dictionaries and returns Err on EOF before the closing comment.
+- [directives.rs:Reader::define_pattern] Enforces pattern_tiles.len() < MAX_PATTERNS and subreader_depth < MAX_SUBREADERS, skips nested patterns/symbols, and keeps a pattern only when read whole with a valid positive-area tile and non-empty children ([directives.rs:Reader::keep_pattern]).
+- [directives.rs:legacy_pattern] Enforces MAX_LAYER_STRING (65,535 bytes) per string and MAX_LAYERS (65,536) layers; [directives.rs:Reader::pattern_layer] restricts layer color tokens to LAYER_COLOR_OPS and [directives.rs:Reader::run_string] requires balanced frames/marks and no open objects at the end of each layer string.
+- [directives.rs:Reader::define_symbol] Enforces subreader_depth < MAX_SUBREADERS and doc.symbols.len() + symbol_bounds.len() < MAX_SYMBOLS, skips definitions inside symbols/patterns or after symbols_checked, and keeps a symbol whole only when it has no open state, unread items, or pattern paints ([directives.rs:paints_pattern]), falling back to symbol_bounds if measurable.
+- [directives.rs:Reader::symbol_list] Records only the first symbol list outside symbols/patterns and caps entries at MAX_LISTED.
+- [directives.rs:Reader::plugin_object] Caps parsed brushes at brush::MAX_BRUSHES and increments brushes_unread on missing names, cap overflow, or parse errors.
+- [directives.rs:Reader::define_brush_art] Enforces brush_art_sections < brush::MAX_BRUSH_ART and subreader_depth < MAX_SUBREADERS, rejects brush art with warnings, unread/unsupported/unknown items, or embedded images, and keeps at most brush::MAX_BRUSH_ART_COLORS color entries.
+- [directives.rs:Reader::reid_masks] Bounds recursive traversal at depth > MAX_DEPTH (also in [directives.rs:paints_pattern] and [directives.rs:pair_ids]).
+- [directives.rs:ps_bytes] Rejects PostScript header strings exceeding MAX_STRING (4096 bytes) or lacking balanced parentheses.
+- [directives.rs:symbol_registration] Accepts only integer values in 1.0..=9.0, returning None otherwise.
+- [document.rs:typed] accepts only finite numbers and requires fract() == 0.0 unless type is "Real"; [document.rs:boolean] accepts only 0.0 or 1.0 for /Bool
+- [document.rs:display_options] restricts DisplayMark to 0.0..=u32::MAX as f64 and PAR to 0.1..=10.0
+- [document.rs:raster_settings] restricts dpi. to 1.0..=2400.0, padd to 0.0..=MAX_ADD_AROUND, and colr to {0, 4, 6}
+- [document.rs:text_wrap] requires finite numbers, AI11TextWrapInvert in {0.0, 1.0}, and clamps scaled offset to -1000.0..=1000.0
+- [document.rs:document] caps ArtboardArray parsing at 1000 items and skips rects that fail sane(r) or have area() <= 0.0
+- [document.rs:artboards_read] and [document.rs:finish] validate active_board indices against artboards.len() (finish additionally requires index > 0 since 0 is default)
+- [document.rs:reader_aside] zeroes envelope_checks and dash_checks so standalone artboard/variable scans do not consume check budgets
+- [document.rs:program_header] caps custom_colors at super::directives::MAX_CUSTOM_COLORS and deduplicates by name
+- [document.rs:art_dictionary] caps blend_roles at < 100_000 entries
+- [document.rs:palette] / [document.rs:brushes] / [document.rs:graphic_styles] / [document.rs:symbols] set defs_only = true; brushes, graphic_styles, symbols, and variables pre-scan for marker byte sequences before running Reader
+- [document.rs:beside] and [document.rs:free_swatch_name] deduplicate colliding pattern/swatch names by appending " 2", " 3", etc., bounded in beside to 2..=taken.len() + 2 and repointing pattern references in art
+- [document.rs:palette_swatches] prepends a [None] swatch (Paint::None) whenever the palette is non-empty and omits gradient/pattern swatches lacking definitions
+- [document.rs:count_brush_art_colors] iterates used brush art sorted by NodeId, adds spot colors before gradient stop spots, and caps distinct brought color names at brush::MAX_BRUSH_ART_COLORS
+- [document.rs:ensure_space] caches to_doc on first computation (defaulting top-left to (0.0, 792.0)); [document.rs:space_scale] falls back to 1.0 if scale is non-finite or <= 0.0
+- [document.rs:finish] returns Err if unknown or unsupported operators exist or doc.layers is empty, guarantees at least one artboard (falling back to art_bounds or 612x792), and calls doc.limit_depth_noting to break cyclic symbol instances
+- [document.rs:link_styles] Recursion stops when depth > MAX_DEPTH; graphic style ids are 1-based and linked only when g.id == *id, g.transparency_matches(n), and g.appearance_on(n).approx_eq(&appearance).
+- [document.rs:ruler_guide] Straight guide segments must align within GUIDE_TOLERANCE (0.01 pt) and match either canvas span (centre ± CANVAS_CENTRE) or a unique artboard edge-to-edge span.
+- [document.rs:take_ruler_guides] Recursion stops when depth > MAX_DEPTH and only inspects NodeKind::Layer nodes, appending converted RulerGuide nodes at the end of their layer's children.
+- [document.rs:find_holder] Dictionary lookup recursion stops when depth > 8.
+- [document.rs:read_variable_sets] Variable library parsing is bounded by MAX_LIBRARY_NODES (2_000_000), MAX_LIBRARY_VARIABLES (256), MAX_LIBRARY_BINDINGS (100_000), MAX_LIBRARY_DATASETS (1_000), MAX_LIBRARY_NAME (255 chars, trimmed, non-empty), and MAX_LIBRARY_BYTES (8 MiB); exceeding MAX_LIBRARY_NODES discards parsed state and returns an empty VariableRead with present: true and skipped: 1.
+- [document.rs:library_in_utf8] XML tree normalization and traversal ([document.rs:find_variable_sets], [document.rs:holds_values]) stop at depth > MAX_DEPTH (and *seen > MAX_LIBRARY_NODES in holds_values).
+- [document.rs:LibraryWalk::declarations] Redeclaring a variable name with a different VariableKind is rejected and counted in skipped/bindings_skipped.
+- [document.rs:LibraryWalk::value] VariableKind::Graph and VariableKind::Unknown dataset values are never read and return Err(()).
+- [graph.rs:Records::step] Graph records must strictly follow the Stage state machine order (Bounds -> Style -> Dialog -> Axis/AxisEnd(0..3) -> Widths -> Cells -> Done, plus Custom between Gt and GT); invalid operand shapes, out-of-range values, or stage mismatches return None and degrade the graph via graph_plain.
+- [graph.rs:Records::finish] Table and axis values are bounded by MAX_CELLS (2_600_000), MAX_CELL_TEXT (255), MAX_AFFIX (9 chars without control characters), MAX_TICK_MARKS (20), MAX_DIVISIONS (100.0), MAX_GRAPH_CATEGORIES, and MAX_GRAPH_SERIES; requires at least one numeric cell and an empty (0, 0) cell when both first_row and first_col are 1.
+- [graph.rs:Reader::graph_record] Live graph capture starts only on hidden %_Gs with empty vals outside patterns/symbols inside a Layer, Group, or Clip frame; closing the starting frame (depth < g.frames) or nesting Gs degrades the graph to plain art.
+- [graph.rs:Reader::graph_end] GraphSpec is attached only when a single non-clip Group was added to the starting frame, draws_axes finds stroked left and bottom edges within EDGE (0.01 pt), spec.rect lies within placed bounds (± EDGE), all series groups are uniquely tagged, and series_paints validates uniform per-series fill/stroke styling.
+- [masks.rs:Reader::define_multi_mask] Multi-layer mask operators (Mb/Mv -> Md/ME -> MB) must occur sequentially without nesting at matching frame depth > 0, require at least one clipping path between Mb and Md, and enforce self.nodes <= MAX_NODES when splitting fill_apart or cloning into layers ([masks.rs:Reader::wrap_masked]).
+- [masks.rs:Reader::multi_mask_container_ends] Containers and layers cannot cross a multi-layer mask boundary: closing a container at m.depth == self.frames.len() or ending a non-Layer frame in [masks.rs:Reader::multi_mask_layer_ends] returns Err("a group crosses a multi-layer mask").
+- [on_path.rs:MAX_RECORDS] Caps parsed Constraint Data records per file at 1000 in Reader::constraint_data
+- [on_path.rs:MAX_IDS] Rejects Constraint IDs arrays exceeding 10_000 entries or containing non-empty content in record
+- [on_path.rs:MAX_TAGGED] Stops recording object tags and IDs in Reader::constraint_art once on_path.tags reaches 100_000 entries
+- [on_path.rs:record] Accepts only Constraint Name "Adobe Align On Path" (NAME) with Constraint Verison 1.0, >= 2 IDs, only KNOWN Constraint Dict keys with empty content, IsEquiSpaced == 1.0, StartRangeFraction absent or 0.0, integer PivotPosition in 0.0..=8.0, finite Rotation, ObjectsOrder equal to 0..members, and ConstraintArtData containing exactly members empty items
+- [on_path.rs:Reader::constraint_art] Skips NodeKind::Layer nodes and non-finite BBAccumRotation angles
+- [on_path.rs:apply_one] Attaches ObjectsOnPath extras only if all IDs resolve uniquely in the document, the first ID has key_path == true and satisfies attachable_path, the parent is a non-clip NodeKind::Group without existing objects_on_path whose children match the record's exact ID set in order with key_path == false and finite angle/geometric_bounds, and measures each candidate group at most once; invalid or unmatched records leave groups unchanged as plain groups
+- [ops.rs:op] Array bracket nesting (self.marks.len()) is bounded by MAX_DEPTH, returning Err if exceeded; *w and *W reject non-empty operands with Err, and *w rejects nesting inside a Kind::Compound frame with Err.
+- [ops.rs:op] Placeholder NaN operands (--) are only accepted by Bh; when self.frames is non-empty and any other operator receives a NaN, it records an unknown "--" instead of executing.
+- [ops.rs:op] Stroke width (w) requires finite values >= 0.0, and stroke miter limit (M) requires finite values >= 1.0 clamped to 500.0.
+- [ops.rs:dash] Dash patterns (d) are kept only when non-empty, <= 64 entries, and all entries are finite and >= 0.0; non-finite dash offsets fall back to 0.0.
+- [ops.rs:object_tag] Object tags (XT) ignore empty identifiers, identifiers or values exceeding MAX_TAG_TEXT bytes, and tags outside an object or inside a pattern definition, and cap a.data at MAX_TAGS entries.
+- [ops.rs:pen_samples_op] self.pen_samples stops recording once its length reaches MAX_NODES.
+- [ops.rs:style_marker] self.warped_type and self.style_links are capped at MAX_NODES; live-warp image checks and corner-aligned dash checks are budgeted by self.envelope_checks and self.dash_checks respectively.
+- [ops.rs:pattern_xf] Pattern transforms require finite matrix coefficients and determinant().abs() >= 1e-12, returning None otherwise; [ops.rs:pattern_controls] requires exactly 9 finite numbers.
+- [ops.rs:draws_art] Recursive tree walks in [ops.rs:draws_art], [ops.rs:placed_paints], [ops.rs:moves_alike], [ops.rs:strokes], [ops.rs:no_guides], and [ops.rs:guides_reach_past] bound traversal depth by MAX_DEPTH.
+- [ops.rs:moves_with] Live distort.twist is accepted only when unstroked and |angle| <= MAX_STRAIGHT_TWIST (180.0) on straight paths/compounds (or 0.0 if guides reach past art) or <= MAX_TWIST (90.0) with no guides otherwise.
+- [ops.rs:styled] Rejects non-plain styles, symbol instances, containers with style items, invalid Pathfinder targets, unsupported outline-moving effects, stacked styles whose gradients/patterns are missing or duplicated in the drawn look, Art brushes with effects or on non-paths, and zigZag effects that fail draws_look_outline.
+- [ops.rs:heads_placed] Selects ArrowAlign::Tip or ArrowAlign::Extend only if painted_bounds matches look.visual_bounds() within (shift / 4.0).clamp(0.05, 0.5) pt, and rejects ambiguous matches when both align within tolerance and max head shift >= 0.2 pt.
+- [ops.rs:draws_look_outline] Compares flattened outlines within OUTLINE_TOLERANCE (0.25 pt) using OUTLINE_FLATNESS (0.025 pt) and OUTLINE_SPACING (0.125 pt), bounded by MAX_OUTLINE_PAIRS (4_000_000) distance checks and MAX_DEPTH recursion.
+- [ops.rs:stroke_layer] Rejects custom arrowheads whose scaled weight (layer.width * pct / 100.0) is below StrokeLayer::LEAST_ARROW_WEIGHT.
+- [ops.rs:Dictionaries::data_follows] Bounds tracked dictionary nesting in types to MAX_DEPTH (counting excess in deeper) so malformed nested dictionaries do not grow unboundedly.
+- [ops.rs:Dictionaries::pass] Stops ASCII85 skipping at ~> or section begin/end markers and records unended sections in no_end to avoid repeated linear scans.
+- [raster.rs:Limits::for_channels] Caps target pixels at vectorcraft_doc::cmyk::MAX_CMYK_PIXELS when channels == 4.
+- [raster.rs:target] Caps target pixels to (1u64 << 27).min(vectorcraft_doc::MAX_RASTER_ALLOC / 4) on wasm32, and (memory / 32).clamp(1 << 26, 1 << 28) (defaulting to 1 << 26) elsewhere.
+- [raster.rs:Shape::step] Uses checked integer arithmetic in row()/lens() and returns None on overflow or when pixels > limits.pixels (MAX_PIXELS = 1 << 31) or colour + alpha > limits.bytes (MAX_BYTES = 512 << 20); otherwise selects the smallest step k >= 1 keeping both sides <= MAX_SIDE (65_535) and reduced pixels <= limits.target.max(1).
+- [raster.rs:push_hex] Stops appending decoded bytes once out.len() >= max; end_hex appends a final padded nibble only if out.len() < max.
+- [types.rs:line_width] Non-positive stroke widths (w <= 0.0) resolve to HAIRLINE.
+- [types.rs:blend_mode] Out-of-range Xy blend indices default to BlendMode::Normal.
+- [types.rs:BrushArtColors::keep_first] Retains only the first definition of each spot name (spots before stop_spots) up to limit distinct names.
+- [types.rs:MAX_DEPTH] Bounds reader nesting, along with MAX_SUBREADERS, MAX_STACK, MAX_NODES, BLEND_BUDGET, MAX_POINTS, MAX_PIXELS, MAX_PLACED_ELSEWHERE, MAX_SIDE, MAX_PATTERNS, MAX_SYMBOLS, MAX_LISTED, MAX_NOTE, MAX_TAGS, MAX_TAG_TEXT, and MAX_PLACED_FOLDER.
+
+## Side Effects
+- [ops.rs:style_marker] Under #[cfg(test)], increments crate::import::ai::DASH_CHECKS_MADE (thread-local/cell counter) when evaluating corner-aligned dash appearances against drawn looks.
+- [raster.rs:Limits::get] Initializes a process-wide static OnceLock<u64> (TARGET) from vectorcraft_render::installed_memory().
+- [raster.rs:with_image_limits] Under #[cfg(test)], writes and clears thread_local! TEST_LIMITS (Cell<Option<Limits>>).
+
+## Verification
+- Run: `cargo test -p vectorcraft-eps`

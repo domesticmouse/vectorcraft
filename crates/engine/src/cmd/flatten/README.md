@@ -1,0 +1,135 @@
+# crates/engine/src/cmd/flatten
+
+## Overview
+The `crates/engine/src/cmd/flatten` package implements VectorCraft's transparency flattening pipeline, command handlers, option/preset management, and preview reporting across seven modules (`analysis.rs`, `apply.rs`, `commands.rs`, `compose.rs`, `options.rs`, `presets.rs`, and `report.rs`):
+
+- **Art analysis & grouping (`analysis.rs`)**: Converts art into plain filled shapes with outlined strokes and text (`Scratch::plain`, `outlined_text`), inspects image/effect/mask transparency and bounds (`see_through_images`, `draws_image`, `has_effects`, `masked`, `painted`, `reach`), and groups overlapping and paint-ordered objects (`overlapping`, `flatten_groups`) using sweep-line union-find and spatial-block partitioning.
+- **Compositing (`compose.rs`)**: Builds arrangement shape metadata (`Builder`, `Elem`, `Fill`, `Kind`) and evaluates per-region alpha, blend, overprint, and knockout compositing (`Composer::eval`).
+- **Planning & execution (`apply.rs`)**: Plans region subdivision, rasterization scaling/rendering, and clip/layer placement (`plan`), normalizes document-wide container transparency (`flatten_document`, `flatten_expanded`), and applies flattened vector regions and raster blobs to `Document` and `Selection` (`apply`).
+- **Options, presets, preview & commands (`options.rs`, `presets.rs`, `report.rs`, `commands.rs`)**: Defines and validates `FlattenOptions` and the `object.flattenTransparency` command; manages built-in and `.vcflattener` saved presets on `Session` (`presets_list`, `presets_save`, `presets_delete`, `presets_import`, `presets_export`); computes non-rasterizing `FlattenReport` previews and highlight art (`report`, `Session::flattener_report`, `preview`); and registers command descriptors (`specs`).
+
+## Interface
+- [analysis.rs:Scratch] pub(super) struct holding `doc: Document` and `brushes: Vec<vectorcraft_brush::Brush>`, with `pub(super) fn plain(&mut self, n: &Node) -> Node` to convert art into plain filled shapes with outlined strokes and text.
+- [analysis.rs:outlined_text] pub(crate) fn converting a text node to outlined art with `Knockout::Off`.
+- [analysis.rs:carry] pub(crate) fn copying name, opacity, blend, isolate, knockout_shape, opacity mask, and appearance effects.
+- [analysis.rs:see_through_images] pub(crate) fn returning keys of non-JPEG images with transparency.
+- [analysis.rs:draws_image] pub(crate) fn checking whether a visible node renders any image key (including color masks) in `keys`.
+- [analysis.rs:has_effects] pub(crate) fn checking for visible appearance or item-level effects.
+- [analysis.rs:masked] pub(crate) fn checking whether a node has an enabled opacity mask.
+- [analysis.rs:painted] pub(crate) fn computing visible visual bounds expanded by effect outsets.
+- [analysis.rs:reach] pub(crate) fn expanding `painted(n)` by 1.0 pt on all sides for antialiasing.
+- [analysis.rs:finite] pub(crate) fn validating that all rect coordinates are finite and `x0 <= x1 && y0 <= y1`.
+- [analysis.rs:overlapping] pub(crate) fn grouping touching/overlapping bounds via sweep-line union-find.
+- [analysis.rs:flatten_groups] pub(crate) fn grouping paint-ordered objects for transparency flattening.
+- [apply.rs:Plan] planning result for transparency flattening.
+- [apply.rs:Flat] flattened group representation in `apply.rs`.
+- [apply.rs:Area] region/area representation with `[apply.rs:Area::outline]` in `apply.rs`.
+- [apply.rs:Regions] subdivided regions representation in `apply.rs`.
+- [apply.rs:RegionFill] evaluated region fill representation in `apply.rs`.
+- [apply.rs:plan] transparency-flattening planner in `apply.rs`.
+- [apply.rs:Kept] kept-node helper/type in `apply.rs`.
+- [apply.rs:with_every_region] test helper in `apply.rs`.
+- [apply.rs:with_clips_ignored] test helper in `apply.rs`.
+- [apply.rs:opaque] opacity helper in `apply.rs`.
+- [apply.rs:has_transparent_tile_images] checks for transparent tile images in `apply.rs`.
+- [apply.rs:expand_transparent_tile_images] expands transparent tile images in `apply.rs`.
+- [apply.rs:flatten_document] flattens transparency across `Document` in `apply.rs`.
+- [apply.rs:flatten_expanded] flattens expanded document art in `apply.rs`.
+- [apply.rs:apply] applies planned flattening edits to `Document` and `Selection`.
+- [apply.rs:stroked] stroke-outlining helper in `apply.rs`.
+- [commands.rs:specs] exposes `CommandSpec` definitions for `object.flattenTransparency`, `flattener.preview`, and `flattener.presets.*`.
+- [compose.rs:Kind] pub(super) enum representing arrangement shape kind (Vector, Gradient, Other).
+- [compose.rs:Fill] pub(super) struct holding solid fill CMYK/RGB planes, paint, opacity, blend, and overprint.
+- [compose.rs:Elem] pub(super) struct representing an art element and its transparency/knockout properties.
+- [compose.rs:Builder] pub(super) struct with pub(super) fields (`shapes`, `kinds`, `clip_of`, `clip`, `cmyk`) and methods `elem`, `hidden`.
+- [compose.rs:Px] pub(super) type alias for `[f32; 4]` straight RGBA colour.
+- [compose.rs:CLEAR] pub(super) const `[0.0; 4]`.
+- [compose.rs:WHITE] pub(super) const `[1.0; 4]`.
+- [compose.rs:Composer] pub(super) struct with fields (`sources`, `top`, `plane`) and method `eval`.
+- [options.rs:FlattenOptions] pub struct holding flattener settings (`balance`, `line_art_ppi`, `gradient_ppi`, `text_to_outlines`, `strokes_to_outlines`, `clip_complex_regions`, `anti_alias`, `preserve_alpha`, `preserve_overprints`, skipped `no_transparency` and `keeps_colorize`).
+- [options.rs:FlattenOptions::PRESETS] pub const `[&'static str; 3]` (`high`, `medium`, `low`).
+- [options.rs:FlattenOptions::preset_label] pub fn returning display label for a built-in preset id.
+- [options.rs:FlattenOptions::preset] pub fn resolving a built-in preset by id or label.
+- [options.rs:FlattenOptions::builtin_presets] pub fn returning built-in `FlattenerPreset` list.
+- [options.rs:FlattenOptions::find_preset] pub fn resolving built-in or saved preset by name.
+- [options.rs:FlattenOptions::from_params] pub fn parsing options from JSON params with built-in presets.
+- [options.rs:FlattenOptions::for_export] pub fn building export flattener options from preset name and override options.
+- [options.rs:FlattenOptions::from_params_with] pub fn parsing and validating options against built-in and saved presets.
+- [options.rs:FlattenOptions::shows_transparency] pub(crate) fn checking whether a node shows transparency under these options.
+- [options.rs:FlattenOptions::counts_colorize] pub(crate) fn checking whether a colorized image counts as transparency.
+- [options.rs:FlattenOptions::draws_see_through_image] pub(super) fn checking whether a node draws a see-through image in `no_transparency` mode.
+- [options.rs:FlattenOptions::rasterize_all] pub(crate) fn checking whether region count exceeds balance threshold.
+- [options.rs:FlattenOptions::region_limit] pub(crate) fn returning max atomic regions before whole-group rasterization.
+- [options.rs:flatten] pub(super) fn command handler for `object.flattenTransparency`.
+- [presets.rs:FlattenerPreset] pub struct with `pub name` and `pub options` fields.
+- [presets.rs:PRESET_FORMAT] pub const `&str = "vcflattener"`.
+- [presets.rs:PRESET_EXTS] pub const `&[&str] = &[PRESET_FORMAT]`.
+- [presets.rs:saved_preset] pub(super) fn finding a saved preset by case-insensitive trimmed name.
+- [presets.rs:Session::flattener_presets] pub fn returning built-in plus saved flattener presets.
+- [presets.rs:Session::flattener_preset] pub fn finding a built-in or saved preset by id, label, or name.
+- [presets.rs:Session::flatten_options] pub fn resolving `FlattenOptions` from JSON params and session prefs.
+- [presets.rs:Session::new_preset_name] pub fn generating the next unused `"Flattener Preset N"` name.
+- [presets.rs:presets_list] pub(super) fn command handler listing built-in and saved presets.
+- [presets.rs:presets_save] pub(super) fn command handler creating or updating a saved preset.
+- [presets.rs:presets_delete] pub(super) fn command handler deleting a saved preset.
+- [presets.rs:presets_export] pub(super) fn command handler exporting presets as JSON text or file.
+- [presets.rs:presets_import] pub(super) fn command handler importing presets from path, text, or base64.
+- [report.rs:target_roots] pub(super) fn resolving visible, editable, non-clipping, non-ruler-guide root nodes in paint order.
+- [report.rs:Highlight] pub enum for Flattener Preview highlight modes with `ALL`, `id`, `label`, `parse`.
+- [report.rs:Overprints] pub enum for Flattener Preview overprint handling (`Preserve`, `Simulate`, `Discard`) with `ALL`, `id`, `label`, `parse`.
+- [report.rs:FlattenReport] pub struct holding `transparent`, `affected`, `patterns`, `strokes`, `text`, `complex`, `rasterized`, `vector` counts/lists and methods `objects`, `areas`, `counts`, `to_json`, `highlight_art`.
+- [report.rs:report] pub fn computing a `FlattenReport` for document roots without rendering raster tiles.
+- [report.rs:Session::flattener_report] pub fn running flattener preview report from command params.
+- [report.rs:preview] pub(super) fn command handler for `flattener.preview`.
+
+## Invariants
+- [analysis.rs:Scratch::plain] Leaves `NodeKind::PlacedDocument(_)` unexpanded, skips recursive child rewriting on `NodeKind::Compound { .. }`, and forces `Knockout::Off` on newly created container nodes (shared with [analysis.rs:outlined_text]).
+- [analysis.rs:see_through_images] Excludes `"image/jpeg"` blobs and includes only blobs where `has_transparency()` is true.
+- [analysis.rs:reach] Always inflates [analysis.rs:painted] bounds by `1.0` pt in both axes.
+- [analysis.rs:finite] Treats non-finite or inverted rectangles (`x0 > x1` or `y0 > y1`) as non-finite; [analysis.rs:sweep] excludes non-finite boxes from overlap joins and [analysis.rs:Blocks::new] excludes them from spatial blocks.
+- [analysis.rs:Sets::join] Always chooses the lower root index (`lo = a.min(b)`) as parent, and [analysis.rs:Sets::groups] emits groups ordered by first index with members in ascending index order.
+- [analysis.rs:sweep] Checks `vectorcraft_doc::cancel::check()?` every `4096` work units (same `4096` interval in [analysis.rs:Blocks::touching]), returning `Err(Cancelled)` on cancellation.
+- [analysis.rs:Blocks::SIZE] Partitions finite boxes into spatial blocks of `32` (`SIZE = 32`) in vertical strips sorted by center `x` then center `y`.
+- [analysis.rs:flatten_groups] Represents each group's stacking position by its highest-index member (`top[r]`); joins non-see-through objects only when `reach`es touch and stacking order would cross (`(i < k) != (ti < tk)`) or when `fringe > 0.0`, `tk < ti`, and `painted[i]` inflated by `fringe` touches `painted[k]`.
+- [apply.rs:plan] and [apply.rs:render_raster] check `vectorcraft_doc::cancel::check()?` before planning, per group, and after render calls so cancellation aborts via `Result` without partial document edits in `plan`.
+- [apply.rs:raster_scale] Bounds pixel-per-point scale using `MAX_PIXELS` and `(vectorcraft_render::MAX_RASTER_SIDE - 4.0)` with `.max(1.0)` dimension guards to avoid oversized rasters and zero division.
+- [apply.rs:render_raster] Inflates the raster rect and clip path by `1/scale`, clamps raster pixel dimensions to at least 1, forces opaque PNG alpha (`p[3] = 255`) when `no_transparency` is set with a clip and `!preserve_alpha`, and maps PNG encoding failures to `EngineError::Other`.
+- [apply.rs:flatten_group] Skips region subdivision when `balance <= 0.0 && !clip_complex_regions`, stops at `o.region_limit()` via `po::regions_within` (unless `every_region()` is enabled in tests), rasterizes whole reach if regions fail or exceed the balance threshold, and merges vector regions intersecting the raster bounds with area `> 1e-6` when `!clip_complex_regions`.
+- [apply.rs:region_fill] Returns `None` when composite alpha `< 0.5 / 255.0`, composites over `WHITE` unless `preserve_alpha` is true, and preserves source `Paint`/overprint only when `preserve_overprints` is true and composite color/alpha match within `1e-3` and `1e-4`.
+- [apply.rs:Lines::of] Requires `|xf.determinant()| >= 1e-12`, `!layout.on_path`, and more than one non-empty line band (`bands.len() > 1`).
+- [apply.rs:groups], [apply.rs:inside_and_under], and [apply.rs:place_of] keep groups ordered by first paint index and prevent flattened groups from leaving shared clip ancestors, differing `(printable, visible, template)` layer states, filled clip paths, or non-trivial compositing ancestors.
+- [apply.rs:flatten_expanded], [apply.rs:normalize_layer_transparency], and [apply.rs:sanitize_container_transparency] exclude template and invisible layers from flattening roots and, when `no_transparency` is `Some`, move or clear layer/container transparency so no container-level transparency remains on layers.
+- [apply.rs:apply] Clamps region node opacity with `fill.alpha.min(1.0)`, preserves ruler guides from flattened sublayers in their parent layer via `held_guides`, sorts output ids by `d.index_path`, and replaces `Selection` `sel` with the resulting ids.
+- [commands.rs:specs] Gates `object.flattenTransparency` and `flattener.preview` on `has_doc` and `flattener.presets.{list,save,delete,import,export}` on `always`.
+- [compose.rs:Builder::hidden] Assumes `sources` is sorted ascending and uses `binary_search` while walking `clip_of` chains.
+- [compose.rs:Composer::inside] Assumes `Composer::sources` is sorted ascending for `binary_search` membership checks.
+- [compose.rs:unpremul] Returns `CLEAR` when alpha `<= 0.0` and clamps unpremultiplied alpha with `q[3].min(1.0)`.
+- [compose.rs:Builder::elem] Skips invisible nodes and guide paths; a clipping group is omitted if its first child yields no `clip_outline`.
+- [options.rs:FlattenOptions::from_params_with] Enforces `balance` in `0.0..=100.0` and both `line_art_ppi` and `gradient_ppi` in `1.0..=2400.0`.
+- [options.rs:FlattenOptions::rasterize_all] Forces whole-group rasterization when `balance <= 0.0` or when `balance < 100.0` and `regions as f64 > 10f64.powf(balance / 20.0)`.
+- [options.rs:FlattenOptions::region_limit] Returns `None` when `clip_complex_regions` is true or `balance` is outside `(0.0, 100.0)`; otherwise floors `10f64.powf(balance / 20.0)`.
+- [options.rs:FlattenOptions] Marks `no_transparency` and `keeps_colorize` with `#[serde(skip)]` so they cannot be set via preset/command JSON.
+- [options.rs:flatten] Rejects empty target roots and skips `Session::edit` when `plan.flat` is empty and no `plan.work` item has changes.
+- [presets.rs:presets_save] Rejects empty `name`/`newName`, forbids modifying or colliding with built-in preset names, and rejects `newName` collisions with existing saved presets.
+- [presets.rs:presets_delete] Refuses to delete built-in presets or nonexistent saved presets.
+- [presets.rs:presets_export] Errors if the resolved preset list to export is empty.
+- [presets.rs:presets_import] Requires `PresetFile::format == PRESET_FORMAT` (`"vcflattener"`), validates each preset via `FlattenOptions::from_params` before mutating session prefs, and deduplicates names with `unique_name` unless `replace` is true.
+- [report.rs:target_roots] Expands layers to non-ruler-guide children, sorts/deduplicates by `index_path`, collapses nested selections via `roots_of`, and filters to visible, editable, non-clipping nodes.
+- [report.rs:report] Plans with `render = false`, skips invisible nodes and `Compound` child internals, and sorts `affected` by `doc.index_path`.
+- [report.rs:Session::flattener_report] Sets `preserve_overprints` to true only for `Overprints::Preserve` and defaults to all document layers when `ids` is omitted.
+- [report.rs:FlattenReport::highlight_art] Returns `None` when no objects or areas are highlighted; otherwise forces highlighted objects opaque in an isolated document copy.
+
+## Side Effects
+- [apply.rs:apply] and [apply.rs:raster_node] mutate the `Document` (inserting/removing nodes, allocating IDs, inserting encoded PNG/CMYK-TIFF `ImageBlob`s into `d.images`, re-parenting ruler guides) and update `Selection`.
+- [apply.rs:expand_transparent_tile_images] and [apply.rs:flatten_expanded] clone and mutate `Document` layers and pattern-expanded art.
+- [apply.rs:Lines::of] accesses the global font database via `vectorcraft_text::FontDb::global()`.
+- [apply.rs:EVERY_REGION], [apply.rs:CLIPS_IGNORED], [apply.rs:GUIDES_SEEN], and [apply.rs:KEPT_SEEN] define `#[cfg(test)]` `thread_local!` state mutated by test helpers and instrumentation hooks.
+- [commands.rs:specs] constructs `CommandSpec` descriptors wiring flattening, preview, and preset commands into the command registry.
+- [compose.rs:Builder::planes] reads global color management state via `vectorcraft_color::cms::active()` when `cmyk` is true.
+- [options.rs:flatten] reads global decode failure state via `vectorcraft_render::decode_failures()` and mutates the active document, selection, and text threads via `s.edit`, `apply`, and `crate::cmd::threads::leave_threads`.
+- [presets.rs:presets_save] and [presets.rs:presets_delete] mutate `Session::prefs.flattener_presets`.
+- [presets.rs:presets_import] reads a file from disk via `crate::cmd::fileio::read_file` when `path` is given and mutates `Session::prefs.flattener_presets`.
+- [presets.rs:presets_export] writes a JSON preset file to disk via `crate::cmd::fileio::write_file` when `path` is given.
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`

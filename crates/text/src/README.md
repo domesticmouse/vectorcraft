@@ -1,0 +1,356 @@
+# crates/text/src
+
+## Overview
+`crates/text/src` organizes the `vectorcraft-text` crate around `#![forbid(unsafe_code)]` (`lib.rs`) and three major subsystems plus supporting utilities:
+
+- **Font database, discovery, and glyph resources (`fontdb.rs`, `fontdb/`, `fontconfig.rs`, `suitcase.rs`, `craft_fonts.rs`, `embed.rs`, `bitmap.rs`, `colr.rs`, `svg_glyph.rs`)**: `FontDb` manages system/user font scanning (including Unix fontconfig XML directory discovery in `fontconfig.rs` and macOS resource-fork SFNT extraction in `suitcase.rs`), SFNT parsing, variable-font instancing, OpenType GSUB/alternate inspection (`alternates.rs`), recently-added tracking (`added.rs`), composite font lending/splitting (`composite.rs`), bundled/on-demand `craft-fonts` selection (`craft_fonts.rs`), license-aware font subsetting and `cmap`/SFNT serialization (`embed.rs`), and bounded caches for outlines, PNG bitmap strikes (`sbix`/`CBDT`), COLR v0/v1 colour glyphs with fallback rasterization (`colr.rs`), and registered OpenType SVG glyph readers (`svg_glyph.rs`).
+- **Shaping, OpenType features, and script rules (`shape.rs`, `features.rs`, `context_alternates.rs`, `harakat.rs`, `hyphen.rs`, `hyphen/`, `justify.rs`, `kashida.rs`)**: Resolves OpenType features and contextual alternate candidates (`features.rs`, `context_alternates.rs`), coalesces/splits style runs while preserving diacritic/GDEF mark cluster ownership (`harakat.rs`), shapes runs with optical kerning, vertical/Kinsoku/repeat-mark/unspaced-script handling, and `tsume`/ink-box adjustment (`shape.rs`), plans hyphenation across English, 11 bundled Indic pattern sets (`indic.rs`), 7 `craft-proof` languages (`proof.rs`), and user exceptions (`hyphen.rs`), and computes word/letter/glyph justification (`justify.rs`) and Arabic cursive kashida insertion (`kashida.rs`).
+- **Layout, composition, caching, and threading (`lib.rs`, `layout.rs`, `layout/`, `composer.rs`, `kept.rs`, `thread.rs`)**: Provides Knuth-Plass total-fit line composition (`composer.rs`), UAX #9 bidi resolution (`bidi.rs`), line breaking (`breaking.rs`), multi-region/area/path/vertical/CJK/warichu/ruby/fitted text layout (`layout/`, `layout.rs`), `TextLayout` caret/selection/hit-testing geometry and pixel snapping (`lib.rs`), a frame- and memory-bounded layout cache (`kept.rs`), and multi-frame threaded story merging and distribution (`thread.rs`).
+- **Editing and outline matching (`edit.rs`, `retype.rs`)**: Implements rich-text `TextRun` normalization, splicing, styling, and cluster/word navigation (`edit.rs`), as well as `RetypeIndex` glyph outline indexing, contour clustering, exact similarity-transform matching, budgeted tolerance-based near matching, and fill-equivalence verification (`retype.rs`).
+
+## Interface
+- [lib.rs:mod] Public modules: craft_fonts, edit, embed, hyphen, retype, thread, and test_fonts (under #[cfg(any(test, feature = "test-fonts"))]).
+- [lib.rs:pub_use] Re-exports crate-root API from bitmap (GlyphImage), context_alternates, craft_fonts, features, fontdb, hyphen, kept, layout, shape, svg_glyph, and vectorcraft_doc (TextObject, AreaFit, FirstBaseline, TextFlow, VerticalAlign, Composer).
+- [lib.rs:LayoutOptions] pub struct LayoutOptions (with Default): rows, columns, gutter, row_gutter, inset, first_baseline, first_baseline_min, vertical_align, flow, fit, composer, features.
+- [lib.rs:PositionedGlyph] pub struct PositionedGlyph with methods caret_offset, placed_image, placed_image_node, and placed_colour.
+- [lib.rs:GlyphBend] pub struct GlyphBend { pub s: f64, pub step: f64, pub advance: f64, pub rise: f64 }.
+- [lib.rs:LineInfo] pub struct LineInfo describing laid-out line metrics, byte/glyph ranges, trailing tracking, avail, and region.
+- [lib.rs:InlineGlyph] pub struct InlineGlyph { pub run: usize, pub byte: usize, pub glyph: usize, pub xf: Affine, pub bounds: Rect }.
+- [lib.rs:ListMarker] pub struct ListMarker { pub glyphs: Range<usize>, pub tab: usize, pub text: String }.
+- [lib.rs:TextLayout] pub struct TextLayout (with Default) and methods marker_of, marker_text, logical_point, physical_point, baselines, ink_bounds, ink_bounds_in, to_bezpath, line_of, snap_to_pixels.
+- [lib.rs:caret_position] pub fn caret_position(layout: &TextLayout, byte: usize) -> (Point, Point).
+- [lib.rs:hit_byte] pub fn hit_byte(layout: &TextLayout, p: Point) -> usize.
+- [lib.rs:byte_in_line] pub fn byte_in_line(layout: &TextLayout, li: usize, x: f64) -> usize.
+- [lib.rs:line_end] pub fn line_end(layout: &TextLayout, li: usize) -> usize; pub fn line_home(layout: &TextLayout, byte: usize) -> usize; pub fn line_end_of(layout: &TextLayout, byte: usize) -> usize.
+- [lib.rs:caret_vertical] pub fn caret_vertical(layout: &TextLayout, byte: usize, delta: i32, goal_x: f64) -> usize.
+- [lib.rs:selection_quads] pub fn selection_quads(layout: &TextLayout, a: usize, b: usize) -> Vec<[Point; 4]>.
+- [lib.rs:caret_horizontal] pub fn caret_horizontal(layout: &TextLayout, byte: usize, right: bool) -> usize; pub fn caret_horizontal_cluster(layout: &TextLayout, text: &str, byte: usize, right: bool) -> usize.
+- [lib.rs:paragraph_is_rtl] pub fn paragraph_is_rtl(text: &str, direction: Option<ParaDirection>) -> bool; pub fn char_is_rtl(text: &str, direction: Option<ParaDirection>, at: usize) -> bool; pub fn logical_order(visual: &str) -> Option<(Vec<usize>, bool)>.
+- [lib.rs:line_metrics] pub fn line_metrics(data: &[u8], index: u32) -> Option<(f32, f32, f32, f32)>.
+- [bitmap.rs:MAX_SIDE] pub(crate) const MAX_SIDE: u32 = 1024; pub(crate) const MAX_PNG_BYTES: usize = 2 * 4 * (MAX_SIDE as usize) * (MAX_SIDE as usize).
+- [bitmap.rs:GlyphImage] pub struct GlyphImage { pub blob: ImageBlob, pub width: u32, pub height: u32, pub xf: Affine } with pub fn rect(&self) -> Rect.
+- [bitmap.rs:has_colour_bitmaps] pub(crate) fn has_colour_bitmaps(font: &skrifa::FontRef<'_>) -> bool.
+- [bitmap.rs:glyph_image] pub(crate) fn glyph_image(font: &skrifa::FontRef<'_>, upem: f64, gid: u32) -> Option<GlyphImage>.
+- [colr.rs:ColourContent] pub(crate) enum ColourContent { Art(Arc<Node>), Image(Arc<GlyphImage>) }.
+- [colr.rs:has_colour_layers] pub(crate) fn has_colour_layers(font: &skrifa::FontRef<'_>) -> bool.
+- [colr.rs:has_colour_glyph] pub(crate) fn has_colour_glyph(font: &skrifa::FontRef<'_>, gid: u32) -> bool.
+- [colr.rs:colour_glyph] pub(crate) fn colour_glyph(font: &skrifa::FontRef<'_>, location: LocationRef<'_>, upem: f64, gid: u32, foreground: Color) -> (Option<ColourContent>, bool).
+- [svg_glyph.rs:SvgGlyphReader] pub type SvgGlyphReader = fn(document: &[u8], gid: u32, upem: f64, fill: Color, stroke: Option<Color>) -> Option<(Node, bool)>.
+- [svg_glyph.rs:set_svg_glyph_reader] pub fn set_svg_glyph_reader(reader: SvgGlyphReader).
+- [svg_glyph.rs:has_svg_glyphs] pub(crate) fn has_svg_glyphs(font: &skrifa::FontRef<'_>) -> bool.
+- [svg_glyph.rs:has_document] pub(crate) fn has_document(font: &skrifa::FontRef<'_>, gid: u32) -> bool.
+- [svg_glyph.rs:svg_glyph] pub(crate) fn svg_glyph(font: &skrifa::FontRef<'_>, gid: u32, upem: f64, fill: Color, stroke: Option<Color>) -> (Option<Arc<Node>>, bool).
+- [fontdb.rs:FontDb] pub struct FontDb.
+- [fontdb.rs:reexports] Re-exports public/crate types and functions from added, alternates, build, composite, dirs, face, glyph_pen, gsub, names, scan, stylistic_sets, traits, and wanted submodules.
+- [added.rs:RECENTLY_ADDED_WITHIN] pub const RECENTLY_ADDED_WITHIN: Duration = 30 days.
+- [added.rs:RecentlyAdded] pub struct RecentlyAdded { pub families: Vec<String>, pub recheck_at: Option<SystemTime> }.
+- [added.rs:FontDb::recently_added] pub fn recently_added(&self, now: SystemTime) -> RecentlyAdded.
+- [added.rs:recently_added_of] pub(crate) fn recently_added_of<'a, T>(...) -> RecentlyAdded.
+- [alternates.rs:GlyphAlternate] pub struct GlyphAlternate { pub gid: u32, pub feature: [u8; 4] }.
+- [alternates.rs:listed] pub(crate) fn listed(subs: &[Substitution], default: u32) -> Vec<GlyphAlternate>.
+- [alternates.rs:FontFace::alternates] pub fn alternates(&self, c: char) -> Vec<GlyphAlternate>.
+- [alternates.rs:FontFace::unencoded_glyphs] pub fn unencoded_glyphs(&self) -> std::sync::Arc<[u32]>.
+- [alternates.rs:FontFace::is_unlisted_alternate] pub fn is_unlisted_alternate(&self, c: char, gid: u32) -> bool.
+- [alternates.rs:FontFace::glyph_count] pub fn glyph_count(&self) -> u32.
+- [alternates.rs:FontFace::draws] pub fn draws(&self, choice: &GlyphChoice, c: char) -> bool.
+- [alternates.rs:FontFace::choice] pub fn choice(&self, c: char, gid: u32) -> GlyphChoice.
+- [fontconfig.rs:Places] pub(crate) struct Places { pub home: Option<PathBuf>, pub data_home: Option<PathBuf>, pub config_home: Option<PathBuf> }.
+- [fontconfig.rs:font_dirs] pub(crate) fn font_dirs(root: &Path, places: &Places) -> Vec<PathBuf>.
+- [fontconfig.rs:root] pub(crate) fn root() -> PathBuf.
+- [suitcase.rs:sfnt_resources] pub(crate) fn sfnt_resources(fork: &[u8]) -> Vec<&[u8]>.
+- [suitcase.rs:read_fonts] pub(crate) fn read_fonts(path: &Path) -> Vec<Vec<u8>>.
+- [suitcase.rs:is_suitcase] pub(crate) fn is_suitcase(path: &Path) -> bool.
+- [suitcase.rs:fork_len] pub(crate) fn fork_len(path: &Path) -> u64.
+- [suitcase.rs:fork_of] #[cfg(test)] pub(crate) fn fork_of(fonts: &[Vec<u8>]) -> Vec<u8>.
+- [craft_fonts.rs:CraftFont] pub struct CraftFont { pub family: &'static str, pub style: &'static str, pub scripts: &'static [&'static str], pub bytes: &'static [u8] } (with pub fn is_japanese, is_arabic, is_thai, is_georgian, is_mincho, is_gothic, is_bold).
+- [craft_fonts.rs:WebFont] pub struct WebFont { pub family: &'static str, pub style: &'static str, pub startup: bool, pub demand: bool, pub scripts: &'static [&'static str], pub url: &'static str, pub integrity: &'static str }.
+- [craft_fonts.rs:japanese_document_fonts] pub fn japanese_document_fonts() -> Vec<&'static CraftFont>.
+- [craft_fonts.rs:document_fonts] pub fn document_fonts() -> Vec<&'static CraftFont>.
+- [craft_fonts.rs:georgian_ui_fonts] pub fn georgian_ui_fonts() -> Vec<&'static CraftFont>.
+- [craft_fonts.rs:japanese_ui_fonts] pub fn japanese_ui_fonts(bold: bool) -> Vec<&'static CraftFont>.
+- [craft_fonts.rs:demand_script] pub fn demand_script(c: char) -> Option<&'static str>.
+- [craft_fonts.rs:demand_fonts] pub fn demand_fonts(fonts: &[WebFont], chars: impl IntoIterator<Item = char>) -> Vec<usize>.
+- [embed.rs:Embedding] pub enum Embedding { Subset, Whole, Forbidden } with pub fn from_fs_type(fs: u16) -> Self.
+- [embed.rs:EmbeddedFont] pub struct EmbeddedFont { pub data: Vec<u8>, pub cff: bool, pub subset: bool }.
+- [embed.rs:FontFace::embedding] pub fn embedding(&self) -> Embedding.
+- [embed.rs:FontFace::embed] pub fn embed(&self, chars: &[char]) -> Option<EmbeddedFont>.
+- [embed.rs:cmap] pub(crate) fn cmap(map: &[(u32, u16)]) -> Option<Vec<u8>>.
+- [features.rs:LIGATURE_TRACKING_LIMITS] pub const LIGATURE_TRACKING_LIMITS: (f64, f64) = (-20.0, 55.0).
+- [features.rs:MAX_FEATURE_VALUE] pub const MAX_FEATURE_VALUE: u16 = u16::MAX.
+- [features.rs:MAX_STYLE_FEATURES] pub const MAX_STYLE_FEATURES: usize = 256.
+- [features.rs:EXTRA_FEATURES] pub const EXTRA_FEATURES: [&str; 31].
+- [features.rs:OtFeatures] pub struct OtFeatures (with Default, from_tags, changes, to_tags, known_tag, tag_name, feature_value, set_extra, with_tags, pub(crate) resolve, pub(crate) proportional, pub(crate) proportional_vertical, pub(crate) resolve_vertical, pub(crate) resolve_fixed_width).
+- [features.rs:ligatures_suppressed_by] pub fn ligatures_suppressed_by(tracking: f64) -> bool.
+- [features.rs:explicit_ligatures] pub fn explicit_ligatures<S: AsRef<str>>(features: &[S]) -> bool.
+- [context_alternates.rs:is_alternate_feature] pub fn is_alternate_feature(tag: &str) -> bool.
+- [context_alternates.rs:alternate_changes] pub fn alternate_changes(features: &[String], tag: Option<&str>) -> Vec<String>.
+- [context_alternates.rs:ContextAlternate] pub struct ContextAlternate { pub gid: u32, pub feature: [u8; 4], pub apply: Option<String> }.
+- [context_alternates.rs:ContextAlternates] pub struct ContextAlternates { pub font_id: u32, pub default: u32, pub current: u32, pub alternates: Vec<ContextAlternate> }.
+- [context_alternates.rs:alternates_in_context] pub fn alternates_in_context(db: &FontDb, text: &TextObject, byte: usize) -> Option<ContextAlternates>.
+- [edit.rs:is_inline_text] pub fn is_inline_text(s: &str) -> bool.
+- [edit.rs:runs_len] pub fn runs_len(runs: &[TextRun]) -> usize.
+- [edit.rs:floor_char] pub fn floor_char(s: &str, b: usize) -> usize.
+- [edit.rs:style_at] pub fn style_at(runs: &[TextRun], byte: usize) -> CharStyle.
+- [edit.rs:insertion_style] pub fn insertion_style(runs: &[TextRun], start: usize, end: usize) -> CharStyle.
+- [edit.rs:normalize] pub fn normalize(runs: &mut Vec<TextRun>).
+- [edit.rs:replace_range] pub fn replace_range(runs: &mut Vec<TextRun>, start: usize, end: usize, insert: &str) -> usize.
+- [edit.rs:replace_range_styled] pub fn replace_range_styled(runs: &mut Vec<TextRun>, start: usize, end: usize, insert: &[TextRun]) -> usize.
+- [edit.rs:style_range] pub fn style_range(runs: &mut Vec<TextRun>, start: usize, end: usize, mut f: impl FnMut(&mut CharStyle)).
+- [edit.rs:slice_runs] pub fn slice_runs(runs: &[TextRun], start: usize, end: usize) -> Vec<TextRun>.
+- [edit.rs:prev_char] pub fn prev_char(s: &str, i: usize) -> usize; [edit.rs:next_char] pub fn next_char(s: &str, i: usize) -> usize.
+- [edit.rs:starts_line] pub fn starts_line(s: &str, i: usize) -> bool.
+- [edit.rs:caret_kerning_target] pub fn caret_kerning_target(s: &str, i: usize) -> Option<(Range<usize>, bool)>.
+- [edit.rs:prev_cluster] pub fn prev_cluster(s: &str, i: usize) -> usize; [edit.rs:next_cluster] pub fn next_cluster(s: &str, i: usize) -> usize.
+- [edit.rs:prev_word] pub fn prev_word(s: &str, i: usize) -> usize; [edit.rs:next_word] pub fn next_word(s: &str, i: usize) -> usize.
+- [edit.rs:word_at] pub fn word_at(s: &str, i: usize) -> Range<usize>; [edit.rs:paragraph_at] pub fn paragraph_at(s: &str, i: usize) -> Range<usize>.
+- [harakat.rs:is_harakat] pub(crate) fn is_harakat(c: char) -> bool; [harakat.rs:is_diacritic] pub(crate) fn is_diacritic(c: char) -> bool.
+- [harakat.rs:paint_only] pub(crate) fn paint_only(a: &CharStyle, b: &CharStyle) -> bool.
+- [harakat.rs:paint_only_mark_boundary] pub(crate) fn paint_only_mark_boundary(text: &str, at: usize, before: &CharStyle, after: &CharStyle) -> bool.
+- [harakat.rs:diacritic_mark_boundary] pub(crate) fn diacritic_mark_boundary(text: &str, at: usize, before: &CharStyle, after: &CharStyle) -> bool.
+- [harakat.rs:mark_classes] pub(crate) fn mark_classes(face: &FontFace) -> Option<ClassDef<'_>>.
+- [harakat.rs:own_chars] pub(crate) fn own_chars(raw: &[(u32, u32, i32, i32, i32)], by_char: &[(u32, u32, i32, i32, i32, i32)], end: usize, text: &str, is_gdef_mark: impl Fn(u32) -> bool) -> Vec<u32>.
+- [harakat.rs:harakat_ranges] #[cfg(test)] pub(crate) fn harakat_ranges(text: &str, range: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>>.
+- [harakat.rs:is_gdef_mark] #[cfg(test)] pub(crate) fn is_gdef_mark(face: &FontFace, gid: u32) -> bool.
+- [shape.rs:SGlyph] pub(crate) struct SGlyph (with is_space, break_after, is_soft_hyphen, is_letter, continues_tcy, continues_block).
+- [shape.rs:VAdjust] pub(crate) struct VAdjust; [shape.rs:InlineBox] pub(crate) struct InlineBox; [shape.rs:Tcy] pub(crate) struct Tcy; [shape.rs:Wari] pub(crate) struct Wari; [shape.rs:Punct] pub(crate) enum Punct (Opening, Closing).
+- [shape.rs:RunFaces] pub(crate) type RunFaces = [std::cell::OnceCell<Option<Arc<FontFace>>>].
+- [shape.rs:SOFT_HYPHEN] pub(crate) const SOFT_HYPHEN: char = '\u{00AD}'.
+- [shape.rs:joins] pub(crate) fn joins(script: Script) -> bool; [shape.rs:hyphen_glyph] pub(crate) fn hyphen_glyph(g: &SGlyph) -> SGlyph.
+- [shape.rs:no_line_start] pub(crate) fn no_line_start(c: char) -> bool; [shape.rs:soft_line_start] pub(crate) fn soft_line_start(c: char) -> bool; [shape.rs:no_line_end] pub(crate) fn no_line_end(c: char) -> bool; [shape.rs:punct] pub(crate) fn punct(c: char) -> Option<Punct>.
+- [shape.rs:is_unspaced_script] pub(crate) fn is_unspaced_script(c: char) -> bool; [shape.rs:unspaced_word_breaks] pub(crate) fn unspaced_word_breaks(text: &str) -> Vec<usize>.
+- [shape.rs:mark_word_ends] pub(crate) fn mark_word_ends(text: &str, start: usize, sg: &mut [SGlyph]); [shape.rs:keep_korean_words] pub(crate) fn keep_korean_words(sg: &mut [SGlyph]).
+- [shape.rs:keep_inseparable_pairs] pub(crate) fn keep_inseparable_pairs(text: &str, sg: &mut [SGlyph]); [shape.rs:keep_inseparable_sequences] pub(crate) fn keep_inseparable_sequences(text: &str, sg: &mut [SGlyph], sequences: &[String]).
+- [shape.rs:kinsoku_set_from] pub fn kinsoku_set_from(base: vectorcraft_doc::Kinsoku, name: &str) -> vectorcraft_doc::KinsokuSet; [shape.rs:inseparable] pub fn inseparable(a: char, b: char) -> bool.
+- [shape.rs:repeat_base] pub fn repeat_base(text: &str) -> Option<char>; [shape.rs:repeated_char] pub fn repeated_char(lead: Option<char>, before: &str, mark: char) -> Option<char>.
+- [shape.rs:is_hangul] pub(crate) fn is_hangul(c: char) -> bool; [shape.rs:is_cjk] pub(crate) fn is_cjk(c: char) -> bool.
+- [shape.rs:run_face] pub(crate) fn run_face(db: &FontDb, faces: &RunFaces, ri: usize, st: &CharStyle) -> Option<Arc<FontFace>>.
+- [shape.rs:style_metrics] pub(crate) fn style_metrics(face: Option<&FontFace>, st: &CharStyle) -> (f64, f64, f64); [shape.rs:cap_x_heights] pub(crate) fn cap_x_heights(face: Option<&FontFace>, st: &CharStyle) -> (f64, f64).
+- [shape.rs:spacing_scale] pub fn spacing_scale(st: &CharStyle, vertical: bool) -> f64; [shape.rs:line_start_space] pub fn line_start_space(text: &str, byte: usize, st: &CharStyle, vertical: bool) -> f64; [shape.rs:aki_space] pub fn aki_space(text: &str, byte: usize, st: &CharStyle, vertical: bool) -> (f64, f64).
+- [shape.rs:shape_range] pub(crate) fn shape_range(...); [shape.rs:shape_runs] pub(crate) fn shape_runs(...).
+- [shape.rs:warichu_alike] pub(crate) fn warichu_alike(a: &CharStyle, b: &CharStyle) -> bool; [shape.rs:tsume_shares] pub(crate) fn tsume_shares((lo, hi): (f64, f64), length: f64, tsume: f64) -> Option<(f64, f64)>; [shape.rs:painted_box] pub(crate) fn painted_box(db: &FontDb, g: &SGlyph) -> Option<kurbo::Rect>.
+- [shape.rs:SEQUENCE_LOOKUPS] #[cfg(test)] pub(crate) static SEQUENCE_LOOKUPS: std::cell::Cell<usize>; [shape.rs:repeat_scanned] #[cfg(test)] pub(crate) fn repeat_scanned() -> usize.
+- [hyphen.rs:Language] pub(crate) enum Language { None, English, Indic(u8), Proof(u8) } (with from_tag).
+- [hyphen.rs:is_word_char] pub(crate) fn is_word_char(ch: char) -> bool.
+- [hyphen.rs:MIN_WORD] pub const MIN_WORD: usize = 6; [hyphen.rs:MIN_BEFORE] pub const MIN_BEFORE: usize = 3; [hyphen.rs:MIN_AFTER] pub const MIN_AFTER: usize = 3.
+- [hyphen.rs:set_hyphenation_exceptions] pub fn set_hyphenation_exceptions(source: &str); [hyphen.rs:exceptions_generation] pub(crate) fn exceptions_generation() -> u64; [hyphen.rs:hyphenation_exceptions] pub fn hyphenation_exceptions() -> String.
+- [hyphen.rs:language_has_patterns] pub fn language_has_patterns(language: Option<&str>) -> bool.
+- [hyphen.rs:hyphen_points_for_language] pub fn hyphen_points_for_language(word: &str, opts: &HyphenationOptions, language: Option<&str>) -> Vec<usize>.
+- [hyphen.rs:hyphen_points] pub fn hyphen_points(word: &str) -> Vec<usize>; [hyphen.rs:hyphen_points_with] pub fn hyphen_points_with(word: &str, opts: &HyphenationOptions) -> Vec<usize>; [hyphen.rs:hyphen_points_in] pub fn hyphen_points_in(word: &str, opts: &HyphenationOptions, patterns: bool) -> Vec<usize>; [hyphen.rs:points_for] pub(crate) fn points_for(word: &str, opts: &HyphenationOptions, language: Language) -> Vec<usize>.
+- [hyphen.rs:hyphenate_word] pub fn hyphenate_word(word: &str) -> String.
+- [hyphen.rs:with_hyphenation_exceptions_for_test] #[cfg(test)] pub(crate) fn with_hyphenation_exceptions_for_test(source: &str, f: impl FnOnce()).
+- [indic.rs:TAGS] pub(super) const TAGS: [&str; 11] — Language tags for bundled Indic Liang patterns ("hi", "mr", "gu", "bn", "pa", "ta", "te", "kn", "ml", "or", "as").
+- [indic.rs:points] pub(super) fn points(word: &str, index: usize) -> Vec<usize>; [indic.rs:retain_boundaries] pub(super) fn retain_boundaries(word: &str, points: &mut Vec<usize>).
+- [proof.rs:TAGS] pub(super) const TAGS: [&str; 7] — Language tags delegated to craft-proof ("de", "pl", "pt", "it", "bg", "tr", "ru").
+- [proof.rs:available] pub(super) fn available(index: usize) -> bool; [proof.rs:points] pub(super) fn points(word: &str, index: usize) -> Vec<usize>.
+- [justify.rs:Flex] pub(crate) struct Flex { pub word: (f64, f64), pub letter: (f64, f64), pub glyph: (f64, f64), pub width: f64, pub scale: f64 } (with Default, stretch, shrink).
+- [justify.rs:is_word_space] pub(crate) fn is_word_space(g: &SGlyph) -> bool; [justify.rs:is_format_control] pub(crate) fn is_format_control(ch: char) -> bool.
+- [justify.rs:apply_desired] pub(crate) fn apply_desired(sg: &mut [SGlyph], j: &JustificationOptions, scale_glyphs: bool) -> Vec<Flex>.
+- [justify.rs:LineFit] pub(crate) struct LineFit { pub word: f64, pub letter: f64, pub glyph: f64, pub per_space: f64 } (with Default, space, letter, glyph_scale, glyph).
+- [justify.rs:fit_line] pub(crate) fn fit_line(flex: &[Flex], room: f64, spaces: usize, shrink_floor: f64) -> LineFit.
+- [kashida.rs:TATWEEL] pub(crate) const TATWEEL: char = '\u{0640}'; [kashida.rs:MAX_TATWEELS] pub(crate) const MAX_TATWEELS: f64 = 64.0.
+- [kashida.rs:tatweel] pub(crate) fn tatweel(g: &SGlyph) -> Option<(u32, f64)>.
+- [kashida.rs:plan] pub(crate) fn plan(text: &str, sg: &[SGlyph], line: Range<usize>, kind: Kashida, room: f64, allows: impl Fn(usize) -> bool) -> Vec<(usize, f64)>.
+- [composer.rs:Breakpoint] pub(crate) struct Breakpoint { pub end: usize, pub hyphen: f64 }.
+- [composer.rs:Params] pub(crate) struct Params { pub justify_last: bool, pub ragged: bool, pub tolerance: f64, pub uniform_from: usize, pub hyphen_limit: usize }.
+- [composer.rs:Exhausted] pub(crate) struct Exhausted.
+- [composer.rs:Measure] pub(crate) trait Measure (associated type State: Clone + PartialEq; methods first, line, may_widen).
+- [composer.rs:compose] pub(crate) fn compose(g: &[SGlyph], width: &dyn Fn(usize) -> f64, start_credit: &dyn Fn(usize) -> f64, end_credit: &dyn Fn(usize) -> f64, cands: &[Breakpoint], flex: &[Flex], p: &Params) -> Option<Vec<(usize, bool)>>.
+- [composer.rs:compose_with] pub(crate) fn compose_with<M: Measure>(g: &[SGlyph], measure: &mut M, start_credit: &dyn Fn(usize) -> f64, end_credit: &dyn Fn(usize) -> f64, cands: &[Breakpoint], flex: &[Flex], p: &Params) -> Option<Vec<(usize, bool)>>.
+- [layout.rs:layout] pub use driver::layout; [layout.rs:layout_with] pub use driver::layout_with; [layout.rs:drawn] pub use driver::drawn; [layout.rs:scaled] pub use driver::scaled; [layout.rs:fit_first_line] pub use driver::fit_first_line; [layout.rs:fit_source_lines] pub use driver::fit_source_lines; [layout.rs:decorations] pub use driver::decorations; [layout.rs:envelope_ink] pub use driver::envelope_ink; [layout.rs:layout_inputs] pub use driver::layout_inputs; [layout.rs:register_envelope_ink] pub use driver::register_envelope_ink.
+- [layout.rs:para_bidi] pub(crate) use bidi::para_bidi; [layout.rs:is_rtl] pub(crate) use bidi::is_rtl; [layout.rs:starts_bidi] pub(crate) use bidi::starts_bidi; [layout.rs:is_hanging_punctuation] pub(crate) use breaking::is_hanging_punctuation.
+- [layout.rs:fit_passes] #[cfg(test)] pub(crate) use driver::fit_passes; [layout.rs:layout_faces_per_call] #[cfg(test)] pub(crate) use driver::layout_faces_per_call; [layout.rs:layout_trying_each_start] #[cfg(test)] pub(crate) use on_path::layout_trying_each_start; [layout.rs:path_arrangements] #[cfg(test)] pub(crate) use on_path::path_arrangements.
+- [bidi.rs:para_bidi] pub(crate) fn para_bidi(text: &str, direction: Option<ParaDirection>) -> Option<BidiInfo<'_>>; [bidi.rs:starts_bidi] pub(crate) fn starts_bidi(c: char) -> bool; [bidi.rs:para_bidi_with] pub(crate) fn para_bidi_with<'a>(text: &'a str, direction: Option<ParaDirection>, set: &[(Range<usize>, ParaDirection)]) -> Option<BidiInfo<'a>>; [bidi.rs:is_rtl] pub(crate) fn is_rtl(bidi: Option<&BidiInfo<'_>>) -> bool; [bidi.rs:visual_order] pub(super) fn visual_order(bidi: Option<&BidiInfo<'_>>, paragraph_start: usize, line: Range<usize>, glyphs: &[SGlyph]) -> Vec<usize>.
+- [breaking.rs:KinsokuRules] pub(crate) enum KinsokuRules<'a> (with of, is_none, cannot_start, cannot_end, hangs, From<Kinsoku>); [breaking.rs:is_hanging_punctuation] pub(crate) fn is_hanging_punctuation(c: char) -> bool; [breaking.rs:Metrics] pub(super) struct Metrics (with of, max, union, first_baseline); [breaking.rs:Above] pub(super) struct Above; [breaking.rs:Pen] pub(super) struct Pen<'r> (with place, bottom, clears_above, settled); [breaking.rs:MAX_TOTAL_STEPS] pub(super) const MAX_TOTAL_STEPS: usize = 10_000_000; [breaking.rs:tab_advance] pub(super) fn tab_advance(...) -> (f64, &'t str).
+- [kept.rs:LayoutStamp] pub struct LayoutStamp (with LayoutStamp::now).
+- [kept.rs:keep_layout] pub fn keep_layout(t: &TextObject, stamp: LayoutStamp, layout: TextLayout); [kept.rs:take_kept_layout] pub fn take_kept_layout(t: &TextObject) -> Option<TextLayout>.
+- [kept.rs:KeptLayoutsFrame] pub struct KeptLayoutsFrame(()) (with begin and Drop).
+- [kept.rs:drop_kept_layouts] #[cfg(any(test, feature = "test-fonts"))] pub(crate) fn drop_kept_layouts().
+- [thread.rs:story] pub fn story(frames: &[&TextObject]) -> Vec<TextRun>.
+- [thread.rs:story_paras] pub fn story_paras(frames: &[&TextObject], later_wins: &[bool]) -> Vec<ParaStyle>; [thread.rs:story_paras_restyled] pub fn story_paras_restyled(frames: &[&TextObject], later_wins: &[bool], earlier_wins: &[bool]) -> Vec<ParaStyle>.
+- [thread.rs:Slice] pub struct Slice { pub runs: Vec<TextRun>, pub paras: Vec<ParaStyle>, pub list_count: u32, pub list_level_counts: Vec<u32>, pub continues: bool } (with Slice::list_counts).
+- [thread.rs:continued] pub fn continued(frames: &[&TextObject]) -> Vec<bool>.
+- [thread.rs:distribute] pub fn distribute(db: &FontDb, frames: &[&TextObject], runs: &[TextRun], paras: &[ParaStyle]) -> Vec<Slice>; [thread.rs:distribute_continuing] pub fn distribute_continuing(db: &FontDb, frames: &[&TextObject], runs: &[TextRun], paras: &[ParaStyle], continued: bool, list_count: u32) -> Vec<Slice>; [thread.rs:distribute_continuing_levels] pub fn distribute_continuing_levels(db: &FontDb, frames: &[&TextObject], runs: &[TextRun], paras: &[ParaStyle], continued: bool, mut counts: ListCounts) -> Vec<Slice>.
+- [retype.rs:MAX_FACES] pub const MAX_FACES: usize = 96; [retype.rs:MAX_GLYPHS_PER_FACE] pub const MAX_GLYPHS_PER_FACE: usize = 65_536; [retype.rs:MAX_GLYPHS] pub const MAX_GLYPHS: usize = 262_144; [retype.rs:MAX_ELEMENTS] pub const MAX_ELEMENTS: usize = 4096; [retype.rs:MAX_CANDIDATES] pub const MAX_CANDIDATES: usize = 16; [retype.rs:MAX_TOLERANCE] pub const MAX_TOLERANCE: f64 = 0.05; [retype.rs:MAX_NEAR_KEYS] pub const MAX_NEAR_KEYS: usize = 1024.
+- [retype.rs:GlyphMatch] pub struct GlyphMatch (with face, gid, ch, scale, angle, origin, residual, exact, contours, alts, alt_residuals, pose_residual, score, poses).
+- [retype.rs:Pose] pub struct Pose (with scale, angle, origin).
+- [retype.rs:RetypeIndex] pub struct RetypeIndex (with build, build_near, painted_agrees, faces, len, is_empty, matches, all_matches, matches_either_way, near_matches).
+- [retype.rs:NearKey] pub struct NearKey (with contours, compact); [retype.rs:near_key] pub fn near_key(path: &BezPath) -> Option<NearKey>.
+- [retype.rs:clusters] pub fn clusters(path: &BezPath) -> Vec<BezPath>; [retype.rs:parts_paint_alike] pub fn parts_paint_alike(shape: &BezPath, parts: &[BezPath], nonzero: bool, tolerance: f64) -> bool; [retype.rs:shape_key] pub fn shape_key(path: &BezPath) -> Option<u64>.
+
+### Subdirectories
+- [fontdb](./fontdb/README.md) — `crates/text/src/fontdb` implements `vectorcraft-text`'s font database, system/user font scanning and SFNT/suitcase header parsing, `FontFace` metrics and OpenType GSUB/stylistic-set/alternate inspection, variable-font instancing, composite font lending and run splitting, glyph outline/image/colour caching, and missing-font candidate matching.
+- [hyphen](./hyphen/README.md) — Provides `pub(super)` hyphenation candidate generators and boundary filters for 11 bundled Indic languages via a Liang pattern trie (`indic.rs`) and 7 languages backed by `craft-proof` (`proof.rs`).
+- [layout](./layout/README.md) — `crates/text/src/layout` implements the text layout engine for `vectorcraft-text`, covering bidi resolution, line breaking, multi-region/non-rectangular area flow, type-on-a-path layout, vertical/Mojikumi/warichu/ruby CJK typography, text fitting, decorations, and envelope ink bounds.
+
+## Invariants
+- [lib.rs:lib] Crate forbids unsafe code via #![forbid(unsafe_code)].
+- [lib.rs:PositionedGlyph::stops_along] Falls back to (extent, 0.0) when width <= 0.0 or non-finite, falls back non-finite width_start to 0.0, and maps endpoints to 0.0 and extent while placing interior ligature stops within width from the logical leading edge.
+- [lib.rs:PositionedGlyph::caret_offset] Returns 0.0 for byte <= self.byte or len == 0, linearly interpolates between stops_along stops (clamping byte span to >= 1), and returns extent past the final stop.
+- [lib.rs:PositionedGlyph::placed_image_node] Produces a Node with sentinel NodeId(u64::MAX) and composite transform to_doc * self.xf * image.xf.
+- [lib.rs:TextLayout::snap_to_pixels] Refuses to snap (returns false) for on_path or vertical layouts, sheared/rotated transforms (|b| > 1e-9 or |c| > 1e-9), or degenerate scales (|a| < 1e-12 or |d| < 1e-12), and only shifts glyphs with angle == 0.0 along with their matching InlineGlyphs.
+- [lib.rs:cluster_extent] Returns None for vertical or on_path layouts, groups contiguous glyphs with matching byte/len plus zero-length zero-advance kashida tatweel glyphs (excluding list markers), and requires finite min/max x bounds.
+- [lib.rs:hit_byte] Ignores off_path glyphs when any drawn glyph exists on a path, and for off-path layouts ranks lines by vertical distance rounded to 1/100 pt before horizontal column distance.
+- [lib.rs:caret_horizontal_cluster] Filters caret stops with text.is_char_boundary and unicode_segmentation::GraphemeCursor so horizontal movement stays on extended grapheme cluster boundaries.
+- [lib.rs:line_metrics] Clamps units_per_em to at least 1 at default axis location (LocationRef::default()).
+- [bitmap.rs:strikes] Restricts bitmap strike lookup to BitmapFormat::Sbix and BitmapFormat::Cbdt.
+- [bitmap.rs:glyph_image] Accepts only BitmapData::Png at Size::unscaled(), verifies PNG signature and IHDR dimensions (1..=MAX_SIDE), enforces png.len() <= MAX_PNG_BYTES, requires finite ppem_x/ppem_y >= 1.0 and finite origin coordinates, adjusts sbix top by -0.128 * upem, and rejects PNGs with compressed metadata chunks (iCCP, zTXt, or compressed/malformed iTXt).
+- [colr.rs:Tree::finish] Caps COLR glyph node trees at MAX_COLR_NODES (4096), total path elements across clips and fills at MAX_COLR_POINTS (1 << 20), and nesting depth at MAX_COLR_DEPTH (64); returns None if budgets are exceeded or if the root has no children and drew_nothing is false.
+- [colr.rs:colour_glyph] Returns (None, false) when glyph gid is absent or paint traversal errors; falls back to rasterization into ColourContent::Image whenever Tree::unsupported is set (e.g., sweep gradients, non-blend Porter-Duff CompositeMode values, fills outside a clip, non-concentric/invalid radial gradients, or repeating/reflecting gradients with missing stops or off-center radial starts).
+- [colr.rs:colour] Resolves palette index 0xFFFF to foreground with alpha 1.0, returns None for missing palette indices, and clamps combined alpha to 0.0..=1.0.
+- [colr.rs:non_negative_radii] Recasts radial gradients with negative radii onto the non-negative cone side and returns None if r0 == r1; Tree::paint rejects radial gradients where (r0 > 1e-6 && !concentric) || r1 <= r0 || (c0 - c1).hypot() >= r1 or stops fall outside 0.0..=1.0.
+- [colr.rs:raster] Scales fallback rasterization by (FALLBACK_PPEM / upem.max(1.0)).min(MAX_FALLBACK_SIDE / b.width().max(b.height())) (FALLBACK_PPEM = 256.0, MAX_FALLBACK_SIDE = 1024.0) and returns None for zero-area boxes, non-finite/non-positive scales, or zero pixel dimensions.
+- [svg_glyph.rs:set_svg_glyph_reader] Write-once registration via OnceLock::set; the first registered SvgGlyphReader wins and subsequent calls are ignored.
+- [svg_glyph.rs:svg_glyph] Returns (None, false) when glyph gid has no SVG document, no reader is registered, or the reader returns None.
+- [fontdb.rs:FontDb] Defines cache capacity limits OUTLINE_CACHE_MAX (50_000), IMAGE_CACHE_MAX (4_096), IMAGE_CACHE_BYTES (64 MiB), and CANONICAL_CACHE_MAX (4_096, cleared before inserting when full), and synchronizes internal tables via RwLock, Mutex, OnceLock, and AtomicU64.
+- [added.rs:recently_added_of] Excludes faces without creation time or dated after now, keeps only families whose newest file checked_add(RECENTLY_ADDED_WITHIN) >= now (or overflows), sorts newest-first then case-insensitive name then exact name, and computes recheck_at as the earliest future timestamp or expiration.
+- [alternates.rs:listed] Caps returned alternates at MAX_ALTERNATES (1024), deduplicates by gid, and includes the default glyph only when provided by the b"aalt" feature.
+- [alternates.rs:FontFace::unencoded_glyphs] Iterates 1..count (excluding .notdef glyph 0) and filters out all glyph ids mapped by cmap.
+- [alternates.rs:FontFace::draws] Validates choice.ch == c && choice.version == self.version && choice.gid < self.glyph_count() && choice.font == self.postscript_name().
+- [build.rs:make_face] Clamps upem to at least 1, falls back cap_height (0.72 * ascent) and x_height (0.5 * ascent) when missing or non-positive, and rejects non-finite or non-positive decoration metrics.
+- [build.rs:style_weight] Clamps W0–W9 style weights to >= 100.0 and defaults unrecognized style names to 400.0.
+- [fontconfig.rs:Reader::file] Enforces MAX_DEPTH (8), MAX_FILES (512, deduplicated via HashSet to prevent include cycles), MAX_FILE_BYTES (1 MiB, regular files only), and MAX_DIRS (256, deduplicated in order); in directories only reads sorted entries starting with an ASCII digit and ending with .conf.
+- [fontconfig.rs:Places::resolve] Resolves ~ only for current user (~ or ~/...), rejects relative <dir> paths without prefix="xdg" or prefix="relative", and filters out non-absolute results.
+- [fontconfig.rs:root] Accepts FONTCONFIG_FILE or FONTCONFIG_PATH only when absolute, defaulting to /etc/fonts/fonts.conf.
+- [suitcase.rs:collect] Caps resource fork parsing at MAX_TYPES (1 << 12), MAX_FONTS (256), and MAX_FORK (256 << 20 bytes) using checked arithmetic and slice .get, stopping cleanly on malformed headers or cap limits without panicking.
+- [suitcase.rs:is_suitcase] Returns true only on macOS (cfg!(target_os = "macos")) when path is a regular file with an empty data fork (len() == 0) and fork_len(path) > 0; returns false on other platforms.
+- [craft_fonts.rs:CraftFont::is_bold] Treats a style as bold iff crate::style_weight(self.style) >= 600.0.
+- [craft_fonts.rs:document_fonts_from] Returns craft-fonts faces in non-overlapping group order: Japanese (Mincho before non-Mincho, regular before bold via japanese_document_fonts_from), then Arabic, then Thai, then Georgian, then remaining faces in manifest order.
+- [craft_fonts.rs:japanese_ui_fonts] Filters for "Jpan" script and orders Gothic families first, then faces whose is_bold() matches bold.
+- [craft_fonts.rs:demand_script] Maps only Hangul blocks (U+1100..=U+11FF, U+3130..=U+318F, U+A960..=U+A97F, U+AC00..=U+D7FF, U+FFA0..=U+FFDC) to "Hang" and Devanagari/Vedic blocks (U+0900..=U+097F, U+1CD0..=U+1CFF, U+A8E0..=U+A8FF, U+11B00..=U+11B5F) to "Deva".
+- [craft_fonts.rs:demand_fonts] Returns unique indices in fonts slice order where f.demand is true and f.scripts matches any script returned by demand_script for chars.
+- [embed.rs:Embedding::from_fs_type] Maps OS/2 fsType bit 9 (0x0200) or restricted bit 1 (0x0002) without preview/editable bits (0x000c == 0) to Forbidden, bit 8 (0x0100) to Whole, and otherwise Subset.
+- [embed.rs:FontFace::embed] Returns None for Forbidden fonts or when subsetting fails on a variable-font named instance; falls back to whole-face sfnt only for non-instanced fonts.
+- [embed.rs:subset] Excludes glyph 0 (.notdef), sorts and deduplicates codepoints, and updates OS/2 first/last char range (bytes 64..68, clamped to u16::MAX).
+- [embed.rs:cmap] Returns None for empty mappings; builds Windows BMP format 4 subtable (with 0xffff closing segment) when 16 + 8 * bmp.len() <= u16::MAX, and adds format 12 when format 4 overflows or any codepoint >= 0xffff.
+- [embed.rs:sfnt] Sorts and deduplicates tables by Tag, rejects 0 tables or total padded size > MAX_FONT_BYTES (256 MiB), zeroes head checksumAdjustment (8..12) before summing, pads tables to 4-byte multiples, and writes head adjustment 0xb1b0_afba - total_checksum.
+- [features.rs:parse_tag] Rejects -tag=N, non-digit or >5-digit values, values > u16::MAX, =N on unknown tags or SWITCH_FEATURES (hkna, ital), and unknown tag names.
+- [features.rs:OtFeatures::resolve] Reads at most MAX_STYLE_FEATURES (256) entries per style; disables kern for manual kerning or width forms; suppresses liga/clig when finite tracking is outside LIGATURE_TRACKING_LIMITS ((-20.0, 55.0)) unless explicit_ligatures enables them; uses vert (not vrt2) and maps hkna to vkna when vertical; explicitly sets apkn=0 for monospaced width forms.
+- [features.rs:explicit_ligatures] Scans features in reverse so the last explicit liga/+liga/clig/+clig vs -liga/-clig tag determines the result.
+- [context_alternates.rs:is_alternate_feature] Accepts only OpenType tags whose OtFeatures::tag_name is "aalt", "salt", "swsh", or a known "ss.." stylistic set tag.
+- [context_alternates.rs:alternate_changes] Emits "-<tag>" once per active non-negated alternate feature differing from the target tag and appends tag only if its resulting feature value differs from features's current value.
+- [context_alternates.rs:alternates_in_context] Bounds context shaping to at most MAX_WORD (256) characters before and after the target character (stopping at whitespace or U+2028/U+2029), caps probed feature-value tags at MAX_CANDIDATES (512), skips value > 1 probing for SubstitutionKind::Single, omits substitutions when the shaped glyph covers multiple characters (len != ch.len_utf8()), and ranks applying tags in order salt < ssXX < swsh < aalt.
+- [edit.rs:floor_char] Clamps byte offset to s.len() and walks backward to a valid UTF-8 char boundary.
+- [edit.rs:normalize] Drops empty runs while guaranteeing at least one run remains, clears inline if text is not a single INLINE_CHAR, clears glyph_alternate if text does not start with c.ch, and never merges inline runs or runs carrying a glyph_alternate.
+- [edit.rs:insertion_style] Always clears glyph_alternate (None) on the resolved insertion CharStyle.
+- [edit.rs:replace_range_styled] Clamps and orders start..end onto char boundaries, preserves pre-splice insertion_style if deleting all text leaves runs empty, and normalizes runs.
+- [edit.rs:style_range] Clamps and orders start..end onto char boundaries; when a == b on empty text, mutates the existing empty run's style directly.
+- [edit.rs:caret_kerning_target] Returns None at the start of an empty line (EOF, '\n', or '\u{2028}'), kerning_before (true) at non-empty line starts, and kerning (false) after the preceding char elsewhere.
+- [harakat.rs:paint_only] Compares all CharStyle fields except kerning_before, aki_left, aki_right, tsume, features, diacritic_horizontal, diacritic_vertical, glyph_form, overprint_fill, overprint_stroke, stroke_cap, stroke_join, stroke_align, and style_name, while checking a's paint fields for reflexivity (NaN check).
+- [harakat.rs:own_chars] Returns empty Vec unless by_char matches raw in length, glyph id, x advance, x offset, and y offset; reassigns a later in-cluster char only when is_gdef_mark(r.0) and is_diacritic hold, otherwise falling back to cluster start r.1.
+- [shape.rs:SGlyph::is_space] Returns false when inline or wari is Some, matching only ' ', '\t', '\u{3000}', and '\u{2002}'..='\u{200B}'.
+- [shape.rs:SGlyph::continues_tcy] and [shape.rs:SGlyph::continues_block] Only return true for glyphs after their tate-chu-yoko or warichu block's first glyph (pen > 0.0).
+- [shape.rs:hyphen_glyph] Picks the first mapped glyph among ['-', '\u{2010}', SOFT_HYPHEN] (or 0), zeroes spacing/offset/vpal fields, clears inline/proportional, and sets byte = g.byte + g.len, len = 0, ch = '-'.
+- [shape.rs:keep_inseparable_pairs] and [shape.rs:keep_inseparable_sequences] Never mark across inline graphics, equal byte offsets, or non-contiguous glyph bytes (a.byte + a.len != b.byte); keep_inseparable_sequences caps sequence lookup length at *vectorcraft_doc::text::KINSOKU_SEQUENCE.end().
+- [shape.rs:kinsoku_set_from] Returns an empty KinsokuSet for Kinsoku::None; otherwise populates from BMP code points 0..=0xFFFF_u32 (omitting soft_line_start chars when Kinsoku::Soft), adds the 5 built-in inseparable pairs, and calls set.normalize().
+- [shape.rs:repeated_char] Requires a preceding non-repeat/non-\u{2028}/non-voicing-mark base char matching the mark's script (Han for '々', Hiragana 0x3041..=0x3096 for 'ゝ'/'ゞ', Katakana 0x30A1..=0x30F6 for 'ヽ'/'ヾ'), returning None otherwise.
+- [shape.rs:spacing_scale] Returns 1.0 in vertical type or when st.h_scale / 100.0 is non-finite or <= 0.0.
+- [shape.rs:aki] and [shape.rs:space_before] Clamp aki_left/aki_right to 0.0..=MAX_AKI, reject non-finite values to 0.0, and return 0.0 for space_before before '\n' or '\u{2028}'.
+- [shape.rs:outline_profile] Rejects glyph paths that are empty, exceed 512 elements, have non-finite or > 100_000.0 absolute bounding coords, or flatten to >= 8192 line segments.
+- [shape.rs:profile_correction] Requires finite positive em, upem, and target; rounds the optical correction to font units, enforces OPTICAL_FLOOR * target - narrowest (0.3 * target - narrowest) with OPTICAL_PULL = 0.6 and OPTICAL_FALLBACK_GAP = 0.08 * em, and clamps to [-OPTICAL_MAX_TIGHTEN * em, OPTICAL_MAX_LOOSEN * em] (-0.12 * em ..= 0.06 * em).
+- [shape.rs:shape_runs] Returns early on invalid or empty range; never merges inline-graphic spans with neighbors; restores logical byte order by sorting output glyphs by byte when any bidi level is RTL; and skips optical_pairs when feats.vertical is true.
+- [shape.rs:shapes_alike] Prevents coalescing runs when either glyph_alternate is Some, warichu_alike is false, or ligatures_suppressed_by(tracking) differs.
+- [shape.rs:inline_glyph] Clamps non-negative size, defaults non-finite v_scale to 1.0, ignores art.bounds with non-finite dimensions or height() <= 1e-9, and zeroes non-finite advance/tracking/aki/scale/baseline_shift values.
+- [shape.rs:ranged_features] Emits inclusive range.start..=range.end cluster ranges for harfrust::Feature::new and resets omitted base features to their OpenType defaults (on for kern, liga, clig, calt, apkn, vkrn, vapk; off otherwise).
+- [shape.rs:shape_segment] Recursively splits segments across optical/manual kerning ends, non-paint/non-diacritic cluster boundaries (!drawn_alike), ligated runs with a valid glyph_alternate, and chosen_at alternates differing from the shaped gid; accepts only ASCII alphanumeric/hyphen language tags up to 35 bytes; discards palt/vpal/kern comparison passes if glyph counts or IDs diverge (same_glyphs); and zeroes advance for SOFT_HYPHEN and '\u{2028}'.
+- [shape.rs:tsume_shares] Clamps tsume to 0.0..=MAX_TSUME (0.0 on NaN), returns None if lo, hi, or length are non-finite or length <= 0.0, and clamps lo and length - hi to 0.0..=length.
+- [shape.rs:painted_box] Returns None for inline boxes, soft hyphens, control characters, '\u{2028}', format controls, or non-finite/zero-sized bounds.
+- [hyphen.rs:Language::from_tag] Defaults None to "en" (Language::English), matches only the primary '-'-delimited subtag case-insensitively against "en", indic::TAGS, and proof::TAGS, and falls back to Language::None.
+- [hyphen.rs:points_for] Applies exceptions before word-length/character/case checks; rejects words with length <= words_longer_than, non-word chars (!is_word_char), all-uppercase non-combining chars, or initial uppercase when !opts.capitalized; clamps before/after to >= 1; filters Indic/Proof breaks (and their exceptions) through indic::retain_boundaries.
+- [hyphen.rs:store] Recovers from mutex poisoning using PoisonError::into_inner.
+- [indic.rs:Node::parse] Only processes whitespace-delimited patterns inside \patterns{ ... } blocks and strips % comments.
+- [indic.rs:Node::points] Pads word with . boundary sentinels, overlays maximum digit weights across trie matches, and emits only indices in 1..word.chars().count() with odd weights (w % 2 == 1).
+- [indic.rs:points] Out-of-bounds index values return an empty Vec<usize> without panicking.
+- [indic.rs:retain_boundaries] Retains only indices p satisfying 0 < p < count that sit on word.graphemes(true) boundaries, do not land on \u{200c}/\u{200d}, and do not immediately follow \u{200c}, \u{200d}, or Indic viramas (\u{094d}, \u{09cd}, \u{0a4d}, \u{0acd}, \u{0b4d}, \u{0bcd}, \u{0c4d}, \u{0ccd}, \u{0d4d}).
+- [proof.rs:available] Reports de, pl, pt, it available only when their Patterns slice is non-empty, while rule-based bg, tr, ru are always reported available.
+- [proof.rs:fits] Rejects words containing characters outside the target script: Latin/Inherited excluding \u{200c}/\u{200d} for de/pl/pt/it (plus '/'’' for tr), and NFC-normalized alphabetic characters in \u{0400}..=\u{052F} for bg/ru.
+- [justify.rs:apply_desired] Skips spacing/scaling for warichu blocks (wari.is_some()), non-word spaces, inline graphics, and U+2028; preserves aki outside word-space/glyph scaling; shifts trailing letter spacing onto U+200B zero-width spaces; disables glyph scaling when !scale_glyphs; clamps non-finite percentages/widths to 0.0 and flex ranges with .max(0.0).
+- [justify.rs:fit_line] Returns default LineFit when room is non-finite or 0.0; allocates room sequentially across word, letter, and glyph capacities, and places residual > 1e-9 onto per_space when spaces > 0, capping shrinkage at shrink_floor.max(0.0).
+- [justify.rs:LineFit::glyph_scale] Returns 1.0 when f.width <= 0.0 or extra == 0.0, preventing division by zero.
+- [kashida.rs:joined] Requires matching face.id(), matching RTL BidiLevel, contiguous bytes (a.byte + a.len == b.byte), cursive = true on both glyphs, Dual/Causing on a's last non-transparent char, and Dual/Right/Causing on b's first char.
+- [kashida.rs:plan] Returns empty Vec for Kashida::None or non-finite/<= 0.0 room; picks at most the last allowed joined letter pair with a valid tatweel per Arabic word; caps each length at kind.max_em() * units_per_em * sx, floors Kashida::Stylistic to whole tatweels capped at MAX_TATWEELS (64.0), and omits non-finite or <= 1e-6 lengths.
+- [composer.rs:compose_with] Returns Some(vec![]) for an empty glyph slice and returns None when total advance w[n] is non-finite, active breakpoints become empty or exceed MAX_ACTIVE (4096), measure.line returns Err(Exhausted), or backtracking exceeds n steps.
+- [composer.rs:compose_with] Filters candidate breaks to 0 < c.end < n plus paragraph end n, trims trailing SGlyph::is_space glyphs at breaks, clamps end_credit(t) to 0.0..=last_glyph_adv.max(0.0) (0.0 on hyphenated or empty breaks), and retains only the lowest-demerit path per (next_state, fitness, hyphens) tuple.
+- [composer.rs:compose_with] Applies p.hyphen_limit only to automatic hyphenation breaks (soft hyphens via SGlyph::is_soft_hyphen always remain valid breaks and increment the consecutive-hyphen counter), and skips non-final lines exceeding p.tolerance or having infinite stretch ratio.
+- [composer.rs:adjustment_ratio] Rejects ragged lines exceeding width + EPS (1e-6), scores ragged non-last lines against width * RAG_ZONE (1/6), and penalizes non-justified ragged last lines only when shorter than width * SHORT_LAST (1/3).
+- [layout.rs:continues_cluster] Requires both adjacent glyphs to have len > 0 and the same byte offset; list-marker glyphs (len == 0) never continue a cluster.
+- [layout.rs:ligature_carets] Requires c.len() == count and length > 0.0 (with all normalized carets strictly in (0.0, 1.0)) for upright glyphs, or advance > 0.0 (inverting 1.0 - x / advance when rtl) for horizontal glyphs.
+- [layout.rs:keep_lone_ligature_carets] Clears carets on any PositionedGlyph whose (byte, len) (with len > 0) appears more than once, so only single-glyph ligature clusters retain caret stops.
+- [layout.rs:Ctx::run_at] Binary-searches ordered runs via partition_point, falling back to b.checked_sub(1) and then index 0 when runs is non-empty, avoiding out-of-bounds indexing.
+- [layout.rs:Ctx::char_directions] Clamps run slices to r.start..r.end, skips empty or unannotated runs, stores offsets relative to r.start, and merges contiguous ranges sharing the same ParaDirection.
+- [layout.rs:Ctx::finish_shaping] Disables warichu stacking and warichu tate-chu-yoko flags when self.on_path is true, applies vpal proportional metrics only when g.tcy.is_none() and g.face.vertical_glyph(g.gid).is_some(), and snaps positive widths to whole points after tate-chu-yoko and upright cell sizing when system_layout || !fractional_widths.
+- [layout.rs:Ctx::prepend_marker] Returns 0 if para.list.is_none(), pr.is_empty(), pr.start has no matching run, or shaping yields no glyphs; marks all inserted marker and tab glyphs with byte: pr.start and len: 0, reverses the pre-period number glyphs when rtl, and places the tab before the marker for ListAlign::Right and after it otherwise.
+- [layout.rs:Ctx::emit] Skips font colour/image/outline extraction for soft hyphens, control chars, '\u{2028}', and is_format_control chars; clears rtl on emitted glyphs in vertical mode; computes pivot via local.inverse() only when local.determinant() is non-zero and finite (otherwise Point::ZERO); and takes self.upright_cluster on every call so only an immediately following glyph with g.len > 0, same byte, and same line shares the upright turn.
+- [layout.rs:Ctx::emit_kashida] Returns early when kashida::tatweel(g) is None; emits zero-length, zero-advance tatweel glyphs under the base cluster's run (run_index_at(g.byte)); and clamps Kashida::Stylistic tatweel count (len / t).round() to 1.0..=kashida::MAX_TATWEELS.
+- [bidi.rs:para_bidi] Returns None when direction is not RightToLeft and no character satisfies starts_bidi, skipping UAX #9 resolution.
+- [bidi.rs:para_bidi_with] Clamps embedding byte ranges to text bounds and non-overlapping order (a >= b skipped), and returns plain when set is empty or only LeftToRight in an LTR paragraph.
+- [bidi.rs:visual_order] Returns identity order when bidi is None or has no RTL, returns empty vec for empty glyphs, and saturates line start/end subtraction by paragraph_start.
+- [breaking.rs:Pen::place_at_least] Caps downward search at MAX_STEPS (100_000) per cell, halts and returns None when shared steps_left (budgeted up to MAX_TOTAL_STEPS = 10_000_000) reaches 0, and stops a cell on NaN or non-advancing baselines.
+- [breaking.rs:Pen::place] Caches no_room_for so words as wide or wider than a previously failing word skip re-searching narrower spans.
+- [breaking.rs:leader_outline] Returns an empty BezPath if leader width <= EPS or non-finite or from/to are non-finite, and clamps repeated copies to MAX_LEADER_COPIES (4096.0).
+- [kept.rs:Shelf::keep] Drops cached layouts if stamp != now or self.stamp != Some(now); refuses caching if bytes > KEPT_LAYOUTS_BUDGET (128 << 20), !counts_its_memory (gradients or glyph images/colour), or bucket len >= KEPT_LAYOUTS_PER_HASH (32); evicts oldest entries FIFO while self.bytes + bytes > budget.
+- [kept.rs:Shelf::take] Clears the shelf and returns None if self.stamp != Some(now); requires full TextObject equality (k.text == *text); take_kept_layout returns None when shelf.drawing == 0.
+- [kept.rs:Shelf::frame_done] Uses saturating_sub/saturating_add on drawing/frames and clears all kept layouts when drawing == 0 and either taken is true or frames >= KEPT_LAYOUTS_FRAMES (8).
+- [kept.rs:shelf] Recovers from mutex poisoning using PoisonError::into_inner.
+- [thread.rs:story] Concatenates all frame runs in order and merges adjacent compatible runs via crate::edit::normalize.
+- [thread.rs:story_paras_restyled] Preserves one ParaStyle per paragraph across frame boundaries: earlier frame styles win across splits unless later_wins[k] is true or the earlier non-empty frame ended on '\n' without earlier_wins[k], while empty frames preserve the preceding boundary state.
+- [thread.rs:Rest::after] Aligns split byte offsets down to UTF-8 character boundaries via floor_char, and [thread.rs:Rest::style] clears glyph_alternate whenever a run is cut past its start.
+- [thread.rs:fit] On overflowing area text, keeps trailing ' ' bytes and at most one '\n' at the end of the fitting prefix; on overflowing OnPath text, stops at the last placed line end.
+- [thread.rs:fit_rest] Uses doubling paragraph-prefix probing from MIN_MEASURE (512 bytes) only for area frames without min_scale() or OnPath frames satisfying path_starts_at_bracket; otherwise lays out the full remaining story.
+- [thread.rs:distribute_continuing_levels] Returns one Slice per frame, assigns all remaining bytes to the final frame, guarantees every Slice::runs has at least one run (inserting an empty styled run if empty), and propagates continues and ListCounts across frames.
+- [retype.rs:GlyphMatch::score] Returns 1.0 for exact matches, 0.0 for non-finite residuals, and (1.0 - self.residual / MAX_TOLERANCE).clamp(0.0, 1.0) otherwise.
+- [retype.rs:RetypeIndex::build_near_within] Caps indexed faces at MAX_FACES (96, deduplicated by face.id()), total indexed entries at MAX_GLYPHS (262,144), near-key filter entries at MAX_NEAR_KEYS (1024, with contours <= MAX_NEAR_CONTOURS = 8 and finite positive compact), near-check outline draws per face at MAX_NEAR_CHECKS / kept.len().max(1) (MAX_NEAR_CHECKS = 262,144), and near-matched entries per face at MAX_NEAR_GLYPHS / kept.len().max(1) (MAX_NEAR_GLYPHS = 32,768); sorts each contour-count bucket by sig.invariant.
+- [retype.rs:RetypeIndex::matches_read] Restricts exact matches to entries flagged exact within INVARIANT_SLACK (0.02) of shape invariant, Procrustes residual <= TOLERANCE (2e-3), deduplicated poses (angle diff >= 1e-6), and whole-outline agreement within first.spread * OUTLINE_TOLERANCE (5e-3); matches() truncates to MAX_CANDIDATES (16) ordered upright-first (|wrapped(angle)| < 1e-3), then residual, face index, and ch.
+- [retype.rs:RetypeIndex::matches_either_way] Tries shape.reverse_subpaths() only if matches_read(shape, shape) yields no matches.
+- [retype.rs:RetypeIndex::near_matches] Returns empty for NaN/<= 0.0 tolerance or exhausted near_work; clamps tolerance to MAX_TOLERANCE (0.05); bounds per-call work to NEAR_SHAPE_WORK (50,000,000) from the index-wide NEAR_WORK (2,000,000,000) budget, evaluates at most NEAR_FITS (256) proportion-ranked glyphs within NEAR_INVARIANT_SLACK (0.1), retains at most MAX_NEAR_POSES (8) poses per glyph, and caps output at MAX_CANDIDATES (16) per face via keep_per_face.
+- [retype.rs:near_key] Returns None for empty paths, paths with > MAX_NEAR_CONTOURS (8) contours, or non-finite/non-positive area / len^2.
+- [retype.rs:clusters] Returns empty if a path segment precedes any MoveTo or contour count exceeds MAX_CLUSTER_CONTOURS (1024); groups each contour under its smallest strictly-larger-area enclosing contour via up to MAX_CONTAINMENT_PROBES (8) winding checks.
+- [retype.rs:face_keys] Inspects at most MAX_GLYPHS_PER_FACE (65,536) mapped chars per face, excludes whitespace, control chars, and shape-symbol/PUA ranges (is_shape_symbol), and caches at most KEPT_KEYS (1 << 20) entries per FontDb generation.
+- [retype.rs:Flat::new] Rejects non-finite or <= 0.0 tolerance and returns None when flattened segments exceed MAX_OUTLINE_POINTS (8192), sampled check points exceed MAX_CHECKED_POINTS (65,536), or grid cell listings exceed Flat::MAX_LISTINGS (1 << 18).
+- [retype.rs:paints_alike] Returns false if any inner counter's convex-hull width is <= 3.0 * tol, flattening exceeds Flat::new caps, or any probe at 1.5 * tol or 3.0 * tol outside both outlines disagrees on painted fill.
+- [retype.rs:parts_paint_alike] Returns false if any outline exceeds Flat::new caps, if any two parts' bounding boxes overlap with positive area and min(width, height) <= 3.0 * tol, or if any probe disagrees between shape and the union of parts.
+- [retype.rs:contours] Returns None if path.elements().len() > MAX_ELEMENTS or contour count exceeds MAX_CONTOURS; converts straight curves via as_line, drops zero-length Line segments (start == end), merges continuing straight segments via runs_on (including wrap-around across a contour's start/end), and closes contours when last.distance(start) > 0.0.
+- [retype.rs:shape_key] Delegates to key_and_count and returns None when contours(path) is None or empty; computes deterministic 64-bit FNV-1a over contour count followed by each contour's segment count.
+- [retype.rs:measured] Returns None if bounding-box diagonal size is non-finite or <= 0.0 or contours(path) is None; sets arc-length accuracy to size * 1e-6 and drops contours whose total arc length is non-finite or <= size * 1e-9.
+- [retype.rs:signatures] Returns an empty Vec when measured(path) is None or there are no corners; selects contour start segments within size * 1e-7 of the maximum distance from the corner centroid (all ties if all_ties, else 1) and stops after at most MAX_VARIANTS loop iterations.
+- [retype.rs:sample] Samples n (SAMPLES) points per contour by arc length, centers points around their mean, and returns None if pts is empty or spread or total arc length is non-finite or <= 0.0.
+
+## Side Effects
+- [fontdb.rs:NEXT_ID] Defines global atomic counter static NEXT_ID: AtomicU32.
+- [fontdb.rs:modified] Queries filesystem metadata (std::fs::metadata) for font directory/file modification timestamps on non-wasm32 targets.
+- [added.rs:FontDb::recently_added] Calls read_catalog(), triggering system font cataloging via ensure_catalog() if not yet initialized.
+- [alternates.rs:FontFace::unencoded_glyphs] Lazily initializes FontFace::unencoded (and FontFace::name_owner initializes FontFace::named_chars) OnceLock caches.
+- [build.rs:make_face] Atomically increments the global NEXT_ID counter (AtomicU64::fetch_add).
+- [composite.rs:LENT] Thread-local RefCell<Vec<Loan>> mutated by FontDb::lend and LentCompositeFonts::drop, paired with global atomic NEXT_LOAN increments.
+- [composite.rs:FontDb::set_composite_font] Mutates self.composites RwLock, calls self.changed() (clearing family_cache/canonical_cache and incrementing self.generation), and calls test_fonts::font_change() under test/feature builds (same for remove_composite_font).
+- [composite.rs:FontDb::custom_lookup] Mutates self.custom_classes Mutex cache.
+- [fontconfig.rs:Reader::file] Performs filesystem reads via std::fs::read_dir, std::fs::metadata, and std::fs::read_to_string.
+- [fontconfig.rs:root] Reads FONTCONFIG_FILE and FONTCONFIG_PATH environment variables via std::env::var_os.
+- [suitcase.rs:is_suitcase] Reads filesystem metadata for path and (on macOS via [suitcase.rs:fork_len]) path.join("..namedfork/rsrc").
+- [suitcase.rs:read_fonts] On macOS, opens and reads path.join("..namedfork/rsrc") from the filesystem up to MAX_FORK bytes.
+- [craft_fonts.rs:include!] Reads compile-time OUT_DIR env var and embeds generated static CRAFT_FONTS / font metadata from OUT_DIR/craft_fonts.rs into the binary.
+- [svg_glyph.rs:set_svg_glyph_reader] Mutates process-global static READER: OnceLock<SvgGlyphReader> (read by [svg_glyph.rs:svg_glyph]).
+- [shape.rs:unspaced_word_breaks] Lazily initializes a function-local static LazyLock<icu_segmenter::LineSegmenterBorrowed<'static>> when text contains Thai, Lao, Khmer, or Myanmar characters.
+- [shape.rs:run_face] Populates OnceCell entries in faces: &RunFaces via db.style_face(st).
+- [shape.rs:optical_pairs] Queries glyph outlines via db.outline(face, gid) for optical kerning profiling.
+- [shape.rs:shape_segment] Queries FontDb glyph colour/image/outline caches (via tighten -> painted_box) and reads font shaping/mark-class tables on FontFace.
+- [shape.rs:keep_inseparable_sequences] and [shape.rs:repeat_base] Under #[cfg(test)], increment thread-local Cell<usize> counters SEQUENCE_LOOKUPS and REPEAT_SCANNED.
+- [hyphen.rs:store] Lazily initializes process-global static LOCK: OnceLock<Mutex<Exceptions>> and locks it on exception reads and writes.
+- [hyphen.rs:set_hyphenation_exceptions] Replaces the global Exceptions map and atomically increments EXCEPTIONS_SET (AtomicU64) with Ordering::Relaxed.
+- [hyphen.rs:with_hyphenation_exceptions_for_test] Mutates thread-local RefCell<Option<Exceptions>> (TEST_OVERRIDE) in #[cfg(test)] builds.
+- [indic.rs:SOURCES] Embeds 11 ../../patterns/hyph-*.tex pattern files into the compiled binary via include_str!.
+- [indic.rs:points] Lazily initializes and retains parsed pattern tries in a function-local static PATTERNS: OnceLock<Vec<Node>> on first invocation.
+- [kept.rs:LayoutStamp::now] Reads global FontDb::global() generation/system-fallback state and crate::hyphen::exceptions_generation().
+- [kept.rs:shelf] Lazily initializes and locks process-global static SHELF: LazyLock<Mutex<Shelf>>, mutated by keep_layout, take_kept_layout, KeptLayoutsFrame::begin, KeptLayoutsFrame::drop, and drop_kept_layouts.
+- [driver.rs:register_envelope_ink] Registers envelope_ink and layout_inputs globally via vectorcraft_doc::live::set_type_ink.
+- [driver.rs:envelope_ink] Reads global font state via FontDb::global().
+- [driver.rs:layout_inputs] Reads global font and hyphenation exception generations via FontDb::global().generation() and crate::hyphen::exceptions_generation().
+- [driver.rs:drawn] Reads FontDb::global() when Shrink Text to Fit or Dynamic Text is enabled.
+- [driver.rs:layout_with] Increments the test layout counter via crate::test_fonts::count_layout() under #[cfg(any(test, feature = "test-fonts"))].
+- [driver.rs:FIT_PASSES] Mutates and reads thread-local Cell<usize> FIT_PASSES during Dynamic Text passes in #[cfg(test)] builds.
+- [thread.rs:fit] Under #[cfg(test)], mutates thread-local Cell<usize> FIT_BYTES (and [thread.rs:copy_to_measure] mutates PROBE_COPIED).
+- [retype.rs:RetypeIndex::near_matches] Atomically mutates self.near_work (AtomicU64) via compare_exchange_weak and fetch_add to track and refund the index-wide near-matching comparison budget.
+- [retype.rs:face_keys] Lazily initializes and locks a global static KEPT: OnceLock<Mutex<KeptKeys>> cache of face glyph keys, clearing it whenever db.generation() changes.
+- [retype.rs:RetypeIndex::build_near_within] Calls db.outline_uncached(face, gid) to load glyph outlines directly from FontDb without populating the shared outline cache (same in face_keys).
+
+## Verification
+- Run: `cargo test -p vectorcraft-text`

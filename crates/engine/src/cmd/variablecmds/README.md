@@ -1,0 +1,48 @@
+# crates/engine/src/cmd/variablecmds
+
+## Overview
+`crates/engine/src/cmd/variablecmds` provides dataset and variable library import/export commands along with SVG embedded variable-library helpers across two modules. `csv.rs` implements `dataset.import` (`dataset_import`) and `dataset.export` (`dataset_export`), handling CSV/TSV delimiter detection, UTF-8/UTF-16/Windows-1252 decoding (`utf16_order_without_mark`), strict row/column/byte limits, `#`/`@`/`%` typed header prefixes, and `%`-prefixed external graph data file loading. `library.rs` implements `variable.loadLibrary` (`load_library`), `variable.saveLibrary` (`save_library`), and `svg_library`/`give_svg_library`, enforcing XML structural, entity-expansion, and size limits while parsing/serializing variable sets and binding SVG text variables to document nodes.
+
+## Interface
+- [csv.rs:MAX_GRAPH_CSV] pub(super) const MAX_GRAPH_CSV: usize = 256 * 1024
+- [csv.rs:utf16_order_without_mark] pub fn utf16_order_without_mark(bytes: &[u8]) -> Option<bool>
+- [csv.rs:dataset_import] pub(super) fn dataset_import(s: &mut Session, p: &Value) -> Result<Value> (command "dataset.import")
+- [csv.rs:dataset_export] pub(super) fn dataset_export(s: &mut Session, p: &Value) -> Result<Value> (command "dataset.export")
+- [library.rs:Library] pub(crate) struct Library with pub(crate) fn elements(&self) -> std::collections::HashSet<String>
+- [library.rs:svg_library] pub(crate) fn svg_library(svg: &str) -> Option<Result<Library>>
+- [library.rs:give_svg_library] pub(crate) fn give_svg_library(doc: &mut Document, lib: Library, found: &HashMap<String, NodeId>) -> Option<String>
+- [library.rs:load_library] pub(super) fn load_library(s: &mut Session, p: &Value) -> Result<Value> (command "variable.loadLibrary")
+- [library.rs:save_library] pub(super) fn save_library(s: &mut Session, p: &Value) -> Result<Value> (command "variable.saveLibrary")
+
+## Invariants
+- [csv.rs:MAX_CSV_BYTES] Input and exported CSV payloads are capped at 1_048_576 bytes (datasets_csv_bytes, dataset_export), [csv.rs:MAX_CSV_ROWS] data rows at 1_000 (parse_datasets_csv allows at most MAX_CSV_ROWS + 1 non-blank rows including the header; dataset_export rejects > MAX_CSV_ROWS datasets), and [csv.rs:MAX_CSV_COLS] columns/variables at 256 (parse_datasets_csv and dataset_export).
+- [csv.rs:MAX_GRAPH_CSV] Graph variable CSV values are capped at 256 * 1024 bytes (cell_to_value, graph_file_value), and [csv.rs:MAX_GRAPH_FILES_TOTAL] total bytes across `%` graph file imports (each unique file's raw bytes once plus each cell's parsed graph CSV) are capped at 256 * 1_048_576 bytes.
+- [csv.rs:datasets_csv_bytes] Requires one of `path`, `data`, `dataBase64`, or `csv`; decodes `dataBase64` with `vectorcraft_format::base64_decode` and rejects inputs larger than `MAX_CSV_BYTES`.
+- [csv.rs:datasets_csv_text] BOM-marked UTF-16 (`0xFF 0xFE` / `0xFE 0xFF`) and UTF-8 (`0xEF 0xBB 0xBF`) binary CSV payloads (`path` or `dataBase64`) must decode strictly; bytes with NULs and no BOM are rejected unless [csv.rs:utf16_order_without_mark] determines an unambiguous UTF-16 order (even-byte chunks, >= half containing NUL, unambiguous `\n`/`\r` order or zero-byte position heuristic) and `utf16_without_mark` decoding yields no `\0`; otherwise non-UTF-8 bytes fall back to `windows_1252`, while `data`/`csv` text inputs must be valid UTF-8.
+- [csv.rs:parse_datasets_csv] Strips an optional leading U+FEFF, treats input as tab-separated via `tab_separated` only when the first non-blank line has an unquoted tab and no unquoted comma, rejects unclosed quotes, enforces `<= MAX_CSV_COLS` columns and `<= MAX_CSV_ROWS + 1` non-blank rows, and skips rows whose cells are all blank and unquoted.
+- [csv.rs:header_variable] Maps `#`, `@`, and `%` header prefixes to Visibility, Image, and file-backed Graph variables (unprefixed defaults to Text for new variables), requires non-empty names `<= MAX_NAME` characters, and rejects kind conflicts with existing or prior-column variables.
+- [csv.rs:graph_file_value] Rejects relative paths when `base` is absent, resolves paths via `crate::cmd::fileio::document_path`, caps each file at `MAX_GRAPH_DATA_FILE` bytes and its parsed CSV at `MAX_GRAPH_CSV` bytes, and caches reads by resolved path while summing against `MAX_GRAPH_FILES_TOTAL`.
+- [csv.rs:cell_to_value] Visibility cells accept only ASCII case-insensitive true/1/yes or false/0/no (parse_visible_cell), Unknown variable kinds are rejected, and only quoted empty Text cells produce Some(DataValue::Text("")) while other empty cells produce None.
+- [csv.rs:dataset_import] Rejects empty `base`, empty CSVs, header-only CSVs (`rows.len() == 1`), and empty or duplicate column variable names; requires `variables_unlocked(s)` before defining new variables; names imported datasets `"Data Set 1"`, `"Data Set 2"`, ... and clears `active_dataset` to `None` only when variables or datasets actually change (omitting an undo step when `defined.is_empty() && vars.datasets == parsed`).
+- [csv.rs:dataset_export] Requires at least one variable, `datasets.len() <= MAX_CSV_ROWS`, `variables.len() <= MAX_CSV_COLS`, and CSV length `<= MAX_CSV_BYTES`; [csv.rs:datasets_to_csv] refuses export when a generated `#name`/`@name` header collides with another variable's literal name and emits a quoted empty cell on an all-empty dataset row (preferring the first non-Text column, else column 0) so re-import does not skip it.
+- [library.rs:MAX_LIBRARY_BYTES] Enforces caps of `MAX_LIBRARY_BYTES = 8 << 20` (8 MiB), [library.rs:MAX_LIBRARY_ENTITIES] 64 entities, [library.rs:MAX_LIBRARY_NODES] 2_000_000 XML nodes, [library.rs:MAX_LIBRARY_NESTING] 256 nesting depth, [library.rs:MAX_LIBRARY_VARIABLES] 256 variables, and [library.rs:MAX_LIBRARY_DATASETS] 1_000 datasets.
+- [library.rs:without_doctype] Strips a prolog `<!DOCTYPE ...>` only if its internal subset contains solely comments, processing instructions, and up to `MAX_LIBRARY_ENTITIES` plain-text `<!ENTITY>` declarations (non-`%` names `<= MAX_NAME` bytes, values free of `<`, `&`, `%`), expands declared entities outside CDATA/comments/PIs, and refuses expansion past `MAX_LIBRARY_BYTES`.
+- [library.rs:parse_library] Parses strictly via `craft_xml::Options::strict` with `max_depth` and `max_nodes`; requires a `variableSets` element and >= 1 variable; rejects duplicate variable or dataset names, values for undeclared variables, and duplicate variable entries in a dataset.
+- [library.rs:library_value] Reads `Text` from `<p>` child elements, `Visibility` from ASCII case-insensitive `true`/`false`, `Image` from [library.rs:library_path] (requiring an absolute path or `file:` URL resolving to `/`, `\\`, or `X:/` / `X:\` with length > 1), `Graph` via [library.rs:graph_value] (single `<data>` child, `<= MAX_GRAPH_CATEGORIES` rows, `<= MAX_GRAPH_SERIES` series, CSV `<= MAX_GRAPH_CSV`), and ignores values for `Unknown` variables.
+- [library.rs:svg_library] Extracts the first markup `variableSets` element via [library.rs:variable_sets_range] (skipping comments, CDATA, PIs, and DOCTYPE), expands up to `MAX_LIBRARY_ENTITIES` `ns_*` entities (defaulting `&ns_vars;`, `&ns_custom;`, `&ns_flows;`) within `MAX_LIBRARY_BYTES` before and after expansion, and parses with `text_only = true`.
+- [library.rs:give_svg_library] Keeps only `VariableKind::Text` variables and `DataValue::Text` values, and binds a `docRef` id only if `found` maps it to a `NodeKind::Text` or a `NodeKind::Group` with a unique `NodeKind::Text` child that is not already bound.
+- [library.rs:load_library] Requires UTF-8 (optional BOM), preserves bindings only for variables matching both name and kind, checks `variables_unlocked` before adding/deleting variables, clears `active_dataset`, calls `drop_stale_variables_highlight()`, and increments `st.revision`.
+- [library.rs:save_library] Requires >= 1 variable, valid XML element names ([library.rs:element_name]) for non-`Unknown` variables, trimmed non-empty unique names `<= MAX_NAME` with only `xml_char` characters, round-trippable absolute image paths ([library.rs:library_file] / [library.rs:library_path]), valid non-empty graph data ([library.rs:push_graph]), and total byte size plus entity expansion `<= MAX_LIBRARY_BYTES`.
+
+## Side Effects
+- [csv.rs:datasets_csv_bytes] Reads CSV bytes from the local filesystem via `read_file_head(&absolute_path(path), MAX_CSV_BYTES + 1)` when `path` is supplied to `dataset_import`.
+- [csv.rs:graph_file_value] Resolves and reads external graph data files from the local filesystem via `crate::cmd::fileio::document_path` and `read_file_head(&full, MAX_GRAPH_DATA_FILE + 1)` for non-empty `%`-column cells during `dataset_import`.
+- [csv.rs:dataset_import] Mutates `Session` document variable definitions, datasets, and `active_dataset` inside an undoable `super::edit_variables` transaction when changes occur.
+- [csv.rs:dataset_export] Writes exported CSV bytes to the local filesystem via `write_file(&path, csv.as_bytes())` when `path` is supplied.
+- [library.rs:library_bytes] Reads a variable library XML file from disk via `read_file_head(&absolute_path(path), MAX_LIBRARY_BYTES + 1)` when `path` is provided.
+- [library.rs:give_svg_library] Mutates `doc.variables` on the passed `Document` with SVG text variables, datasets, and bindings.
+- [library.rs:load_library] Mutates `Session` document variables and datasets via `super::edit_variables`, clears stale variable highlights via `drop_stale_variables_highlight()`, and increments `st.revision`.
+- [library.rs:save_library] Writes serialized XML variable library bytes to disk via `write_file(&path, xml.as_bytes())` when `path` is provided.
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`

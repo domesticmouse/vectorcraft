@@ -1,0 +1,7 @@
+# crates/color
+
+## Overview
+Grouped under `crates/color`, the `vectorcraft-color` package ("VectorCraft color", `crates/color/Cargo.toml`) depends on `craft-cms`, `kurbo`, `serde`, `serde_json`, `thiserror`, and `moxcms` to deliver VectorCraft's color subsystem in `src/`. The `src/` directory organizes core `Color` (RGB, CMYK, Gray, Lab) and `Paint` (solid, gradient, pattern) models alongside HSB/HSL/hex conversions and tinting, PDF/Illustrator `BlendMode` compositing and CMYK plane helpers (`blend`), and ICC and SWOP-like CMYK color management with soft-proofing, `Lab` Delta-E metrics, and global/thread-local profile state (`cms`). It further encompasses linear, radial, conic, and diamond gradients with spread unrolling and dithering (`gradient`), freeform gradients (`freeform`), OKLab/OKLCH gamut mapping (`oklab`), color harmonies (`harmony`), built-in swatch and gradient libraries (`swatch`, `libraries`), GPL/ASE/ACB/CSS/JSON palette I/O (`palette_io`), and Recolor Artwork algorithms (`recolor`).
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - `crates/color/src` (`vectorcraft-color`) is a safe-Rust (`#![forbid(unsafe_code)]`) color engine implementing `Color`/`Paint` models, PDF/Illustrator blend modes, ICC and SWOP-like CMYK color management with soft-proofing, linear/radial/conic/diamond/freeform gradients with spread unrolling and dithering, OKLab/OKLCH gamut mapping, color harmonies, built-in swatch/gradient libraries, GPL/ASE/ACB/CSS/JSON palette I/O, and Recolor Artwork algorithms.

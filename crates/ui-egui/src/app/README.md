@@ -1,0 +1,130 @@
+# crates/ui-egui/src/app
+
+## Overview
+The `crates/ui-egui/src/app` module decomposes `VectorcraftApp` host-integration, automation, and view-management responsibilities across focused submodules:
+- **Commands & Tool Selection (`commands.rs`)**: Dispatches and replays engine/UI commands (`run`, `replay`), validates parameters in debug builds, flushes background tool edits, tracks recent fonts, and switches tools with eyedropper fallback recovery.
+- **Automation Control & Screenshots (`control.rs`, `screenshot.rs`)**: Drains bounded control requests per frame under `file_access::confine` and `vectorcraft_engine::guard::catch_panic`, polls pointer replies, binds async operations to `(uid, revision)` document identity, and schedules/settles/collects viewport screenshots within byte and concurrency budgets.
+- **Input, IME, Frame & Clipboard (`input.rs`, `ime.rs`, `frame.rs`, `clipboard.rs`)**: Coordinates single-shot per-frame input handling, synthetic event injection with settlement and generation checks, lost-button release, dropped file dispatch, IME reset/finalization hooks, geometry/frame epoch tracking, and single-shot clipboard text handoff.
+- **Files, Fonts, Links & Preferences (`files.rs`, `fonts.rs`, `links.rs`, `prefs.rs`)**: Drains service inbox queues, runs deduplicated installed-font checks, guards external URL/link opening against automation and invalid URLs while polling disk link updates, and exposes preference-change consumption.
+- **View Synchronization & Cached Queries (`view.rs`)**: Synchronizes `View` instances 1:1 with session documents, tracks artboard tool selection changes, builds `ViewInfo` and `Xf`, and serves revision-cached selection and content bounds.
+
+## Interface
+- [clipboard.rs:flush_clipboard_out] pub(crate) fn VectorcraftApp::flush_clipboard_out(&mut self, ctx: &egui::Context)
+- [commands.rs:run] pub fn VectorcraftApp::run(&mut self, id: &str, params: Value) -> Result<Value, String>
+- [commands.rs:replay] pub fn VectorcraftApp::replay(&mut self, id: &str, params: Value) -> Result<Value, String>
+- [commands.rs:refresh_replace_font_warning] pub(super) fn VectorcraftApp::refresh_replace_font_warning(&mut self, force: bool)
+- [commands.rs:select_tool] pub fn VectorcraftApp::select_tool(&mut self, id: &str)
+- [commands.rs:try_select_tool] pub(crate) fn VectorcraftApp::try_select_tool(&mut self, id: &str) -> Result<(), String>
+- [commands.rs:return_to_tool] pub(crate) fn VectorcraftApp::return_to_tool(&mut self, id: &str)
+- [commands.rs:status] pub fn VectorcraftApp::status(&mut self, s: impl Into<String>)
+- [commands.rs:begin_interaction] pub(crate) fn VectorcraftApp::begin_interaction(&mut self, label: &str) -> Result<(), String>
+- [commands.rs:keep_typing] pub(crate) fn VectorcraftApp::keep_typing(&mut self) -> Result<(), String>
+- [control.rs:drain_control] pub(crate) fn VectorcraftApp::drain_control(&mut self, ctx: &egui::Context)
+- [control.rs:answer_pointer_replies] pub(crate) fn VectorcraftApp::answer_pointer_replies(&mut self, ctx: &egui::Context)
+- [control.rs:document_identity] pub(super) fn VectorcraftApp::document_identity(&self) -> Option<(u64, u64)>
+- [files.rs:file_dialog_open] pub fn VectorcraftApp::file_dialog_open(&self) -> bool
+- [files.rs:file_sheet_open] pub fn VectorcraftApp::file_sheet_open(&self) -> bool
+- [files.rs:drain_inbox] pub(crate) fn VectorcraftApp::drain_inbox(&mut self)
+- [fonts.rs:MAX_RECENT_FONTS] pub const MAX_RECENT_FONTS: usize = 15
+- [fonts.rs:recent_fonts] pub fn VectorcraftApp::recent_fonts(&self) -> &[String]
+- [fonts.rs:refresh_installed_fonts] pub(super) fn VectorcraftApp::refresh_installed_fonts(&mut self, wake: bool)
+- [fonts.rs:poll_font_check] pub(super) fn VectorcraftApp::poll_font_check(&mut self, ctx: &egui::Context)
+- [frame.rs:frame_iteration] pub(crate) fn VectorcraftApp::frame_iteration(&self) -> u64
+- [frame.rs:screen_frame] pub fn VectorcraftApp::screen_frame(&self) -> Option<vectorcraft_tools::ScreenFrame>
+- [frame.rs:viewport_hidden] pub(crate) fn VectorcraftApp::viewport_hidden(&self, ctx: &egui::Context) -> bool
+- [frame.rs:needs_hidden_paint] pub(super) fn VectorcraftApp::needs_hidden_paint(&self) -> bool
+- [frame.rs:advance_geometry_epoch] pub(super) fn VectorcraftApp::advance_geometry_epoch(&mut self, ctx: &egui::Context)
+- [frame.rs:input_generation] pub(crate) fn VectorcraftApp::input_generation(&self) -> InputGeneration
+- [ime.rs:take_ime_discard] pub fn VectorcraftApp::take_ime_discard(&mut self) -> bool
+- [ime.rs:install_ime_reset_hooks] pub fn VectorcraftApp::install_ime_reset_hooks(ctx: &egui::Context)
+- [ime.rs:finish_ime_logic] pub fn VectorcraftApp::finish_ime_logic(&mut self, ctx: &egui::Context)
+- [input.rs:handle_input_once] pub(super) fn VectorcraftApp::handle_input_once(&mut self, ctx: &egui::Context)
+- [input.rs:open_dropped_files] #[cfg(not(target_arch = "wasm32"))] pub(crate) fn VectorcraftApp::open_dropped_files(&mut self, dropped: Vec<egui::DroppedFileHandle>, pos: Option<egui::Pos2>, shift: bool)
+- [input.rs:install_injected_settle_hook] pub(super) fn VectorcraftApp::install_injected_settle_hook(&mut self, ctx: &egui::Context)
+- [input.rs:release_lost_buttons] pub fn VectorcraftApp::release_lost_buttons(&self, ctx: &egui::Context, raw: &mut egui::RawInput, system_held: bool)
+- [input.rs:raw_input_hook] pub fn VectorcraftApp::raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput)
+- [links.rs:open_url] pub fn VectorcraftApp::open_url(&mut self, url: &str)
+- [links.rs:open_document_url] pub(crate) fn VectorcraftApp::open_document_url(&mut self, url: &str) -> Result<(), String>
+- [links.rs:refuse_automation] pub(crate) fn VectorcraftApp::refuse_automation(&self, id: &str) -> Result<(), String>
+- [links.rs:automation_is_acting] pub(crate) fn VectorcraftApp::automation_is_acting(&self) -> bool
+- [links.rs:automation_asked] pub(crate) fn VectorcraftApp::automation_asked(&self) -> bool
+- [links.rs:open_link] pub fn VectorcraftApp::open_link(&mut self, id: &str)
+- [links.rs:tick_link_updates] #[cfg(not(target_arch = "wasm32"))] pub(super) fn VectorcraftApp::tick_link_updates(&mut self, ctx: &egui::Context, now: f64)
+- [prefs.rs:take_prefs_changed] pub fn VectorcraftApp::take_prefs_changed(&mut self) -> bool
+- [screenshot.rs:VectorcraftApp::screenshot_pixels] pub(super) fn screenshot_pixels(&self, ctx: &egui::Context) -> Result<(usize, usize, usize), String>
+- [screenshot.rs:VectorcraftApp::issue_screenshots] pub(super) fn issue_screenshots(&mut self, ctx: &egui::Context)
+- [screenshot.rs:VectorcraftApp::collect_screenshots] pub(super) fn collect_screenshots(&mut self, ctx: &egui::Context)
+- [view.rs:VectorcraftApp::sync_views] pub fn sync_views(&mut self)
+- [view.rs:VectorcraftApp::artboard_tool_state] pub(super) fn artboard_tool_state(&self) -> (Option<u64>, u64, Value)
+- [view.rs:VectorcraftApp::follow_artboard_tool] pub(super) fn follow_artboard_tool(&mut self, before: (Option<u64>, u64, Value))
+- [view.rs:VectorcraftApp::view] pub fn view(&self) -> Option<&View>
+- [view.rs:VectorcraftApp::outline_view] pub fn outline_view(&self) -> bool
+- [view.rs:VectorcraftApp::ruler_origin] pub(crate) fn ruler_origin(&self) -> vectorcraft_geom::Point
+- [view.rs:VectorcraftApp::view_mut] pub fn view_mut(&mut self) -> Option<&mut View>
+- [view.rs:VectorcraftApp::canvas_xf] pub(crate) fn canvas_xf(&self) -> Option<crate::canvas::Xf>
+- [view.rs:VectorcraftApp::view_info] pub fn view_info(&self) -> ViewInfo
+- [view.rs:VectorcraftApp::selection_box] pub fn selection_box(&mut self) -> Option<vectorcraft_doc::OrientedBox>
+- [view.rs:VectorcraftApp::selection_bounds] pub fn selection_bounds(&mut self) -> Option<vectorcraft_geom::Rect>
+- [view.rs:VectorcraftApp::content_bounds] pub fn content_bounds(&mut self) -> Option<vectorcraft_geom::Rect>
+
+## Invariants
+- [clipboard.rs:flush_clipboard_out] clipboard_out is consumed via take() so each queued clipboard text copy is single-shot
+- [commands.rs:replay] Restores the outer session.replaying flag after executing run(id, params)
+- [commands.rs:run_now] In debug builds (cfg!(debug_assertions)) when not replaying, menus::check_params validates command parameters before execution
+- [commands.rs:wait_for_tool_edit] Flushes any in-flight background tool edit (finish_tool_edit) before UI commands or commands matching waits_for_tool_edit execute
+- [commands.rs:run_now] recent_fonts is deduplicated case-insensitively with the newest font at index 0 and truncated to MAX_RECENT_FONTS
+- [commands.rs:try_select_tool] Restores the previous eyedropper back-tool via return_to_tool if tool activation fails while eyedropper is active; activate_tool only updates group_tool and toolbar::remember after tool switching succeeds
+- [control.rs:drain_control] Caps control requests handled per frame at control::MAX_CONTROL_REQUESTS_PER_FRAME and skips unclaimed requests (!req.claim())
+- [control.rs:drain_control] Rejects stale ui.pointer/ui.tool.select requests made before synthetic_dropped_before, and defers non-given-up tool actions while synthetic input is queued or unapplied
+- [control.rs:drain_control] Wraps control::handle in file_access::confine(automation_roots) and vectorcraft_engine::guard::catch_panic, recovering picks and clearing session replaying state on panic
+- [control.rs:drain_control] Enforces screenshot admission ceilings: MAX_SCREENSHOT_BYTES, control::MAX_SCREENSHOT_PNG_REPLY_BYTES (when data && path.is_none()), MAX_PENDING_SCREENSHOTS, and MAX_SCREENSHOT_TOTAL_BYTES via saturating_add
+- [control.rs:document_identity] Binds pending screenshots and pointer replies to the active document's (uid, revision) identity
+- [files.rs:drain_inbox] Recovers poisoned Mutex locks via unwrap_or_else(|e| e.into_inner()) when draining inbox queues
+- [fonts.rs:recent_fonts] Clamps recent_fonts_count to 1..=MAX_RECENT_FONTS (15) when slicing ui.recent_fonts
+- [fonts.rs:refresh_installed_fonts] Deduplicates concurrent font checks via self.font_check while OR-ing the wake flag
+- [frame.rs:advance_geometry_epoch] Increments geometry_epoch (wrapping_add(1)) whenever GeometryStamp (viewport, content/inner rects, pixels_per_point, zoom) changes
+- [ime.rs:take_ime_discard] Uses std::mem::take so ime_discard is single-shot per frame
+- [input.rs:handle_input_once] Runs input handling at most once per (context_tag, viewport_id, cumulative_frame_nr) via take_frame_once
+- [input.rs:fill_raw_input] Injects at most one synthetic pointer/wheel event or key sequence per settled ViewportId::ROOT UI pass, gated by injected_settled atomic settlement
+- [input.rs:discard_stale_injected_batch] Fails closed if input_generation() != injected_generation before settlement: removes injected events (or clears raw.events and synthetic if modified), clears synthetic latches, and advances synthetic_dropped_before
+- [input.rs:release_lost_buttons] Leaves pointer state untouched when system_held is true, synthetic input is active/pending, or raw.events already contains a PointerButton event
+- [input.rs:fill_raw_input] Drops native menu key equivalents while file_dialog_open() is true
+- [links.rs:open_document_url] Validates document-origin URLs with browsable_url(url)? before opening
+- [links.rs:refuse_automation] Refuses commands that open external apps when automation_is_acting() (answering_control || synthetic_frame) is true
+- [links.rs:tick_link_updates] Polls disk link changes at most once per 2.0s (or on focus gain) and suppresses starting scans while a dialog is open or no document is active
+- [prefs.rs:take_prefs_changed] Uses std::mem::take so prefs_changed is consumed once per preferences confirmation
+- [screenshot.rs:screenshot_pixels] Scaled viewport pixel width and height must be finite and within 1.0..=100_000.0, and width * height * 4 must not overflow usize (checked_mul).
+- [screenshot.rs:issue_screenshots] At most one CaptureSlot may be in flight (pending_screenshots.iter().any(|p| p.slot.is_some())), and a queued capture is issued only after now >= q.due_ms and q.frames >= SCREENSHOT_SETTLE_FRAMES.
+- [screenshot.rs:issue_screenshots] Re-checks document identity, control::MAX_SCREENSHOT_PNG_REPLY_BYTES (when data && !path), MAX_SCREENSHOT_BYTES, and MAX_SCREENSHOT_TOTAL_BYTES against screenshot_reserved before issuing a capture.
+- [screenshot.rs:collect_screenshots] Discards captures past deadline_ms (SCREENSHOT_TIMEOUT_ERROR) or with mismatched document identity, and allows at most one retry (attempts == 0) when geometry_epoch, viewport_id, or pixel dimensions are stale.
+- [screenshot.rs:fail_screenshot] Bounds-checks index against pending_screenshots.len(), decrements screenshot_reserved via saturating_sub, and cancels any active CaptureSlot.
+- [view.rs:sync_views] Keeps self.views and self.view_uids synchronized 1:1 by document uid with session.documents(), clamps view.artboard to doc.doc.artboards.len().saturating_sub(1), and repairs out-of-range or empty Artboard tool "selected" indices when the tool is idle.
+- [view.rs:view_info] Forces show_bbox and corner_widgets to false when self.ui.view.edges is false.
+- [view.rs:selection_box] Caches selection OrientedBox in self.canvas.selection_box keyed by (st.uid, st.revision, measure).
+- [view.rs:selection_bounds] Caches selection visual Rect in self.canvas.selection_bounds keyed by (st.uid, st.revision).
+- [view.rs:content_bounds] Caches combined art and artboard Rect in self.canvas.content_bounds keyed by (st.uid, st.revision).
+
+## Side Effects
+- [clipboard.rs:flush_clipboard_out] Writes queued clipboard text to egui via ctx.copy_text
+- [commands.rs:run_now] Mutates global zoom-stops print size via crate::state::sync_zoom_stops_display_print_size and queries vectorcraft_text::FontDb::global()
+- [commands.rs:run_now] Executes session commands, decodes pasted bitmaps off the UI thread (placing::adopt_for_paste), and publishes clipboard formats (publish_clipboard)
+- [control.rs:drain_control] Sends JSON replies over control reply channels, takes/restores control_rx, and calls ctx.request_repaint() when throttled or deferred
+- [control.rs:answer_pointer_replies] Polls session.tool_poll, sends pointer replies on channels, and schedules 16ms repaints via ctx.request_repaint_after
+- [files.rs:drain_inbox] Locks and drains services.inbox, services.picked_inbox, and services.page_inbox, then opens byte payloads via io::open_bytes and place::drain
+- [fonts.rs:refresh_installed_fonts] Spawns a background thread named "font-check" on non-wasm32 (or runs inline on wasm32/spawn failure) calling FontDb::global().installed_fonts_changed()
+- [fonts.rs:poll_font_check] Runs "text.rescanFonts" when fonts changed and calls ctx.request_repaint_after(50ms) when wake is set
+- [ime.rs:install_ime_reset_hooks] Installs IME reset hooks onto egui::Context via ime::install_hooks
+- [ime.rs:finish_ime_logic] Finalizes IME publication state via ime::finish_logic
+- [input.rs:install_injected_settle_hook] Registers an on_end_pass callback on egui::Context updating injected_settled (Ordering::Relaxed)
+- [input.rs:fill_raw_input] Mutates egui::RawInput events, reads system clipboard text for native menu shortcuts, and triggers refresh_installed_fonts(true) on WindowFocused(true)
+- [input.rs:open_dropped_files] Reads dropped file handles and dispatches them to place::drop_files on non-wasm32
+- [links.rs:open_url] Invokes self.services.open_url to open URLs in an external browser or stores pending_url
+- [links.rs:tick_link_updates] Starts background disk scans via session.start_link_scan(), stores temp state in egui::Context data, opens missing-link dialogs, and schedules repaints via ctx.request_repaint_after
+- [screenshot.rs:issue_screenshots] Sends egui::ViewportCommand::Screenshot(callback) and requests egui repaints while mutating pending_screenshots, queued_screenshots, and screenshot_reserved.
+- [screenshot.rs:collect_screenshots] Runs control::save_screenshot and control::hide_in_deferred_reply inside file_access::confine(self.automation_roots.as_ref(), ...), sends JSON responses over pending.reply channels, and requests 16ms repaints while pending captures remain.
+- [screenshot.rs:fail_screenshot] Cancels pending CaptureSlot and sends an error JSON payload on pending.reply.
+- [view.rs:sync_views] Prunes/opens UI state via panels::layers::retain_open_thumbs, crate::doc_windows::retain_views, and crate::doc_windows::opened, and may mutate Artboard tool options via self.session.set_tool_option.
+- [view.rs:follow_artboard_tool] Updates panels::artboards::select or mutates the active View's artboard index.
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

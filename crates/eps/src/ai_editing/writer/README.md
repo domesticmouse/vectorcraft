@@ -1,0 +1,241 @@
+# crates/eps/src/ai_editing/writer
+
+## Overview
+`crates/eps/src/ai_editing/writer` implements Adobe Illustrator-compatible `.ai` editing-data serialization on `Writer` and supporting builders across seven specialized modules:
+
+- **Blends & Brushes (`blends.rs`, `brushes.rs`)**: Serializes live blends and art brushes gated by structural constraints, object budgets, and reader round-trip checks (`crate::import::blend_reads`, `crate::import::read_brush_object`, `crate::import::brushes_kept`), rolling back state and charges on failure.
+- **Envelopes, Images & Meshes (`envelopes.rs`, `images.rs`, `meshes.rs`)**: Emits live envelope warps/meshes, embedded or linked raster images (with bounded `SampleCache` caching), and gradient meshes while enforcing grid/pixel/mesh-side limits, orientation and tolerance checks, and fallback to drawn artwork.
+- **Paints (`paints.rs`)**: Handles gradient and pattern definition deduplication, rollback marks, gradient placement and curve-to-stop conversion, pattern tile validation and emission, and non-printing setup definitions.
+- **Art Styles (`styles.rs`)**: Serializes Graphic Styles panel entries and per-object styles, validating every style against `crate::import` with bounded `Parsed` caching and falling back to drawn-look artwork with warnings when budgets or round-trip checks fail.
+- **Symbols (`symbols.rs`)**: Writes symbol definitions, the symbol list, and live symbol instances while enforcing depth, count, scale, matrix-invertibility, and dynamic-override size budgets and rolling back partial definitions on overflow.
+- **Text (`texts.rs`)**: Builds `%AI11_BeginTextDocument` ASCII85 dictionary streams and `/AI11Text` layer stubs for point, area, on-path, and threaded text objects while validating reader limits, wrap preservation, font resolution, and lost attributes.
+- **Variables (`variables.rs`)**: Filters document-tree variable bindings and serializes variables, data sets, and active-dataset metadata as PostScript `%_ /XMLNode` structures under strict count, byte, node, and naming caps.
+
+## Interface
+- [blends.rs:BLENDS] pub(in crate::ai_editing) const BLENDS: &str
+- [blends.rs:LiveBlend] pub(super) struct LiveBlend
+- [blends.rs:Writer::live_blend] pub(super) fn live_blend(&mut self, n: &Node) -> Option<LiveBlend>
+- [blends.rs:Writer::blend] pub(super) fn blend(&mut self, n: &Node, xy: Xy) -> bool
+- [blends.rs:unbaked_blends] pub(in crate::ai_editing) fn unbaked_blends(doc: &Document) -> HashSet<NodeId>
+- [brushes.rs:BRUSHES] pub(in crate::ai_editing) const BRUSHES: &str
+- [brushes.rs:BrushOut] pub(super) struct BrushOut { pub brush, pub plugin, pub params, pub art, pub live }
+- [brushes.rs:Brushes] pub(super) struct Brushes { pub written, pub live_written }
+- [brushes.rs:Writer::brush_set] pub(super) fn brush_set(&mut self)
+- [brushes.rs:Writer::live_brush] pub(super) fn live_brush(&self, name: &str) -> Option<&BrushOut>
+- [brushes.rs:Writer::brush_filter] pub(super) fn brush_filter(&mut self, s: &mut String, st: &StrokeLayer, visible: bool) -> Option<()>
+- [brushes.rs:Writer::brushed_style_reads] pub(super) fn brushed_style_reads(&mut self, text: &str) -> bool
+- [brushes.rs:Writer::brush_blocks] pub(in crate::ai_editing) fn brush_blocks(&mut self) -> (String, String)
+- [envelopes.rs:ENVELOPES] pub(in crate::ai_editing) const ENVELOPES: &str
+- [envelopes.rs:plugin_line] pub(super) fn plugin_line() -> String
+- [envelopes.rs:Writer::envelope] pub(super) fn envelope(&mut self, n: &Node, xy: Xy) -> bool
+- [images.rs:IMAGES] pub(in crate::ai_editing) const IMAGES: &str
+- [images.rs:IMAGE_DEPTH] pub(in crate::ai_editing) const IMAGE_DEPTH: &str
+- [images.rs:LINKS_EMBEDDED] pub(in crate::ai_editing) const LINKS_EMBEDDED: &str
+- [images.rs:MAX_PIXELS] pub(super) const MAX_PIXELS: u64 = 1 << 25
+- [images.rs:PAYLOAD] pub(in crate::ai_editing) const PAYLOAD: char = '\u{1}'
+- [images.rs:SAMPLES_LINE] pub(super) const SAMPLES_LINE: &str = "XI\u{1}"
+- [images.rs:Read] pub(super) type Read = Arc<(Samples, bool)>
+- [images.rs:SAMPLE_READS] #[cfg(test)] pub(in crate::ai_editing) static SAMPLE_READS: Cell<usize>
+- [images.rs:LAST_SAMPLES_ONLY] #[cfg(test)] pub(in crate::ai_editing) static LAST_SAMPLES_ONLY: Cell<bool>
+- [images.rs:SAMPLE_LIMITS] #[cfg(test)] pub(in crate::ai_editing) static SAMPLE_LIMITS: Cell<(usize, usize)>
+- [images.rs:SAMPLES_KEPT] #[cfg(test)] pub(in crate::ai_editing) static SAMPLES_KEPT: Cell<(usize, usize, bool)>
+- [images.rs:SampleCache] pub(super) struct SampleCache
+- [images.rs:Windowed] pub(super) struct Windowed
+- [images.rs:Samples] pub(super) struct Samples
+- [images.rs:Writer::image_readable] pub(super) fn image_readable(&mut self, im: &ImageObject) -> bool
+- [images.rs:Writer::image] pub(super) fn image(&mut self, im: &ImageObject, xy: Xy) -> bool
+- [images.rs:Writer::write_whole] pub(super) fn write_whole(&mut self, w: Windowed)
+- [images.rs:precise] pub(super) fn precise(v: f64) -> String
+- [meshes.rs:MESHES] pub(in crate::ai_editing) const MESHES: &str
+- [meshes.rs:Writer::mesh_record] pub(super) fn mesh_record(&self, m: &GradientMesh) -> Option<String>
+- [meshes.rs:Writer::write_mesh] pub(super) fn write_mesh(&mut self, record: &str, xy: Xy)
+- [paints.rs:GRADIENTS] pub(in crate::ai_editing) const GRADIENTS: &str
+- [paints.rs:GRADIENT_SHAPES] pub(in crate::ai_editing) const GRADIENT_SHAPES: &str
+- [paints.rs:SWATCH_PLACEMENT] pub(in crate::ai_editing) const SWATCH_PLACEMENT: &str
+- [paints.rs:GRADIENT_DITHER] pub(in crate::ai_editing) const GRADIENT_DITHER: &str
+- [paints.rs:GRADIENT_PERCEPTUAL] pub(in crate::ai_editing) const GRADIENT_PERCEPTUAL: &str
+- [paints.rs:GRADIENT_HUE] pub(in crate::ai_editing) const GRADIENT_HUE: &str
+- [paints.rs:CONIC] pub(in crate::ai_editing) const CONIC: &str
+- [paints.rs:STOP_LINKS] pub(in crate::ai_editing) const STOP_LINKS: &str
+- [paints.rs:DIAMOND] pub(in crate::ai_editing) const DIAMOND: &str
+- [paints.rs:SPREAD] pub(in crate::ai_editing) const SPREAD: &str
+- [paints.rs:GradientDef] pub(super) struct GradientDef
+- [paints.rs:PatternOut] pub(super) struct PatternOut
+- [paints.rs:GradientDefs] pub(super) struct GradientDefs
+- [paints.rs:PatternDefs] pub(super) struct PatternDefs
+- [paints.rs:SCANNED_DEFINITIONS] #[cfg(test)] pub(in crate::ai_editing) static SCANNED_DEFINITIONS: std::cell::Cell<bool>
+- [paints.rs:GRADIENT_COMPARISONS] #[cfg(test)] pub(in crate::ai_editing) static GRADIENT_COMPARISONS: std::cell::Cell<usize>
+- [paints.rs:free_gradient_name] pub(in crate::ai_editing) fn free_gradient_name(next: &mut u64, taken: impl FnMut(&str) -> bool) -> String
+- [paints.rs:Writer::reserve_swatch_gradients] pub(in crate::ai_editing) fn reserve_swatch_gradients(&mut self)
+- [paints.rs:Writer::gradient_mark] pub(super) fn gradient_mark(&self) -> (usize, Vec<bool>, u64)
+- [paints.rs:Writer::gradient_rollback] pub(super) fn gradient_rollback(&mut self, mark: (usize, Vec<bool>, u64))
+- [paints.rs:Writer::placed] pub(super) fn placed(&mut self, p: &Paint, bounds: Rect) -> Paint
+- [paints.rs:Writer::items] pub(super) fn items(&mut self, n: &vectorcraft_doc::Node, bp: &BezPath) -> Vec<AppearanceItem>
+- [paints.rs:Writer::direct] pub(super) fn direct(&self, p: &Paint) -> bool
+- [paints.rs:Writer::direct_stroke] pub(super) fn direct_stroke(&self, s: &StrokeLayer) -> bool
+- [paints.rs:Writer::plain_paint] pub(super) fn plain_paint<'i>(&self, items: &'i [AppearanceItem]) -> Option<(Option<&'i FillLayer>, Option<&'i StrokeLayer>)>
+- [paints.rs:Writer::painted] pub(super) fn painted(&mut self, op: char, closed: bool, gradients: (Option<&GradientPaint>, Option<&GradientPaint>), stroked: bool, clip: bool, path: &BezPath)
+- [paints.rs:Writer::instance_head] pub(super) fn instance_head(&mut self, g: &GradientPaint, clip: bool, path: &BezPath)
+- [paints.rs:Writer::pattern_writable] pub(super) fn pattern_writable(&self, name: &str) -> bool
+- [paints.rs:Writer::pattern_paint] pub(super) fn pattern_paint(&mut self, name: &str, xf: Affine, stroke: bool)
+- [paints.rs:Writer::definitions] pub(in crate::ai_editing) fn definitions(&mut self, s: &mut String)
+- [paints.rs:Writer::swatch_paint] pub(super) fn swatch_paint(&mut self, s: &mut String, sw: &vectorcraft_color::swatch::Swatch) -> bool
+- [styles.rs:LARGE_CANVAS_STYLES] pub(in crate::ai_editing) const &str warning message for styles omitted on large canvases
+- [styles.rs:PANEL_STYLES] pub(in crate::ai_editing) const &str warning message for omitted graphic panel styles
+- [styles.rs:PANEL_EMPTY] pub(in crate::ai_editing) const &str warning message when no panel styles are written
+- [styles.rs:WARPED_IMAGES] pub(in crate::ai_editing) const &str warning message for warped images written as drawn look
+- [styles.rs:STYLE_LINKS] pub(in crate::ai_editing) const &str warning message for omitted graphic style links
+- [styles.rs:END_BASIC] pub(super) const &str closing delimiter for a `/BasicFilter` block
+- [styles.rs:REPARSE] #[cfg(test)] pub(in crate::ai_editing) thread-local Cell<bool> forcing `Parsed::get` to skip caching
+- [styles.rs:StyledMap] pub(in crate::ai_editing) type alias HashMap<NodeId, Arc<Node>>
+- [styles.rs:style_links] pub(in crate::ai_editing) fn(doc: &Document) -> usize counting graphic-style-linked non-guide nodes across layers, masks, symbols, and patterns
+- [styles.rs:styled_objects] pub(in crate::ai_editing) fn(doc: &Document) -> StyledMap collecting candidate styled nodes on layers and their opacity masks
+- [styles.rs:styled_definitions] pub(in crate::ai_editing) fn(doc: &Document) -> (HashMap<String, StyledMap>, HashMap<String, StyledMap>) collecting candidate styled nodes inside symbol and pattern opacity masks
+- [styles.rs:Styles] pub(in crate::ai_editing) struct tracking written panel/object art styles, name deduplication, `links_written`, and `parsed` cache
+- [styles.rs:Parsed] pub(super) struct caching parsed `.ai` style definitions (`Parsed::get(&mut self, text: &str) -> Option<&crate::import::ParsedStyle>`)
+- [styles.rs:known_style] pub(super) fn(name: &str, text: &str) -> String formatting a `/KnownStyle` entry
+- [styles.rs:basic] pub(super) fn(s: &mut String, name: &str, effect: bool, visible: bool) writing a `/BasicFilter` header
+- [styles.rs:Writer::color_ops] pub(super) fn(&mut self, paint: &Paint, stroke: bool) -> String capturing `Writer::color` output
+- [styles.rs:Writer::style_text] pub(super) fn(&mut self, ap: &Appearance, xy: Xy, on: Option<(&BezPath, FillRule)>) -> Option<String> serializing an `/ActiveStyle` block
+- [styles.rs:Writer::panel_styles] pub(in crate::ai_editing) fn(&mut self) validating and registering Graphic Styles panel entries
+- [styles.rs:Writer::lost_links] pub(in crate::ai_editing) fn(&mut self, links: usize) emitting `STYLE_LINKS` if fewer than `links` were written
+- [styles.rs:Writer::object_style] pub(super) fn(&mut self, n: &Node, orig: &Node) -> Option<String> resolving a linked panel style or validated per-object style name
+- [styles.rs:Writer::check_left] pub(super) fn(&mut self, orig: &Node) -> bool verifying remaining check budget for readable warped images
+- [styles.rs:Writer::styled_object] pub(super) fn(&mut self, n: &Node, orig: &Node, name: &str) emitting a styled object's drawn look, hidden `%_` copy, and `XW` marker
+- [styles.rs:Writer::art_styles] pub(in crate::ai_editing) fn(&self, s: &mut String) writing `%AI9_BeginArtStyles` non-printing section
+- [styles.rs:Writer::art_style_list] pub(in crate::ai_editing) fn(&self, s: &mut String) writing `%AI9_BeginArtStyleList` non-printing section
+- [styles.rs:same_appearance] pub(in crate::ai_editing) fn(a: &Appearance, b: &Appearance) -> bool comparing normalized painting items and effects within `NEAR` tolerance
+- [styles.rs:near] pub(super) fn(a: &Value, b: &Value) -> bool recursive JSON equality within `NEAR` numeric tolerance
+- [symbols.rs:SYMBOL_ART] pub(in crate::ai_editing) const warning string for symbol instances written as art
+- [symbols.rs:SYMBOL_OPTIONS] pub(in crate::ai_editing) const warning string noting 9-slice guides and export types are omitted
+- [symbols.rs:SYMBOL_CHANGES] pub(in crate::ai_editing) const warning string noting dynamic symbol changes are stored in custom dictionary entries
+- [symbols.rs:MISSING_SYMBOL] pub(in crate::ai_editing) const warning string noting instances of missing symbols are written as empty groups
+- [symbols.rs:SYMBOL_COUNT] pub(in crate::ai_editing) const warning string noting symbols past 4,096 are omitted
+- [symbols.rs:DYNAMIC_KEY] pub(crate) const &str = "VectorCraftDynamicSymbol" dictionary key for dynamic symbols
+- [symbols.rs:OVERRIDES_KEY] pub(crate) const &str = "VectorCraftSymbolOverrides" dictionary key for dynamic symbol instance overrides
+- [symbols.rs:hex_decode] pub(crate) fn(&str) -> Option<Vec<u8>> decoding hex-encoded override payloads
+- [symbols.rs:redrawn] pub(super) fn(&Node) -> bool reporting whether a node's geometry/appearance depends on instance placement
+- [symbols.rs:Writer::live_instance] pub(super) fn(&mut self, &Node, &str, Affine) -> bool checking if an instance can be written live
+- [symbols.rs:Writer::symbol_instance] pub(super) fn(&mut self, &Node, &str, Affine, Xy) writing a /SymbolInstance block and its state
+- [symbols.rs:Writer::define_symbol] pub(super) fn(&mut self, &str) -> bool emitting a symbol's %AI14_BeginSymbol..%AI10_EndSymbol definition once
+- [symbols.rs:Writer::symbols] pub(in crate::ai_editing) fn(&mut self) defining all symbols in document order
+- [symbols.rs:Writer::symbol_definitions] pub(in crate::ai_editing) fn(&self, &mut String) writing non-printing symbol definition blocks
+- [symbols.rs:Writer::symbol_list] pub(in crate::ai_editing) fn(&self, &mut String) writing %AI24_BeginSymbolList..%AI24_EndSymbolList in document order
+- [texts.rs:TYPE_ATTRIBUTES] pub(in crate::ai_editing) const TYPE_ATTRIBUTES: &str listing unsupported text attributes omitted from the editing data
+- [texts.rs:holds] pub(in crate::ai_editing) fn holds(n: &Node, t: &TextObject, wrap_held: bool) -> bool checking whether a text object can be represented in the text document
+- [texts.rs:wraps_held] pub(in crate::ai_editing) fn wraps_held(doc: &Document, styled: &HashMap<NodeId, Arc<Node>>) -> HashSet<NodeId> identifying area type nodes whose wrap shapes reconstruct identically on import
+- [texts.rs:TextMark] pub(in crate::ai_editing) struct TextMark (Clone, Copy) checkpoint for rolling back TextDoc additions
+- [texts.rs:TextDoc] pub(in crate::ai_editing) struct TextDoc (Default) building %AI11_BeginTextDocument streams and tracking story/frame state
+- [texts.rs:TextDoc::is_empty] pub(in crate::ai_editing) fn is_empty(&self) -> bool
+- [texts.rs:TextDoc::loses] pub(in crate::ai_editing) fn loses(&mut self, t: &TextObject) -> bool
+- [texts.rs:TextDoc::add] pub(in crate::ai_editing) fn add(&mut self, t: &TextObject, canvas: Affine) -> Option<usize>
+- [texts.rs:TextDoc::thread] pub(in crate::ai_editing) fn thread(&mut self, doc: &Document, thread: &[NodeId], id: NodeId, canvas: Affine, writable: &dyn Fn(NodeId) -> bool, wraps_held: &HashSet<NodeId>) -> Option<(usize, usize)>
+- [texts.rs:TextDoc::written] pub(in crate::ai_editing) fn written(&self) -> TextMark
+- [texts.rs:TextDoc::take_back] pub(in crate::ai_editing) fn take_back(&mut self, m: TextMark)
+- [texts.rs:TextDoc::take_lost] pub(in crate::ai_editing) fn take_lost(&mut self) -> bool
+- [texts.rs:TextDoc::section] pub(in crate::ai_editing) fn section(&self, doc: &Document) -> String
+- [texts.rs:stub_objects] pub(in crate::ai_editing) fn stub_objects(t: &TextObject) -> usize returning 1 plus the number of non-empty confining-path subpaths
+- [texts.rs:stub] pub(in crate::ai_editing) fn stub(s: &mut String, story: usize, frame: usize, t: &TextObject, to_art: Affine) writing the /AI11Text layer stub and optional /ConfiningPath
+- [variables.rs:BINDINGS] pub(in crate::ai_editing) const BINDINGS: &str
+- [variables.rs:VALUES] pub(in crate::ai_editing) const VALUES: &str
+- [variables.rs:ACTIVE] pub(in crate::ai_editing) const ACTIVE: &str
+- [variables.rs:LIMITS] pub(in crate::ai_editing) const LIMITS: &str
+- [variables.rs:Writer::bound_variables] pub(super) fn bound_variables(&self, n: &Node, placed: bool, typed: bool) -> Vec<String>
+- [variables.rs:Writer::variable_library] pub(in crate::ai_editing) fn variable_library(&mut self) -> String
+
+## Invariants
+- [blends.rs:live_blend] Rejects live blends unless self.blends_live is true, self.hidden == 0, !self.in_symbol, self.clip.is_none(), self.nest < MAX_NEST, and n.id is in self.unbaked_blends.
+- [blends.rs:live_blend] Requires 2..=IDS.len().min(MAX_BLEND_KEYS) (62) visible plain keys without left-out fill/stroke mismatches, default ease, zero color_shift, empty starts, no blend-level appearance/effects/mask, and <= 1 spine subpath.
+- [blends.rs:live_blend] Enforces object budget (objects <= MAX_BLEND_OBJECTS and objects.saturating_mul(2) <= self.blend_budget), f32 distance decimal round-trip equality, step stability within SETTLE_LENGTH (0.01 + segments * SETTLE_SEGMENT) and SETTLE_COLOR (0.001), and exact round-trip via crate::import::blend_reads.
+- [blends.rs:plain_key] Key subtrees may only contain non-guide single-subpath Path, non-empty Compound of single-subpath paths, or non-clip Group, each with <= 1 fill, <= 1 plain stroke (fill before stroke), visible solid non-Lab or None paints, dash pattern length <= MAX_DASH_LENGTHS (64) with finite non-negative lengths and finite offset, no effects, opacity >= 1.0, BlendMode::Normal, and no opacity mask.
+- [blends.rs:blend] Rolls back body, object charges, bound, warnings, state, gs, block_end, and blend_budget if opening key/steps groups fails or self.left_out_since(charges) triggers.
+- [blends.rs:unbaked_blends] Includes only Blend nodes with !vectorcraft_effects::needs_bake(n) that have no ancestor whose own stripped node needs baking.
+- [brushes.rs:Writer::brush_set] Writes at most MAX_BRUSHES (4096) brushes, excludes names containing '/' or already written, marks live only on the first seen occurrence of a name, and filters retained brushes via crate::import::brushes_kept.
+- [brushes.rs:art_settings] Accepts only Art brushes with Direction::LeftToRight, width_mode.is_none(), !overlap, Colorization::None | Colorization::Tints, and BetweenGuides with start < end; Pattern, Bristle, TintsAndShades, and HueShift brushes are excluded.
+- [brushes.rs:plain_within] Brush art allows only non-guide non-clipping Path with anchors, Compound with unmasked members and anchors, and non-empty non-clipping Group without group paint, each with <= 1 fill and <= 1 plain stroke (not stroke-before-fill), solid/None paints, no effects, opacity >= 1.0, BlendMode::Normal, and opacity mask depth <= MAX_MASK_NEST (super::MAX_NEST - 1).
+- [brushes.rs:Writer::brush_out] Only emits a brush when crate::import::read_brush_object round-trips it and same_settings confirms equivalence via super::styles::near.
+- [brushes.rs:Writer::brush_art_section] Saves/restores Writer context and rolls back object charges via self.give_back if any warning occurs while writing the art section, keeping super::OBJECT_LIMIT when left_out_since triggers.
+- [brushes.rs:plugin_object] Splits plugin parameter strings into chunks of at most CHUNK (60) bytes terminated by '-' or '.'.
+- [envelopes.rs:MAX_GRID] [envelopes.rs:sized] [envelopes.rs:split_to] [envelopes.rs:top_object_grid] Envelope grid rows and columns are bounded to 1..=50 (MAX_GRID = 50).
+- [envelopes.rs:record] Requires non-empty content, frame == Affine::IDENTITY, whole-number fidelity in 0.0..=100.0, zero bounds_margin when distort_appearance is false, WARP_NET version with finite parameters in -100.0..=100.0 for warps, and stroke margin matching within [envelopes.rs:MARGIN_SLACK] (1e-5) when non-zero margins are used with distort_appearance.
+- [envelopes.rs:as_read] Rejects grids with non-finite points or handles and zeroes out exterior boundary handles (H_LEFT, H_RIGHT, H_UP, H_DOWN).
+- [envelopes.rs:reads_as_written] Mesh envelopes must round-trip identically through crate::import::envelope_upright.
+- [envelopes.rs:top_object_grid] Requires a closed largest subpath with >= 4 anchors, non-degenerate segments (> 1e-9), round-trip via [envelopes.rs:reads_as_written], and Coons::from_top_object matching within reach / 3.0 where reach = diag.max(1.0) * [envelopes.rs:TOP_OBJECT_TOLERANCE] (1e-6).
+- [envelopes.rs:Writer::envelope] Refuses live envelope output when hidden > 0, clip.is_some(), nest >= MAX_NEST, checks_left == 0, or content contains threaded/wrapped text; rolls back body, bound, texts (and warnings when no objects were left out) if opening fails, text was outlined, or objects were omitted.
+- [images.rs:Samples::of] Bounds decoded image dimensions (including CMYK header/data checks) to [images.rs:MAX_PIXELS] (1 << 25 = 33,554,432) and rejects zero-width or zero-height images.
+- [images.rs:SampleCache::keep] Bounds retained sample cache entries to [images.rs:KEPT_IMAGES] (256) and [images.rs:KEPT_SAMPLE_BYTES] (256 << 20 bytes) via checked_add, keeping at most one overflow entry in `last`.
+- [images.rs:preview] Clamps placed-file preview dimensions to 1..=[images.rs:PREVIEW_SIDE] (256) on the longer side and clears its internal CMYK memoization map if it exceeds 1 << 16 entries.
+- [images.rs:Writer::image] Returns false without writing when clipped to an empty region or when take_objects fails; linked images are written as placed files only when (hidden == 0 || styled_copy) && !in_symbol and otherwise embedded.
+- [images.rs:precise] Returns "0" for non-finite f64 inputs without panicking.
+- [meshes.rs:Writer::mesh_record] Returns None when !meshes_live, clip.is_some(), !defining.is_empty(), !m.is_valid(), or rows/cols exceed crate::import::MAX_MESH_SIDE.
+- [meshes.rs:turns] Requires every patch corner (along both straight chords and non-zero handles) to have a consistent non-zero cross-product orientation; uniformly clockwise meshes are column-reversed via [meshes.rs:columns_reversed], while folded or zero-angle meshes return None.
+- [meshes.rs:corner] Rejects Color::Lab mesh points (returns None) and clamps channel/opacity values through crate::ai_ops::unit.
+- [meshes.rs:same_mesh] Validates round-trip parsing via crate::import::mesh_reads against [meshes.rs:SETTLE_POINT] (1e-4, scaled by inverse transform scale and coordinate magnitude) for points/interior handles and [meshes.rs:SETTLE_COLOR] (1e-4) via [meshes.rs:same_color] for colors and opacities.
+- [meshes.rs:Writer::write_mesh] Writes a mesh record only if take_objects(1) succeeds.
+- [paints.rs:writable_gradient] Gradients are writable only when kind != GradientKind::Freeform, !stops.is_empty(), and stops.len() <= crate::import::MAX_GRADIENT_STOPS.
+- [paints.rs:curve_as_stops] Non-classic writable gradients are converted to classic curve stops and, unless spread, fitted to crate::import::MAX_GRADIENT_STOPS.
+- [paints.rs:Writer::placed_over] Freeform gradients, unwritable gradients, non-finite geometry, ramp length < 1e-9, or radial/diamond aspect <= 1e-9 fall back to Paint::solid(average(&g.gradient)) with GRADIENTS or GRADIENT_SHAPES warnings; spread gradients are padded or unrolled within crate::import::MAX_GRADIENT_STOPS.
+- [paints.rs:GradientDefs::truncate] Truncating gradient definitions removes popped entries from both names and ramps (by gradient_key) in reverse push order so rolled-back names and indices stay consistent.
+- [paints.rs:Writer::pattern_writable] Pattern writing is disallowed while defining another pattern (!self.defining.is_empty()), when self.nest >= MAX_NEST, inside a symbol (self.in_symbol), or when tile_holds_art fails (requires finite positive tile width/height, TileType::Grid, and art_bounds inside tile.inflate(1e-6, 1e-6)).
+- [paints.rs:Writer::define_pattern] Pattern definitions consume at least 1 object budget (take_objects(1)), save/restore Writer body, transforms, state, clip, and style context, and roll back via give_back and bound.truncate if left_out_since(before) is true.
+- [paints.rs:Writer::definitions] Setup definitions emit art-used gradient and pattern definitions before palette-only unused definitions wrapped in %AI5_Begin_NonPrinting / Np / %AI5_End_NonPrinting--.
+- [paints.rs:placement] Gradient placement falls back to Placement::UNMOVED when path extent or ramp length <= 1e-9 (or non-finite), or for radial gradients when matrix determinant <= 1e-12 / NaN or bounds/unit <= 1e-9 / non-finite.
+- [styles.rs:Parsed::get] Cache holds at most `MAX_PARSED` (4096) entries and `MAX_PARSED_BYTES` (8 MiB, guarded by `saturating_add`) per save; beyond that limit only the most recent `last` entry is retained.
+- [styles.rs:Writer::panel_styles] Enforces `crate::import::MAX_LISTED`, `crate::import::MAX_LISTED_NAME`, unique names (`seen`), `panel_reads` round-trip verification, and `crate::import::read_style_list` filtering before registering any panel style; omits non-conforming entries with `PANEL_STYLES` and warns with `PANEL_EMPTY` if none remain.
+- [styles.rs:panel_reads] Rejects graphic styles with a painting brushed stroke and requires parsed transparency within `1e-4` opacity and exact `(blend, isolate, knockout)` equality plus `same_appearance`.
+- [styles.rs:object_reads] Requires `crate::import::read_parsed_style` and `crate::import::parsed_moves_with` to accept the style, disallows `FillRule::EvenOdd` on paths/compound paths with painting fills, enforces `image_warp && warped_image(n)` for images, disallows item appearances/pathfinder on groups vs non-groups respectively, and requires `same_appearance`.
+- [styles.rs:NEAR] Appearance round-trip comparison in `near` / `same_appearance` permits numeric differences up to `6e-3`.
+- [styles.rs:Writer::object_style] If an object's own candidate style fails serialization or round-trip checks (`object_reads`, `brushed_style_reads`), `gradient_rollback` and `warnings.truncate` revert any gradient definitions or warnings produced during the attempt.
+- [styles.rs:candidate] Excludes `knockout_shape` nodes, ruler guides/clipping paths, compound shapes, groups with non-`plain_member` children or `clip: true`, and images unless `warped_image` holds (no mask, single `warp.*` effect, no painting fills/strokes or item effects).
+- [styles.rs:own_style_holds] Per-object styles disallow non-unit opacity, non-Normal blend modes, or per-item effects on painting items, and disallow `warp.`, `distort.`, and `blur.` effects (other than `warped_image`).
+- [styles.rs:Writer::styled_object] Reserves `1 + own` object slots via `self.take_objects` before writing; aborts completely with no link/brush counters incremented if budget is exceeded.
+- [styles.rs:Writer::check_left] Readable warped images require `self.checks_left > 0`; otherwise emits `WARPED_IMAGES` and returns `false`.
+- [styles.rs:Styles::object_style] Generates `Anon <N>` names checked against `self.names` to prevent collisions with panel style names or previously allocated anonymous style names.
+- [styles.rs:Writer::fill_filter] [styles.rs:Writer::stroke_filter] Rejects fills with `overprint == true`, `Paint::Pattern`, or `Paint::None`; rejects non-brushed strokes with `overprint == true` or non-solid paint.
+- [symbols.rs:MAX_OVERRIDES_BYTES] [symbols.rs:hex_decode] hex_decode rejects odd-length strings, invalid UTF-8/hex, and payloads exceeding MAX_OVERRIDES_BYTES (1 << 20 bytes).
+- [symbols.rs:Writer::symbol_instance] [symbols.rs:MAX_OVERRIDES_BYTES] dynamic symbol overrides JSON is attached via OVERRIDES_KEY only when serialized length <= MAX_OVERRIDES_BYTES.
+- [symbols.rs:Writer::live_instance] live instances require (symbols_live || in_symbol), empty defining/clip state, no brush stain, no overrides on non-dynamic symbols, no isolation/knockout/knockout_shape, no 9-slice guides, finite matrix coeffs rounded to 10 decimals with |determinant| >= 1e-12, definable symbol without nested pattern paint, and keeps_scale satisfaction.
+- [symbols.rs:MAX_SCALE] [symbols.rs:Writer::keeps_scale] fixed symbols (holding redrawn nodes) permit only translation matrices ([a, b, c, d] within 1e-9 of [1, 0, 0, 1]); other symbols allow combined nested scale <= MAX_SCALE (100.0).
+- [symbols.rs:Writer::define_symbol] enforces cycle and depth bounds (rejects symbols in defining_symbols or depth >= MAX_NEST), respects MAX_SYMBOLS across symbol_defs and defining_symbols, reserves at least 1 object via take_objects(1), and rolls back charges/bounds on overflow (left_out_since).
+- [symbols.rs:Writer::define_symbol] saves and restores Writer transform, graphics state, clip/mask/style state, and counters around definition generation; forces hidden symbol roots visible, clamps AI13PatternRegistrationType to 1..=9, and wraps non-group or single-member plain groups in u..U.
+- [symbols.rs:Writer::symbol_definitions] [symbols.rs:Writer::symbol_list] both methods emit nothing when self.symbol_defs is empty.
+- [texts.rs:holds] Point text requires finite transform coefficients and determinant > 1e-12; Area text requires one closed subpath (closed_frame); OnPath text rejects open paths whose endpoints meet within 1e-3; all require non-whitespace text, no ruby, !stacks_warichu(), runs_held(t), plain(n), within_reader(t, story_scale(t)), and wrap.is_empty() || wrap_held.
+- [texts.rs:within_reader] Scaled lengths and rounded tracking must have abs < 1e5, scaled size/leading >= 1e-7, h_scale/v_scale fractions in [1e-7, 100.0), stroke_width / scale < 1e4 (finite >= 0), area gutters/first_baseline_min in [0.0, 10_000.0] * scale, and rows/columns <= AreaOptions::MAX_ROWS_COLUMNS.
+- [texts.rs:shape] Area and OnPath geometry is only accepted when TextObject::xf has positive uniform scale and finite translation (a > 0.0, |a - d| <= a * 1e-9, b == 0.0, c == 0.0).
+- [texts.rs:segments] Only paths with a single non-empty subpath having anchors.len() > 1, segment_count() <= crate::import::MAX_SEGMENTS, 1..=crate::import::MAX_SEGMENTS output segments, and finite coordinates are emitted.
+- [texts.rs:wraps_held] Returns empty when vectorcraft_doc::text::wrap_work(doc) > crate::import::MAX_WRAP_WORK; requires wrap sources to reside in plain non-clipping containers with finite wrap offset |offset| <= 1000.0 and plain path/compound/group geometry (subpaths with >= 2 anchors).
+- [texts.rs:TextDoc::room] Rejects stories exceeding crate::import::MAX_STORY bytes, frames > crate::import::MAX_FRAMES, or cumulative text_bytes > crate::import::MAX_TEXT using saturating arithmetic.
+- [texts.rs:TextDoc::fits] Enforces (total + (1 << 20) + fonts) * 5 / 4 <= crate::import::MAX_TEXT_DOCUMENT / 4 and total_values + (1 << 16) <= crate::import::MAX_TEXT_VALUES; on failure, truncates frames, stories, and fonts back to the mark and restores text_bytes.
+- [texts.rs:TextDoc::thread] Plans each thread once by first NodeId, requiring > 1 Area frame with matching vertical orientation, writable(id), (story_scale(t) / scale - 1.0).abs() <= 1e-9, plain(n), runs_held(t), within_reader(t, scale), closed_frame(t), and non-whitespace text.
+- [texts.rs:TextDoc::take_back] Refuses rollback if self.planned.len() != m.planned so planned threaded frame/story references remain valid.
+- [texts.rs:TextDoc::story] Normalizes '\\n' to '\\r' and '\\u{2028}' to '\\u{3}' and always appends a trailing '\\r' so every story has non-empty character and paragraph runs matching total character length.
+- [texts.rs:TextDoc::section] Emits ASCII85 lines up to LINE (100) chars prefixed by '%', never starting a line's data with '_' and never splitting the closing '~>' marker across lines.
+- [texts.rs:ResolvedFonts::get] Invalidates cached font records and font_kept checks whenever vectorcraft_text::FontDb::global().generation() changes.
+- [texts.rs:miter_limit] [texts.rs:held_aki] Clamps stroke miter limit to [1.0, 500.0] (defaulting invalid or < 1.0 values to 10.0) and clamps Insert Aki values to [0.0, MAX_AKI] (0.0 for NaN).
+- [variables.rs:LITERAL] [variables.rs:literals] string literals are split across %_ lines on UTF-8 character boundaries at a maximum of 64 bytes per line.
+- [variables.rs:MAX_VARIABLES] [variables.rs:MAX_BINDINGS] [variables.rs:MAX_DATASETS] [variables.rs:MAX_ID] [variables.rs:MAX_BYTES] [variables.rs:MAX_VALUE_NODES] [variables.rs:Budget::keep_value] caps enforce at most 256 variables, 100,000 bindings, 1,000 data sets, 255 characters per name or XML id, 200,000 value XML nodes, and 8 MiB (8 << 20 bytes) of counted names and values using saturating addition.
+- [variables.rs:readable_name] [variables.rs:Writer::variable_library] variable and data set names must be non-empty, have no leading or trailing whitespace, be at most 255 characters, and are deduplicated among kept entries.
+- [variables.rs:Writer::bound_variables] bindings are emitted only for nodes in the document's own tree (std::ptr::eq(d, n)) when self.nest == 0 and self.hidden == 0, with Image bindings gated on placed && NodeKind::Image and Text bindings gated on typed && NodeKind::Text.
+- [variables.rs:file_value] [variables.rs:Writer::variable_library] data set values are omitted if the variable name contains ':', if the DataValue variant mismatches the kept VariableKind (including Graph), or if an Image path is not absolute, is '/', starts with '/<drive>:', or has leading/trailing whitespace; single-slash root paths are percent-encoded as file:/// URLs.
+- [variables.rs:Writer::variable_library] returns an empty string when variables, datasets, and locked are all empty/false, and emits i:activeDataSet only if vars.active_dataset matches a written data set name.
+
+## Side Effects
+- [images.rs:SAMPLE_READS] Under #[cfg(test)], thread_local Cell<usize> is incremented in [images.rs:Samples::of].
+- [images.rs:LAST_SAMPLES_ONLY] Under #[cfg(test)], thread_local Cell<bool> controls caching behavior in [images.rs:Writer::samples].
+- [images.rs:SAMPLE_LIMITS] Under #[cfg(test)], thread_local Cell<(usize, usize)> supplies cache limits in [images.rs:sample_limits].
+- [images.rs:SAMPLES_KEPT] Under #[cfg(test)], thread_local Cell<(usize, usize, bool)> records peak cache usage in [images.rs:SampleCache::keep].
+- [paints.rs:SCANNED_DEFINITIONS] Test-only thread_local! Cell<bool> toggled in tests to switch GradientDefs/PatternDefs lookup to linear scans.
+- [paints.rs:GRADIENT_COMPARISONS] Test-only thread_local! Cell<usize> incremented by same_gradient on each gradient equality check during tests.
+- [styles.rs:REPARSE] Declares a `#[cfg(test)]` `thread_local!` `Cell<bool>` flag affecting `Parsed::get` caching behavior.
+- [styles.rs:Writer::panel_styles] Mutates `self.styles` (`names`, `panel`, `listed`, `known`, `parsed`) and appends warnings via `self.warn`.
+- [styles.rs:Writer::lost_links] Appends `STYLE_LINKS` to `self.warnings` via `self.warn`.
+- [styles.rs:Writer::check_left] Appends `WARPED_IMAGES` to `self.warnings` via `self.warn`.
+- [styles.rs:Writer::color_ops] Temporarily swaps `self.body` using `std::mem::take`/`replace` to capture color PostScript ops.
+- [styles.rs:Writer::gradient_bg] Temporarily swaps `self.body` using `std::mem::take`/`replace` to capture gradient instance ops.
+- [styles.rs:Writer::styled_object] Mutates `Writer` state (`self.objects`, `self.styles.links_written`, `self.brush_set.live_written`, `self.in_look`, `self.shown`, `self.hidden`, `self.styled_copy`, `self.checks_left`, `self.block_end`) and appends drawn look, hidden `%_` object data, and `XW` commands to `self.body`.
+- [styles.rs:Writer::art_styles] [styles.rs:Writer::art_style_list] Appends `%AI9_BeginArtStyles` and `%AI9_BeginArtStyleList` non-printing section text to the caller-provided `&mut String`.
+- [texts.rs:font_name] [texts.rs:font_kept] [texts.rs:ResolvedFonts::get] Read from the global `vectorcraft_text::FontDb::global()` singleton (face lookups and generation checks).
+- [texts.rs:RESOLVE_EACH_RUN] [texts.rs:FONT_RESOLVES] #[cfg(test)] thread_local! Cell flags and counters mutated during font resolution in tests.
+
+## Verification
+- Run: `cargo test -p vectorcraft-eps`

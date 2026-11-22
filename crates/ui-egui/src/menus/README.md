@@ -1,0 +1,208 @@
+# crates/ui-egui/src/menus
+
+## Overview
+The `crates/ui-egui/src/menus` module implements VectorCraft's complete menu subsystem for `vectorcraft-ui-egui`, spanning menu structure, localization, state evaluation, UI command dispatch, rendering, and keyboard access-key navigation:
+- Menu structure and dynamic submenus (`tree.rs`, `submenus.rs`): Define the 10-root application menu tree (`VectorCraft`, `File`, `Edit`, `Object`, `Type`, `Select`, `Effect`, `View`, `Window`, `Help`), shared Transform/Arrange/Tile submenu builders, and dynamically built Type, Font, and Effect submenus.
+- Labels, slots, and state (`labels.rs`, `slots.rs`, `state.rs`): Resolve context-dependent dynamic labels, localized translations, shortcuts, and the translatable UI string catalog; manage 1-based slot lookups and read-root checks for recent files, recent fonts, saved views, saved selections, and perspective presets; and evaluate enabled, checked, and visibility states against engine and UI state.
+- Rendering, context menus, and entry flattening (`bar.rs`, `context.rs`, `entries.rs`): Render the in-window menu bar, canvas context menus, and ruler unit menus in egui, while flattening/filtering menu entries for UI display and action recording.
+- Keyboard access navigation (`keyboard.rs`): Provides Windows/Unix in-window Alt access-key menu navigation, mnemonic assignment, `TextEdit` focus/state preservation and restoration, and egui input event consumption.
+- Command registry and dispatch (`ui_commands.rs`, `run.rs`, `invoke.rs`): Define `UI_COMMANDS`, validate command parameters, execute UI-side commands (file I/O, view toggles, artboard navigation, tool/panel/dialog control, and printing), and intercept menu/system-menu invocations for clipboard, dialogs, background tasks, and panels before delegating to engine commands.
+
+## Interface
+- [bar.rs:menu_bar] pub fn menu_bar(app: &mut VectorcraftApp, ui: &mut egui::Ui) -> f32
+- [bar.rs:menu_open] #[cfg(not(target_arch = "wasm32"))] pub(crate) fn menu_open(ctx: &egui::Context) -> bool
+- [bar.rs:home_key] pub(crate) fn home_key(app: &VectorcraftApp) -> (Option<u64>, usize)
+- [bar.rs:home_showing] pub(crate) fn home_showing(app: &VectorcraftApp) -> bool
+- [bar.rs:pointer_reaches_title] pub(super) fn pointer_reaches_title(ctx: &egui::Context, title: &egui::Response, p: egui::Pos2) -> bool
+- [bar.rs:menu_body] pub(super) fn menu_body(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Item], clicked: &mut Option<(String, Value)>)
+- [bar.rs:render_items] pub(super) fn render_items(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Item], checks: bool, clicked: &mut Option<(String, Value)>)
+- [context.rs:context_items] pub fn context_items(app: &VectorcraftApp) -> Vec<Item>
+- [context.rs:context_menu_body] pub fn context_menu_body(app: &VectorcraftApp, ui: &mut egui::Ui, clicked: &mut Option<(String, Value)>)
+- [context.rs:ruler_unit_items] pub fn ruler_unit_items() -> Vec<Item>
+- [context.rs:ruler_menu_body] pub fn ruler_menu_body(app: &VectorcraftApp, ui: &mut egui::Ui, clicked: &mut Option<(String, Value)>)
+- [entries.rs:Row] pub struct Row<'a> { pub command: Option<(&'static str, &'a Value)>, pub source: &'static str, pub label: Cow<'static, str>, pub shortcut: Option<&'static str>, pub enabled: bool, pub checked: Option<bool> } with pub fn target(&self) -> Option<(String, Value)>
+- [entries.rs:entry] pub fn entry<'a>(app: &VectorcraftApp, it: &'a Item) -> Option<Entry<'a>>
+- [entries.rs:shown_label] pub fn shown_label(app: &VectorcraftApp, id: &str, p: &Value, label: &str) -> String
+- [entries.rs:pretty_shortcut] pub fn pretty_shortcut(s: &str) -> String
+- [entries.rs:shown_shortcut] pub fn shown_shortcut(s: &str) -> String
+- [entries.rs:MenuEntry] pub struct MenuEntry (Serialize) { pub path: Vec<String>, pub label: String, pub command: Option<String>, pub params: Value, pub enabled: bool, pub shortcut: String, #[serde(skip)] pub shown_path: Vec<String> }
+- [entries.rs:menu_entries] pub fn menu_entries(app: &VectorcraftApp) -> Vec<MenuEntry>
+- [entries.rs:context_entries] pub fn context_entries(app: &VectorcraftApp) -> Vec<MenuEntry>
+- [entries.rs:InsertableItem] pub struct InsertableItem { pub path: Vec<&'static str>, pub label: &'static str, pub command: &'static str, pub params: Value }
+- [entries.rs:plays_in_app] pub fn plays_in_app(id: &str) -> bool
+- [entries.rs:insertable] pub fn insertable(title: &str, label: &str, id: &str, p: &Value) -> bool
+- [entries.rs:insertable_items] pub fn insertable_items(english_names: bool) -> Vec<InsertableItem>
+- [entries.rs:flatten] pub(super) fn flatten(app: &VectorcraftApp, path: Vec<String>, shown: Vec<String>, items: &[Item], out: &mut Vec<MenuEntry>)
+- [invoke.rs:click_target] pub fn click_target(label: &str, id: &str, p: &Value) -> (String, Value)
+- [invoke.rs:with_held_keys] pub(crate) fn with_held_keys(target: (String, Value), held: egui::Modifiers) -> (String, Value)
+- [invoke.rs:invoke_from_system_menu] pub fn invoke_from_system_menu(app: &mut VectorcraftApp, ctx: &egui::Context, id: &str, p: Value)
+- [invoke.rs:graph_dialog] pub(crate) fn graph_dialog(app: &mut VectorcraftApp, id: &str) -> Result<Value, String>
+- [invoke.rs:invoke] pub fn invoke(app: &mut VectorcraftApp, id: &str, p: Value)
+- [invoke.rs:menu_dialog] pub(super) fn menu_dialog(app: &VectorcraftApp, id: &str) -> Option<(&'static str, Value)>
+- [invoke.rs:field_event] pub(super) fn field_event(app: &mut VectorcraftApp, id: &str) -> Option<egui::Event>
+- [invoke.rs:focused_text_field] pub(super) fn focused_text_field(ctx: &egui::Context) -> Option<egui::Id>
+- [invoke.rs:to_field] pub(super) fn to_field(ctx: &egui::Context, field: egui::Id, e: egui::Event)
+- [keyboard.rs:SubKey] pub(super) struct identifying a submenu by source name and contents Id
+- [keyboard.rs:SourcePath] pub(super) struct representing the root menu and parent submenu chain
+- [keyboard.rs:TargetKey] pub(super) struct identifying a menu target with pub(super) fn salt(&self) -> String
+- [keyboard.rs:Cue] pub(super) struct storing a folded mnemonic character and byte range
+- [keyboard.rs:AccessRow] pub(super) struct for a menu row's TargetKey, label, Cue, enabled state, and preferred mnemonic
+- [keyboard.rs:remember_field] pub(super) fn saving the currently focused TextEdit state into egui temp data
+- [keyboard.rs:field] pub(super) fn reading the saved focused TextEdit Id and state
+- [keyboard.rs:restore_field] pub(super) fn restoring TextEdit state and focus with a frame-scoped resume marker
+- [keyboard.rs:restoring_field_focus] pub(crate) fn returning whether focus restoration for a field is active in the current frame
+- [keyboard.rs:forget_field] pub(super) fn removing the saved TextEdit state from egui temp data
+- [keyboard.rs:active] pub(super) fn returning whether keyboard menu access mode is active
+- [keyboard.rs:root_rows] pub(super) fn building AccessRow items with assigned mnemonics for top-level menu roots
+- [keyboard.rs:root_path] pub(super) fn creating a SourcePath for a root menu name
+- [keyboard.rs:child_path] pub(super) fn extending a SourcePath with a submenu TargetKey
+- [keyboard.rs:level] pub(super) fn building AccessRow items with assigned mnemonics for a menu level's Items
+- [keyboard.rs:handle_input] pub(crate) fn processing Alt/navigation/mnemonic egui events before ordinary shortcuts
+- [keyboard.rs:begin_bar] pub(super) fn clearing per-frame registered rows and shown paths at the start of menu bar rendering
+- [keyboard.rs:cues] pub(super) fn returning whether mnemonic underlines should be displayed
+- [keyboard.rs:suppress_stationary_hover] pub(super) fn returning whether stationary pointer hover should be suppressed during keyboard navigation
+- [keyboard.rs:bind_root] pub(super) fn registering a root menu title/popup and applying pending root focus/open requests
+- [keyboard.rs:note_level] pub(super) fn recording a rendered submenu SourcePath for the current frame
+- [keyboard.rs:prepare_submenu] pub(super) fn requesting egui focus for a SubMenuButton when targeted by access state
+- [keyboard.rs:bind_response] pub(super) fn registering a menu item response, applying focus/scroll requests, and returning whether to activate it
+- [keyboard.rs:chosen] pub(super) fn clearing active menu access state after an item is chosen
+- [keyboard.rs:finish_bar] pub(super) fn synchronizing open/active access state or cancelling at the end of menu bar rendering
+- [keyboard.rs:text] pub(super) fn building egui::WidgetText with an underlined mnemonic cue when present
+- [labels.rs:dynamic_label] pub fn dynamic_label(app: &VectorcraftApp, id: &str, label: &str) -> String
+- [labels.rs:shows_a_name] pub(crate) fn shows_a_name(id: &str, label: &str) -> bool
+- [labels.rs:lists_plugin] pub(crate) fn lists_plugin(id: &str, params: &Value) -> bool
+- [labels.rs:display_label] pub fn display_label(app: &VectorcraftApp, id: &str, label: &str) -> String
+- [labels.rs:effect_item_label] pub(super) fn effect_item_label(id: &str, p: &Value) -> Option<String>
+- [labels.rs:unlock_item_label] pub(super) fn unlock_item_label(app: &VectorcraftApp, id: &str, p: &Value, lang: crate::i18n::Lang) -> Option<String>
+- [labels.rs:spelling_item_label] pub(super) fn spelling_item_label(id: &str, p: &Value) -> Option<String>
+- [labels.rs:item_shortcut] pub fn item_shortcut(id: &str, p: &Value) -> Option<&'static str>
+- [labels.rs:CONTEXT_LABELS] pub const CONTEXT_LABELS: &[&str]
+- [labels.rs:DYNAMIC_LABELS] pub const DYNAMIC_LABELS: &[&str]
+- [labels.rs:holds_plugin_commands] pub(crate) fn holds_plugin_commands(children: &[Item]) -> bool
+- [labels.rs:menu_strings] pub fn menu_strings() -> std::collections::BTreeSet<String>
+- [run.rs:normalize_panel] pub(crate) fn normalize_panel(input: &str) -> Option<&'static str>
+- [run.rs:opt_bool] pub(crate) fn opt_bool(p: &Value, key: &str) -> Result<Option<bool>, String>
+- [run.rs:opt_number] pub(crate) fn opt_number(p: &Value, key: &str) -> Result<Option<f64>, String>
+- [run.rs:opt_index] pub(crate) fn opt_index(p: &Value, key: &str) -> Result<Option<usize>, String>
+- [run.rs:check_params] pub fn check_params(session: &vectorcraft_engine::Session, id: &str, params: &Value) -> Result<(), String>
+- [run.rs:run_ui_command] pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>>
+- [run.rs:TRIM_VIEW_HIDES] pub(crate) const TRIM_VIEW_HIDES: &str
+- [slots.rs:perspective_grid] pub(super) fn perspective_grid(app: &VectorcraftApp) -> Option<vectorcraft_tools::distort::perspective::PerspectiveGrid>
+- [slots.rs:RECENT_IDS] pub(super) const RECENT_IDS: [&str; io::MAX_RECENT_FILES]
+- [slots.rs:saved_selection_name] pub(super) fn saved_selection_name(app: &VectorcraftApp, id: &str) -> Option<String>
+- [slots.rs:recent_slot] pub(super) fn recent_slot<'a>(app: &'a VectorcraftApp, id: &str) -> Option<&'a String>
+- [slots.rs:recent_readable] pub(super) fn recent_readable(path: &str) -> bool
+- [slots.rs:PERSPECTIVE_SLOTS] pub(super) const PERSPECTIVE_SLOTS: [[&str; crate::dialogs::perspective_presets::SLOTS]; 3]
+- [slots.rs:SAVED_SELECTION_IDS] pub(super) const SAVED_SELECTION_IDS: [&str; vectorcraft_engine::doc::SavedSelection::MAX]
+- [slots.rs:SAVED_VIEW_IDS] pub(super) const SAVED_VIEW_IDS: [&str; vectorcraft_engine::doc::SavedView::MAX]
+- [slots.rs:saved_view_slot] pub(super) fn saved_view_slot(id: &str) -> Option<usize>
+- [slots.rs:saved_view] pub(super) fn saved_view<'a>(app: &'a VectorcraftApp, id: &str) -> Option<&'a vectorcraft_engine::doc::SavedView>
+- [slots.rs:saved_selection_slot] pub(super) fn saved_selection_slot(id: &str) -> Option<usize>
+- [slots.rs:RECENT_FONT_IDS] pub(super) const RECENT_FONT_IDS: [&str; crate::MAX_RECENT_FONTS]
+- [state.rs:checked] pub fn checked(app: &VectorcraftApp, id: &str, p: &Value) -> Option<bool>
+- [state.rs:hidden_when_disabled] pub(super) fn hidden_when_disabled(id: &str) -> bool
+- [state.rs:shown_state] pub fn shown_state(app: &VectorcraftApp, id: &str, p: &Value) -> Option<(bool, Option<bool>)>
+- [state.rs:plugin_revision] pub fn plugin_revision() -> u64
+- [state.rs:shortcut_of] pub fn shortcut_of(id: &str) -> Option<&'static str>
+- [state.rs:waits_for_ime] pub(crate) fn waits_for_ime(app: &VectorcraftApp, id: &str) -> bool
+- [state.rs:SUBJECT_COMMANDS] pub(super) const SUBJECT_COMMANDS: [&str; 3]
+- [state.rs:has_subject] pub(super) fn has_subject(app: &VectorcraftApp) -> bool
+- [state.rs:enabled] pub fn enabled(app: &VectorcraftApp, id: &str) -> bool
+- [state.rs:why_off] pub(crate) fn why_off(app: &VectorcraftApp, id: &str) -> Option<Option<String>>
+- [state.rs:selected_image] pub(super) fn selected_image(app: &VectorcraftApp, keep: impl Fn(&vectorcraft_doc::ImageObject) -> bool) -> bool
+- [submenus.rs:TYPE_SIZES] pub(super) const TYPE_SIZES: [(&str, u32); 14]
+- [submenus.rs:PATH_EFFECTS] pub(crate) const PATH_EFFECTS: &[(&str, &str)]
+- [submenus.rs:INSERT_SPECIAL] pub(super) const INSERT_SPECIAL: &[(&str, &str)]
+- [submenus.rs:INSERT_WHITESPACE] pub(super) const INSERT_WHITESPACE: &[(&str, &str)]
+- [submenus.rs:INSERT_BREAK] pub(super) const INSERT_BREAK: &[(&str, &str)]
+- [submenus.rs:insert_items] pub(super) fn insert_items(list: &[(&'static str, &'static str)]) -> Vec<Item>
+- [submenus.rs:font_items] pub(super) fn font_items(english_names: bool) -> Vec<Item>
+- [submenus.rs:effect_menu] pub(super) fn effect_menu() -> Vec<Item>
+- [tree.rs:menu_tree] pub fn menu_tree() -> Vec<(&'static str, Vec<Item>)>
+- [tree.rs:menu_tree_named] pub fn menu_tree_named(english_names: bool) -> Vec<(&'static str, Vec<Item>)>
+- [tree.rs:arrange_documents_items] pub(crate) fn arrange_documents_items() -> Vec<Item>
+- [tree.rs:transform_items] pub(super) fn transform_items() -> Vec<Item>
+- [tree.rs:arrange_items] pub(super) fn arrange_items() -> Vec<Item>
+- [ui_commands.rs:UI_COMMANDS] pub const UI_COMMANDS: &[(&str, &str, &str, &str)]
+
+## Invariants
+- [bar.rs:menu_bar] Filters out "VectorCraft" from the in-window menu bar so it starts at "File" on all platforms while leaving "VectorCraft" first in [tree.rs:menu_tree_named] for native macOS bar role assignment; if stationary hover suppression takes `i.pointer`, it restores `i.pointer` before `keyboard::finish_bar`, `scripts_menu::refresh`, and `invoke`.
+- [bar.rs:pointer_reaches_title] / [bar.rs:switch_on_hover] Hover-switching between open top-level menus requires nonzero pointer movement (`delta() != Vec2::ZERO`) and `ctx.layer_id_at(p) == Some(title.layer_id)` so popups covering the bar do not trigger title switches.
+- [bar.rs:menu_body] / [bar.rs:render_items_scoped] Top-level menu popups enforce `menu_min_width(..., 230.0)` and submenus enforce `200.0`; under `checks == false`, [bar.rs:shows_marks] / [bar.rs:only_toggles] still enable check marks in submenus whose non-separator entries are all checkable or that contain `"edit.autoSpellCheck"`.
+- [bar.rs:render_row] Keyboard-activated items (`access.is_some()` and not `PointerButton::Primary` click) bypass `with_held_keys` so Alt access-key navigation is not treated as an Alt-click alternate modifier.
+- [bar.rs:home_showing] Home screen is active iff `app.ui.home.is_some()` or (`app.session.active().is_none()` && `app.session.prefs.show_home_screen`).
+- [context.rs:context_items] / [context.rs:artboard_items] Returns empty when no document is active; switches exclusively to `artboard_items` when `tool_id() == "artboard"`; omits `"artboard.cut"` if any selected artboard is locked or all `n` artboards are selected, and omits `"artboard.rearrange"` unless `n > 1`.
+- [context.rs:spelling_items] / [context.rs:unlock_items] Emits spelling suggestions only if `context_spelling` matches the active document `uid` and the text node's `plain_text()[start..end]` still matches `word`; emits unlock entries only for `context_locked` nodes in the active `uid` that remain `locked`.
+- [context.rs:isolatable] Requires `doc.is_editable(target)` (resolving Shaper Groups to their first child), `!guides_locked` for guide nodes, and `ancestry.contains(&e.layer)` during `doc.symbol_edit`.
+- [context.rs:prune] Strips disabled commands except `"edit.undo"`, `"edit.redo"`, `"view.guides"`, and `"view.grid"`, removes empty submenus recursively, and eliminates adjacent, leading, and trailing `Item::Sep` separators.
+- [context.rs:context_menu_body] / [context.rs:ruler_menu_body] Context menu uses min width `200.0` with `checks = false`; ruler menu uses min width `160.0` with `checks = true`.
+- [entries.rs:entry] / [entries.rs:flatten] Preserves raw labels for plugin submenus (`holds_plugin_commands`) and Scripts folders (`scripts_menu::is_folder`) while translating others via `i18n::t`; omits items where `shown_state` is `None`, scripts/proof setups failing `scripts_menu::readable(p)`, and `file.openRecent*` slots failing [slots.rs:recent_readable] (via `vectorcraft_engine::file_access::check_read`).
+- [entries.rs:pretty_shortcut] Formats macOS shortcuts in `Ctrl`, `Alt`, `Shift`, `Cmd` order (`⌃`, `⌥`, `⇧`, `⌘`, handling trailing `"++"` as key `"+"`) and replaces `"Cmd"` with `"Ctrl"` on non-macOS targets.
+- [entries.rs:insertable] / [entries.rs:NOT_INSERTED_MENUS] / [entries.rs:MENU_ONLY_COMMANDS] / [entries.rs:UI_STEP_COMMANDS] Action-insertable items exclude `"VectorCraft"`, `"File"`, `"Window"`, `"Help"`, labels ending in `'…'`, `MENU_ONLY_COMMANDS`, `"edit.undo"`, `"edit.redo"`, `"command.batch"`, `"edit.paste*"`, `"prefs.*"`, `"action.*"`, `RECENT_FONT_IDS`, `SAVED_SELECTION_IDS`, `SAVED_VIEW_IDS`, and `lists_plugin`, allowing only registered engine commands or `"View"` [entries.rs:plays_in_app] items in `UI_STEP_COMMANDS`.
+- [invoke.rs:click_target] / [invoke.rs:with_held_keys] Items ending in `'…'` with non-empty object params map to `"ui.paramDialog"` except `"effect.dialog"`, `"window.panel"`, `"window.brightness"`, `"view.screenMode"`, `"plugin.dialog"`, `scripts_menu::COMMAND`, and `proof_setup::LOAD`; `with_held_keys` transforms `Shift+Alt` on `object.unlockAll`/`object.showAll`, `Alt` on `ui.expandDialog`, and `Shift` on `link_status::COMMAND`.
+- [invoke.rs:invoke_from_system_menu] Precedence order: focused `TextEdit` field (`select.all`, `edit.copy`, `edit.cut`, `edit.paste`, `edit.pasteWithoutFormatting`), then selectable labels (`shortcuts::leave_to_labels` for `edit.copy`/`edit.cut`), then `artboards::selects_all` for `select.all`, then `invoke`.
+- [invoke.rs:invoke] Early-returns when [state.rs:waits_for_ime] is true, when `"plugin.dialog"` is disabled, or when a `SUBJECT_COMMANDS` entry lacks `"ids"`/`"id"` and `![state.rs:has_subject](app)`; always flushes `session.finish_tool_edit()` before dialog/command execution and resets `app.placing.for_user = false` after `app.run`.
+- [invoke.rs:open_view_dialog] / [invoke.rs:open_object_dialog] Only intercepts commands to open UI dialogs/panels when `p` is null or an empty JSON object (except `find_replace::NEXT`, which matches empty/missing `"find"` with `p.len() <= 1` and an active document); strips read-only queried keys (`queried_dialog`) and inserts `"__rowGutterLinked"` on `"text.areaOptions"` when `rowGutter == gutter`.
+- [keyboard.rs:supported] Menu bar access keys are enabled only on `OperatingSystem::Windows` and `OperatingSystem::Nix`.
+- [keyboard.rs:with_state] Row rendering borrows `State` in place inside `ctx.data_mut` without cloning the registry, keeping egui focus, memory, and scroll calls outside the data lock.
+- [keyboard.rs:restoring_field_focus] Field focus-restoration markers compare against `ctx.cumulative_frame_nr()` and are removed on subsequent frames so sizing/discard passes do not reselect text.
+- [keyboard.rs:owner_blocks] Keyboard menu access is restricted to [keyboard.rs:supported] OSes and is suppressed/cancelled when the viewport is unfocused, dialogs/palette/tools_drawer/`screen_mode == 3`/updates block input, tools are held/busy/composing, IME is composing, or pointer scrubbing/dragging is active.
+- [keyboard.rs:refresh_targets] Changing the active document UID cancels active menu access, and a vanished submenu or focused dynamic row sets `state.invalidated` and surrenders focus so [keyboard.rs:navigation_key] blocks Enter/Space from activating a replacement slot.
+- [keyboard.rs:pressed_key] Paired Key and Text events are consumed together at most once, excluding repeats and chords claimed by Ctrl/Command/MacCmd or `shortcuts::runs_a_shortcut`.
+- [keyboard.rs:sub_key] Submenu keys hash source name and Debug-formatted child items rather than translated labels or positions, invalidating stale selections if dynamic contents change.
+- [keyboard.rs:assign] Preferred mnemonic characters are reserved across all sibling `AccessRow`s before fallback assignment of word initials, alphanumeric characters, and printable punctuation.
+- [keyboard.rs:text] Mnemonic underlining uses `split_at_checked` on `Cue` byte ranges and falls back to plain text if indices are invalid, avoiding panics.
+- [labels.rs:display_label] Items matching [labels.rs:shows_a_name] bypass `tr_id` translation so user/file/plugin/font/custom-workspace names pass through verbatim.
+- [labels.rs:lists_plugin] Plug-in item detection inspects only the item's id and params rather than external plug-in registry iteration, keeping it invariant across concurrent plug-in install/removal.
+- [labels.rs:menu_strings] Excludes user-data slots, plugin items, scripts, saved proof setups, point-size strings, degree-angle strings, language self-names, `'—'` placeholders, Type > Font submenus, and empty strings from the translation catalog set.
+- [run.rs:check_params] Maps `"file.save"` to `"document.save"` and `"file.exportForScreens"` to `"document.exportForScreens"` before calling `session.check_params`, and skips engine parameter validation for any command id listed in [ui_commands.rs:UI_COMMANDS].
+- [run.rs:run_ui_part4] Refuses `"view.guides"` and `"view.grid"` with [run.rs:TRIM_VIEW_HIDES] when `app.ui.view.trim_view` is enabled.
+- [run.rs:deselect_hidden_guides] Whenever `!app.ui.view.guides_shown()` after `"view.trimView"` or `"view.guides"` and the active document has selected ruler guides or guide paths (`NodeKind::Path { guide: true, .. }`), issues `"select.none"` so hidden guides do not remain selected.
+- [run.rs:run_ui_part5] Clamps `"view.setZoom"` zoom to `0.0313..=640.0`, clamps `"view.screenMode"` mode to `0..=3` (cycling `0 -> 1 -> 2 -> 0` and `>= 2 -> 0` when omitted), and requires a finite `f64` `"angle"` normalized via `vectorcraft_geom::normalize_deg` for `"view.rotate"`.
+- [run.rs:go_to_artboard] Requires an active document with at least one artboard, accepts only non-negative integer indices or `"first"`|`"previous"`|`"next"`|`"last"`, and clamps the target artboard index to `0..=(n - 1)`.
+- [run.rs:run_ui_part6] `"tool.quickPen.flipArc"` calls `app.session.finish_tool_edit()` and aborts with `Err` if that fails before checking `tool_id == quickpen::ID` and `tool_claims_key('c')`.
+- [run.rs:run_ui_part1] `"file.recentFiles"` and `"file.openRecent*"` filter paths through `slots::recent_readable` (`vectorcraft_engine::file_access::check_read`), and save commands strip unreadable paths via `vectorcraft_engine::cmd::fileio::leave_out_unreadable_save_paths`.
+- [run.rs:run_ui_part7] `"ui.symbolOptions"` rejects `keepArt: true` when `edit: true` or `name` is provided.
+- [run.rs:run_ui_part10] `"ui.menuDialog"` calls `app.session.finish_tool_edit()` and applies resulting requests before opening an envelope or menu dialog.
+- [slots.rs:recent_slot] All 1-based slot lookups (`recent_slot`, `saved_view`, `saved_selection_name`) use `checked_sub(1)` before indexing, returning `None` for 0 or out-of-range slots.
+- [state.rs:checked] Toggle commands return `Some(bool)` even with no active document or selection (falling back to `false`) so macOS menu item kinds do not change without rebuilding; `view.rotate` compares angles with `1e-9` tolerance.
+- [state.rs:shown_state] Returns `None` (hiding the item) if `(!en && hidden_when_disabled(id))`, `swapped_out(app, id)` (showing `makeWithWarp`/`makeWithMesh` iff `object.envelope.release` is disabled, and `resetWithWarp`/`resetWithMesh` iff enabled), or `east_asian_hidden(app, id)` (hiding `composite_fonts` and `kinsoku_sets` when `prefs.show_east_asian_options` is `false`).
+- [state.rs:waits_for_ime] While `app.session.tool_composing()` is `true`, `why_off` disables `edit.undo`, `edit.redo`, `edit.cut`, `edit.copy`, `edit.clear`, `edit.duplicate`, `select.all`, `select.none`, `select.inverse`, `edit.clearHistory`, `edit.newDocumentFromState`, and `edit.paste*` commands.
+- [state.rs:why_off] `SUBJECT_COMMANDS` (`appearance.addFill`, `appearance.addStroke`, `svgFilter.apply`) require `has_subject(app)`; `edit.paste*` commands override engine disabled errors when `app.system_paste && app.session.active().is_some()`; engine enabled check executes at most once per call.
+- [state.rs:ui_enabled] `view.guides` and `view.grid` are disabled while `app.ui.view.trim_view` is `true`; `ui.expandDialog` is disabled when `vectorcraft_engine::cmd::expand::has_appearance(&app.session)` is `true`; browser preview items are disabled when `crate::io::is_web(app)` is `true`; `ui.missingFontsDialog` is disabled on `target_arch = wasm32`.
+- [submenus.rs:font_items] Reads `cataloged`, `generation`, and `menu_family_list_now` before locking `NAMES` and `ITEMS`; rebuilds the cached `Vec<Item>` only when `(generation, english_names, cataloged)` changes; returns `vec![]` without panicking if either `Mutex` lock fails; emits English canonical family names in `text.setStyle` params regardless of localized label.
+- [submenus.rs:effect_menu] Routes `vectorcraft_effects::PIXEL_EFFECTS` to Raster Effects submenus instead of Vector Effects submenus; uses `effect.apply` when `e.defaults` is an empty JSON object and `effect.dialog` otherwise; preserves 3D and Materials ordering and appends any unplaced catalog effects as `effect.dialog` items.
+- [tree.rs:menu_tree_named] Places the `"VectorCraft"` menu first in the returned `Vec` so downstream layout assigns it the App role before `File..Help`, and only inserts a separator before saved Proof Setup items in `View -> Proof Setup` when `saved_items()` is non-empty.
+- [tree.rs:sort_by_localized_label] Sorts Window panel items, Window -> Type items, and Window library submenus deterministically via `sort_by_cached_key` on `(crate::i18n::name_sort_key(localized_label), static_label)` for `crate::i18n::current()`.
+- [tree.rs:menu_tree] Fixed delegation to `menu_tree_named(true)`.
+
+## Side Effects
+- [bar.rs:menu_bar] Reads/writes/removes `egui::Context` temp storage (`menu-bar-field-event`, `menu-bar-file-open`, `menu-bar-open`, `menu_open_id()`), restores text-field focus and pushes `egui::Event` via `keyboard::restore_field`/`to_field`, temporarily takes/restores `ctx.input_mut(|i| i.pointer)` during keyboard hover suppression, registers palette spots (`palette::note_spot`), refreshes the Scripts folder via `scripts_menu::refresh` on File-menu open, opens/closes `egui::Popup`, requests repaints (`ctx.request_repaint()`), and dispatches `invoke`.
+- [bar.rs:switch_on_hover] / [bar.rs:render_row] Opens popups (`egui::Popup::open_id`), requests repaints, draws font preview samples (`font_menu::menu_item_sample`), and closes popups (`ui.close()`).
+- [entries.rs:flatten] Checks filesystem/root readability for listed scripts, proof setups, and recent files via `crate::scripts_menu::readable` and `super::slots::recent_readable`.
+- [invoke.rs:invoke_from_system_menu] / [invoke.rs:to_field] Reads clipboard text (`app.written_clipboard_text()`), drops unwritten clipboard formats (`app.drop_unwritten_formats()`), mutates `egui::Context` focus (`m.request_focus`) and injects synthetic `egui::Event` (`Key`/`Copy`/`Cut`/`Paste`) via `i.events.push`, or selects all artboards (`panels::artboards::select_all`).
+- [invoke.rs:invoke] Applies background tool edits (`session.finish_tool_edit()` + `canvas::apply_requests`), sets `app.ui.dialog` or `app.ui.open_panel`, opens external URLs (`app.open_link`), spawns off-thread Image Trace jobs (`trace_runs::start`), toggles `app.placing.for_user` for off-thread bitmap paste decoding, executes commands (`app.run`), and reports errors via `app.status`.
+- [invoke.rs:open_view_dialog] / [invoke.rs:open_object_dialog] Executes engine queries (`app.session.execute`), opens dialogs (`app.run("ui.paramDialog", ...)` and `dialogs::*`), reveals panels (`panel_docking::reveal_panel`), and writes status messages (`app.status`).
+- [keyboard.rs:write] Mutates `egui::Context` temporary data via `ctx.data_mut` to persist menu access `State` per viewport.
+- [keyboard.rs:remember_field] Reads focused `TextEdit` state from egui and stores it in `ctx.data_mut` temporary storage; `forget_field` removes it.
+- [keyboard.rs:restore_field] Stores `TextEditState`, writes the frame marker to `ctx.data_mut`, and calls `ctx.memory_mut(|m| m.request_focus(id))`.
+- [keyboard.rs:handle_input] Mutates `egui::Context` temp data (`menu-bar-access`, `menu-bar-field`, `menu-bar-resume-selection`), consumes/retains events via `ctx.input_mut(|i| i.events.retain(...))`, requests focus/scroll/repaint, and opens/closes menu popups.
+- [keyboard.rs:cancel] Closes menu popups via `egui::Popup::close_id`, mutates focus via `ctx.memory_mut` (`request_focus` or `surrender_focus`), and calls `ctx.request_repaint()`.
+- [keyboard.rs:choose_root] Closes open popups, clears `egui::containers::menu::MenuState` from `ctx.data_mut`, and calls `ctx.request_repaint()`.
+- [keyboard.rs:bind_root] Mutates `State.titles` in `ctx.data_mut`, calls `response.request_focus()`, and opens/closes popups via `egui::Popup::open_id`/`close_id`.
+- [keyboard.rs:prepare_submenu] Mutates `State` focus/scroll requests in `ctx.data_mut` and calls `ctx.memory_mut(|m| m.request_focus(id))`.
+- [keyboard.rs:bind_response] Appends to `State.registry` in `ctx.data_mut` and invokes `response.request_focus()` and `response.scroll_to_me(None)` when targeted.
+- [run.rs:run_ui_command] Mutates `app.ui` (view toggles, `screen_mode`, dock/toolbar/control bar/task bar visibility, recent lists, brightness, home, active dialog), `app.session` (preferences, active view zoom/center/rotation, tool selection, command execution), and `app.canvas.key`; requests repaints via `app.ui_ctx`; requests OS display profile reads via `app.display_profile.request_read`; and dispatches engine commands, tool selection, file I/O, export, print, clipboard, and plugin installation workflows.
+- [run.rs:run_ui_part1] Performs file open/save/export/reveal/plugin-install I/O and opens OS/modal dialogs via `io::*`, `crate::dialogs::*`, and `crate::doc_windows::*`.
+- [run.rs:run_ui_part2] `"view.refreshMonitorProfile"` calls `app.display_profile.request_read(...)` and `ctx.request_repaint()`.
+- [run.rs:run_ui_part6] `"window.brightness"` mutates `app.session.prefs.ui_brightness` and resets `app.canvas.key` to `None`.
+- [run.rs:run_ui_part7] Troubleshooting, script console, link info, and CSS copy commands write to clipboard/copy handlers; `"docInfo.save"`, `"css.exportFile"`, and `"file.saveForWeb"` write files.
+- [run.rs:run_ui_part12] `"file.print"` and `"print.printerSetup"` invoke print execution and OS printer setup through `crate::print::run` and `app.services.print`.
+- [slots.rs:recent_readable] Queries engine file-access read-root enforcement via `vectorcraft_engine::file_access::check_read(path)`.
+- [state.rs:checked] Reads global proof state via `vectorcraft_render::proof::view()`.
+- [state.rs:plugin_revision] Reads global plugin registry revision via `vectorcraft_plugins::registry::revision()`.
+- [submenus.rs:font_items] Acquires process-global static `Mutex`es (`NAMES` and `ITEMS`), locks/reads global `FontDb` (`vectorcraft_text::FontDb::global()`), and leaks unique interned font/display strings via `Box::leak` into `&'static str`.
+- [submenus.rs:effect_menu] Reads global effects catalog via `vectorcraft_effects::effect_catalog()`.
+
+## Verification
+- Run: `cargo test -p vectorcraft-ui-egui`

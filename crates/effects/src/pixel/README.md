@@ -1,0 +1,187 @@
+# crates/effects/src/pixel
+
+## Overview
+The `crates/effects/src/pixel` module provides document- and pixel-space raster filter implementations over premultiplied RGBA8 buffers (`&mut [[u8; 4]]`), along with parameter parsing, reach/padding helpers, coordinate mapping, and surface texture loading:
+- Artistic and painting filters (`artistic.rs`, `paint.rs`, `brushstrokes.rs`): 12 artistic filters (Film Grain, Colored Pencil, Cutout, Poster Edges, Paint Daubs, Fresco, Plastic Wrap, Underpainting, Rough Pastels, Neon Glow, Dry Brush, Palette Knife), smudge/sponge/watercolor painting effects, and 9 brush-stroke filters with `StrokeDirection` and `Smear`.
+- Blur, sharpen, distortion, and edge filters (`blur.rs`, `sharpen.rs`, `distort.rs`, `edges.rs`): Radial Blur and Smart Blur (Normal, Edge Only, Overlay Edge), unsharp mask sharpening, glass/ocean-ripple/diffuse-glow/displacement distortions, and Sobel-based glowing edges.
+- Pixelate, sketch, texture, and video filters (`pixelate.rs`, `sketch.rs`, `sketch_ink.rs`, `texture.rs`, `video.rs`): Crystallize, pointillize, color halftone, and mezzotint effects (plus shared `Place` mapping and deterministic hashed cell noise); black-and-white and relief sketch filters; procedural and surface-textured filters (craquelure, grain, mosaic tiles, patchwork, stained glass, texturizer); and video deinterlacing and NTSC gamut clamping.
+- Texture surface loading (`loaded.rs`): Base64-encoded grayscale PNG surface decoding and bounded caching for Glass and Texturizer `Loaded` textures.
+
+## Interface
+- [artistic.rs:PAINT_DAUB_BRUSH_TYPES] pub const [(&str, &str); 6] listing Paint Daubs brush labels and parameter keys
+- [artistic.rs:PaintDaubBrush] pub enum (Simple, LightRough, DarkRough, WideSharp, WideBlurry, Sparkle) with pub fn parse(&str) -> Self
+- [artistic.rs:paint_daub_radius] pub(super) fn(size: f64) -> f64
+- [artistic.rs:film_grain] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, grain: f64, highlight: f64, intensity: f64)
+- [artistic.rs:colored_pencil_reach] pub(super) fn(width: f64) -> f64
+- [artistic.rs:colored_pencil] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, width: f64, pressure: f64, paper: f64)
+- [artistic.rs:cutout] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, levels: f64, simplicity: f64, fidelity: f64)
+- [artistic.rs:poster_edges] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, thickness: f64, intensity: f64, posterization: f64)
+- [artistic.rs:paint_daubs] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, size: f64, sharpness: f64, kind: PaintDaubBrush)
+- [artistic.rs:fresco] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, brush_size: f64, brush_detail: f64, texture: f64)
+- [artistic.rs:fresco_reach] pub(super) fn(brush_size: f64, brush_detail: f64) -> f64
+- [artistic.rs:plastic_reach] pub(super) fn(smoothness: f64) -> f64
+- [artistic.rs:plastic_wrap] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, highlight: f64, detail: f64, smoothness: f64)
+- [artistic.rs:dry_brush_reach] pub(super) fn(size: f64, detail: f64) -> f64
+- [artistic.rs:glow_spread] pub(super) fn(size: f64) -> f64
+- [artistic.rs:underpainting] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, brush_size: f64, texture_coverage: f64, texture: &Texture, scaling: f64, relief: f64, light: Light, invert: bool)
+- [artistic.rs:rough_pastels_reach] pub(super) fn(len: f64) -> f64
+- [artistic.rs:rough_pastels] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, length: f64, detail: f64, texture: &Texture, scaling: f64, relief: f64, light: Light, invert: bool)
+- [artistic.rs:neon_glow] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, size: f64, brightness: f64, colour: [f32; 3])
+- [artistic.rs:dry_brush] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, size: f64, detail: f64, texture: f64)
+- [artistic.rs:palette_knife_reach] pub(super) fn(stroke_size: f64, softness: f64) -> f64
+- [artistic.rs:palette_knife] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, stroke_size: f64, stroke_detail: f64, softness: f64)
+- [blur.rs:zoom_extent] pub(super) fn(amount: f64) -> f64
+- [blur.rs:center_reach] pub(super) fn(bounds: Rect, center: [f64; 2]) -> (f64, f64)
+- [blur.rs:blur_center] pub(super) fn(space: &PixelSpace, center: [f64; 2]) -> Point
+- [blur.rs:radial] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, amount: f64, zoom: bool, passes: u32, center: [f64; 2])
+- [blur.rs:SMART_BLUR_MODES] pub const [(&str, &str); 3] listing Smart Blur mode labels and parameter keys
+- [blur.rs:SmartBlurMode] pub enum (Normal, EdgeOnly, OverlayEdge) with pub fn parse(&str) -> Self
+- [blur.rs:edge_reach] pub(super) fn(radius: f64, samples: u32) -> f64
+- [blur.rs:smart] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, radius: f64, threshold: f64, samples: u32)
+- [blur.rs:smart_edges] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, radius: f64, threshold: f64, samples: u32, overlay: bool)
+- [brushstrokes.rs:STROKE_DIRECTIONS] pub const STROKE_DIRECTIONS: [(&str, &str); 4]
+- [brushstrokes.rs:StrokeDirection] pub enum with parse(&str) -> Self and pub(super) fn along(self) -> Vec2
+- [brushstrokes.rs:Smear] pub(super) struct Smear<'a> with new, stroke, and pub(super) len: f64
+- [brushstrokes.rs:RIGHT] pub(super) const RIGHT: Vec2, LEFT: Vec2, TONE_SOFTNESS: f64, DARK_LENGTH: f64, LIGHT_LENGTH: f64, MARGIN: f64, TONE_REACH: f64
+- [brushstrokes.rs:stroke_reach] pub(super) reach/helper functions: stroke_reach, sumi_reach, accent_softness, accent_reach, ink_reach, rough, spatter_shift, spray_shift, stroke_shift, streak, unpremultiply, mix, ramp, unit, edges
+- [brushstrokes.rs:accented_edges] pub(super) filter functions: accented_edges, angled_strokes, crosshatch, dark_strokes, ink_outlines, spatter, sprayed_strokes, sumi_e, graphic_pen
+- [distort.rs:GLASS_TEXTURES] pub const GLASS_TEXTURES: [(&str, &str); 4] and pub const GLASS_TEXTURES_LOADED: [(&str, &str); 5]
+- [distort.rs:GlassTexture] pub enum (Blocks, Canvas, Frosted, TinyLens, Loaded(Arc<LoadedTexture>)) with pub fn parse(&str) -> Self and pub fn parse_with(&str, Option<&str>) -> Self
+- [distort.rs:glass_shift] pub(super) const GLOW_SPREAD: f64 and pub(super) functions: glass_shift, ripple_shift, glass, ocean_ripple, diffuse_glow, displace
+- [edges.rs:glow] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, width: f64, brightness: f64, smoothness: f64)
+- [edges.rs:sobel] pub(super) fn(v: &[f32], w: usize, h: usize) -> Vec<f32>
+- [loaded.rs:TEXTURE_IMAGE] pub const TEXTURE_IMAGE: &str = "textureImage" and pub const LOADED: &str = "loaded"
+- [loaded.rs:LoadedTexture] pub struct with pub fn from_rgba, pub fn size, pub fn to_stored, and pub(super) fn height
+- [loaded.rs:texture] pub fn(stored: &str) -> Option<Arc<LoadedTexture>>
+- [paint.rs:smudge_reach] pub(super) reach functions: smudge_reach, sponge_reach, watercolor_reach
+- [paint.rs:smudge_stick] pub(super) filter functions: smudge_stick, sponge, watercolor
+- [pixelate.rs:MEZZOTINT_TYPES] pub const MEZZOTINT_TYPES: [(&str, &str); 10]
+- [pixelate.rs:Mezzotint] pub enum { Dots { size: u8, smooth: bool, grainy: bool }, Lines { length: u8, width: u8 } } with FINE_DOTS and parse(&str) -> Self
+- [pixelate.rs:Place] pub(super) struct (to_rel: Affine, to_px: Affine, px: f64, new, at, index, each)
+- [pixelate.rs:AROUND] pub(super) const AROUND: [(i64, i64); 25]
+- [pixelate.rs:Around] pub(super) struct Around<T> (new, get)
+- [pixelate.rs:Soft] pub(super) struct Soft (new, at)
+- [pixelate.rs:rand] pub(super) fn(salt: u64, i: i64, j: i64, k: u64) -> f64
+- [pixelate.rs:cell] pub(super) fn(v: f64) -> Option<i64>
+- [pixelate.rs:point_in] pub(super) fn(salt: u64, i: i64, j: i64) -> Point
+- [pixelate.rs:gap] pub(super) fn(c: i64, t: f64) -> f64
+- [pixelate.rs:value_noise] pub(super) fn(salt: u64, x: f64, y: f64) -> f64
+- [pixelate.rs:crystallize] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, cell_size: f64)
+- [pixelate.rs:pointillize] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, cell_size: f64)
+- [pixelate.rs:color_halftone] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, max_radius: f64, angles: [f64; 4])
+- [pixelate.rs:mezzotint] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, kind: Mezzotint)
+- [sharpen.rs:unsharp] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, amount: f64, sigma: f64, threshold: f64)
+- [sketch.rs:HALFTONE_TYPES] pub const HALFTONE_TYPES: [(&str, &str); 3]
+- [sketch.rs:HalftonePattern] pub enum { Circle, Dot, Line } with parse(&str) -> Self
+- [sketch.rs:CHALK_CHARCOAL_REACH] pub(super) const f64
+- [sketch.rs:CONTE_REACH] pub(super) const f64
+- [sketch.rs:halftone_pattern] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, size: f64, contrast: f64, kind: HalftonePattern)
+- [sketch.rs:note_paper] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, balance: f64, graininess: f64, relief: f64)
+- [sketch.rs:chalk_charcoal] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, chalk: f64, charcoal: f64, pressure: f64)
+- [sketch.rs:chrome_reach] pub(super) fn(smoothness: f64) -> f64
+- [sketch.rs:chrome] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, detail: f64, smoothness: f64)
+- [sketch.rs:plaster_reach] pub(super) fn(smoothness: f64) -> f64
+- [sketch.rs:plaster] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, image_balance: f64, smoothness: f64, light: Light)
+- [sketch.rs:reticulation] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, density: f64, foreground: f64, background: f64)
+- [sketch.rs:conte_crayon] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, foreground: f64, background: f64, texture: &Texture, scaling: f64, relief: f64, light: Light, invert: bool)
+- [sketch.rs:torn_edges] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, image_balance: f64, smoothness: f64, contrast: f64)
+- [sketch.rs:water_paper_shift] pub(super) fn(fiber_length: f64) -> f64
+- [sketch.rs:water_paper] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, fiber_length: f64, brightness: f64, contrast: f64)
+- [sketch_ink.rs:relief_reach] pub(super) fn(detail: f64, smoothness: f64) -> f64
+- [sketch_ink.rs:bas_relief] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, detail: f64, smoothness: f64, light: Light)
+- [sketch_ink.rs:charcoal_reach] pub(super) fn(thickness: f64, detail: f64) -> f64
+- [sketch_ink.rs:charcoal] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, thickness: f64, detail: f64, balance: f64)
+- [sketch_ink.rs:copy_reach] pub(super) fn(detail: f64) -> f64
+- [sketch_ink.rs:photocopy] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, detail: f64, darkness: f64)
+- [sketch_ink.rs:stamp_reach] pub(super) fn(smoothness: f64) -> f64
+- [sketch_ink.rs:stamp] pub(super) fn(px: &mut [[u8; 4]], w: usize, h: usize, space: &PixelSpace, balance: f64, smoothness: f64)
+- [texture.rs:GRAIN_TYPES] Public array mapping 10 Grain menu labels and parameter strings
+- [texture.rs:Grain] Public enum of 10 grain styles (Regular, Soft, Sprinkles, Clumped, Contrasty, Enlarged, Stippled, Horizontal, Vertical, Speckle) with Grain::parse(&str) -> Self
+- [texture.rs:TEXTURES] Public array of 4 built-in Texturizer surface entries (brick, burlap, canvas, sandstone)
+- [texture.rs:TEXTURES_LOADED] Public array of 5 Texturizer surface entries appending Loaded Texture (loaded) to TEXTURES
+- [texture.rs:Texture] Public enum (Brick, Burlap, Canvas, Sandstone, Loaded(Arc<LoadedTexture>)) with Texture::parse, Texture::parse_with, and pub(super) height(&self, Point) -> f64
+- [texture.rs:LIGHT_DIRECTIONS] Public array of 8 light direction labels and parameter strings
+- [texture.rs:Light] Public enum of 8 page light directions with pub(super) ALL, Light::parse(&str) -> Self, and pub(super) toward(self) -> Vec2
+- [texture.rs:CONTOUR_SOFTNESS] pub(super) f64 constant (1.0 / 6.0) for Craquelure tone contour softness
+- [texture.rs:straight] pub(super) fn(p: [u8; 4]) -> [f32; 3] converting premultiplied RGBA8 to straight 0..1 RGB
+- [texture.rs:premultiply] pub(super) fn(c: [f32; 3], alpha: f32) -> [u8; 4] converting straight RGB and coverage to premultiplied RGBA8
+- [texture.rs:luma] pub(super) fn(c: [f32; 3]) -> f32 computing Rec. 601 luminance
+- [texture.rs:Tones] pub(super) struct caching Gaussian-blurred coverage-weighted straight luminance with new, get, and slope methods
+- [texture.rs:craquelure] pub(super) pixel filter rendering cracked relief plates and tone-contour cracks
+- [texture.rs:cell_noise] pub(super) fn returning per-cell noise in [-1, 1)
+- [texture.rs:smooth_noise] pub(super) fn returning interpolated value noise in [-1, 1)
+- [texture.rs:grain] pub(super) pixel filter applying procedural Grain variants with intensity and contrast
+- [texture.rs:mosaic_tiles] pub(super) pixel filter rendering jittered Voronoi tiles with bevels and sunken grout
+- [texture.rs:patchwork] pub(super) pixel filter rendering square relief tiles lit by luminance and cell randomness
+- [texture.rs:stained_glass] pub(super) pixel filter rendering Voronoi panes with lead borders and radial backlighting
+- [texture.rs:texturizer] pub(super) pixel filter embossing procedural or loaded Texture height fields onto pixels
+- [video.rs:MAX_LINE] pub(super) f64 constant (72.0) for the tallest field line in document units
+- [video.rs:deinterlace] pub(super) pixel filter reconstructing odd or even document-grid field lines by copy or interpolation
+- [video.rs:ntsc] pub(super) pixel filter clamping YIQ chroma amplitude to NTSC composite signal bounds
+
+## Invariants
+- [artistic.rs:PaintDaubBrush::parse] Maps legacy keys "wideRough" -> WideSharp and "hue" -> WideBlurry (case-insensitive) and defaults unrecognized values to Simple
+- [artistic.rs:film_grain] Returns early on non-finite parameters or invalid Place, skips p[3] == 0, and preserves premultiplied alpha coverage
+- [artistic.rs:colored_pencil] Returns early on non-finite inputs, space.px <= 0.0, zero pressure/paper, or invalid Place, and preserves alpha coverage
+- [artistic.rs:cutout] Clamps levels to 2..=8, keeps bins with weight >= 0.01 * total or >= heaviest, remaps smaller bins to the nearest kept bin's mean color, and preserves alpha coverage
+- [artistic.rs:poster_edges] Returns early on non-finite inputs or space.px <= 0.0 and preserves alpha coverage
+- [artistic.rs:paint_daubs] Returns early on non-finite inputs, size <= 0.0, or invalid Place, and preserves alpha coverage
+- [artistic.rs:fresco] Returns early on non-finite inputs, space.px <= 0.0, or invalid Place, and preserves alpha coverage
+- [artistic.rs:plastic_wrap] Returns early on non-finite inputs, space.px <= 0.0, zero highlight, or invalid Place, and preserves alpha coverage
+- [artistic.rs:underpainting] Returns early on non-finite inputs or space.px <= 0.0 and preserves alpha coverage
+- [artistic.rs:rough_pastels] Returns early on non-finite inputs or space.px <= 0.0 and preserves original pixel coverage when sampled alpha > 0.0 (writing [0; 4] when sampled alpha <= 0.0)
+- [artistic.rs:neon_glow] Returns early on non-finite inputs or space.px <= 0.0 and preserves alpha coverage
+- [artistic.rs:dry_brush] Returns early on non-finite inputs, space.px <= 0.0, or invalid Place, and preserves alpha coverage
+- [artistic.rs:palette_knife] Returns early on invalid Place or non-finite inputs and preserves original alpha coverage
+- [artistic.rs:soften] Divides blurred color planes by blurred alpha only where blurred alpha > 1e-4 and clamps channels to 0.0..=1.0
+- [blur.rs:blur_center] Falls back to space.center if the shifted center coordinates are non-finite
+- [blur.rs:radial] Returns early if the pixel-space center is non-finite, caps passes at 12 (passes.min(12)), and clamps accumulated 16-bit channels to 0.0..=65535.0
+- [blur.rs:smart] Returns early if radius is NaN or < 0.5, caps radius at MAX_SMART (4096.0), clamps samples to 3..=15 via smart_grid, and clamps threshold to 0.0..=255.0 via levels
+- [blur.rs:smart_edges] Clamps NaN radius to 0.0 and caps radius at MAX_SMART (4096.0), clamps samples to 3..=15, treats out-of-bounds neighbors as transparent [0; 4], and preserves each pixel's original 8-bit alpha
+- [blur.rs:SmartBlurMode::parse] Defaults unrecognized values to SmartBlurMode::Normal
+- [brushstrokes.rs:Smear::new] Caps stroke samples to MAX_SAMPLES (16), clamps sample count to 1..=16, and applies a Gaussian blur prefilter when sample spacing gap > 1.0 pixels
+- [brushstrokes.rs:Smear::at] Returns [0.0; 4] if transformed endpoints are non-finite; samples outside 0..w x 0..h contribute transparent zero
+- [brushstrokes.rs:stroke_reach] Clamps non-finite or negative stroke lengths in stroke_reach and rough to 0.0; clamps filter parameters (width, smoothness, radius, passes, len, balance, sharpness, pressure, contrast) to fixed ranges
+- [brushstrokes.rs:unpremultiply] Clamps alpha to 0.0..=1.0, returning ([0.0; 3], 0.0) when alpha <= 1e-6 and clamping unpremultiplied RGB channels to 0.0..=1.0
+- [brushstrokes.rs:accented_edges] accented_edges, sumi_e, and graphic_pen leave pixels with alpha p[3] == 0 untouched
+- [distort.rs:glass] Returns early without mutating px if scaling is non-finite or <= 0.0, smoothness is non-finite, or Place::new returns None
+- [distort.rs:displace] Returns early if most is non-finite or <= 0.0; ignores non-finite shift vectors, caps displacement magnitude at most, and treats out-of-bounds samples in sample as transparent [0; 4]
+- [edges.rs:glow] Returns early without modifying px if w == 0, h == 0, or w.checked_mul(h) != Some(px.len()); sobel returns an empty Vec under the same dimension mismatch and treats out-of-bounds neighbors as 0.0
+- [loaded.rs:LoadedTexture::from_png] Enforces a global live-memory budget MAX_LIVE (512 MiB) via PNG IHDR pre-check before decoding, caps per-image decoding allocation with vectorcraft_doc::MAX_RASTER_ALLOC while allowing max_width/max_height up to u32::MAX, and rejects zero-dimension or overflowing images
+- [loaded.rs:LoadedTexture::from_rgba] Returns None if width * height is zero or overflows usize, or if rgba.len() != width * height * 4
+- [loaded.rs:texture] Bounds the DECODED cache to KEEP (4) entries (evicting the oldest entry at index 0) and recovers from mutex poisoning via PoisonError::into_inner; base64_decode skips ASCII whitespace and returns None on non-multiple-of-4 length or invalid characters
+- [paint.rs:smudge_stick] smudge_stick, sponge, and watercolor return early without modifying px if any float parameter is non-finite or Place::new returns None; all three preserve original pixel alpha coverage (transparent pixels remain unchanged or [0; 4]) and clamp parameters to fixed bounds
+- [pixelate.rs:cell] Returns None when v.floor().abs() >= 1e15 or v is non-finite, bounding cell indices before casting to i64
+- [pixelate.rs:Place::new] Returns None unless to_rel and to_px are finite and space.px is finite and > 0.0
+- [pixelate.rs:Place::index] Returns None for coordinates outside [0, w) x [0, h)
+- [pixelate.rs:color_halftone] Returns without modifying pixels if side / place.px < 3.0 or non-finite, or if any screen grid exceeds w * h + 4096 cells ([pixelate.rs:Screen::new])
+- [pixelate.rs:crystallize] No-ops unless Place::new succeeds and cell_size is finite and > 0.0; [pixelate.rs:pointillize] enforces the same guard and keeps output RGB premultiplied and bounded by alpha
+- [pixelate.rs:mezzotint] Keeps pixel alpha unchanged and output RGB premultiplied via [pixelate.rs:join]
+- [sharpen.rs:unsharp] Returns early if sigma is NaN or < 0.2, amount is NaN or <= 0.0, or h == 0; leaves zero-alpha pixels untouched and preserves alpha with RGB clamped to [0, 255]
+- [sketch.rs:halftone_pattern] No-ops if size <= 0.0 or size/contrast are non-finite; [sketch.rs:note_paper], [sketch.rs:chalk_charcoal], [sketch.rs:reticulation], [sketch.rs:water_paper] no-op on non-finite parameters; [sketch.rs:conte_crayon] requires finite parameters and scaling > 0.0; [sketch.rs:plaster] and [sketch.rs:torn_edges] also require w > 0, h > 0, and w.checked_mul(h) == Some(px.len())
+- [sketch.rs:chrome] Preserves pixel coverage via premultiply; [sketch.rs:plaster] clamps image_balance to [1.0, 50.0] and smoothness to [1.0, 15.0]; [sketch.rs:torn_edges] zeroes fully transparent pixels and preserves alpha elsewhere
+- [sketch_ink.rs:bas_relief] No-ops on non-finite detail/smoothness or invalid Place; [sketch_ink.rs:charcoal], [sketch_ink.rs:photocopy], [sketch_ink.rs:stamp] similarly guard against non-finite parameters and preserve coverage by skipping p[3] == 0 and painting via [sketch_ink.rs:paint]
+- [texture.rs:straight] Divides premultiplied RGB channels by alpha when p[3] > 0 and clamps to <= 1.0, or zeroes when alpha is 0
+- [texture.rs:premultiply] Clamps alpha and RGB to [0.0, 1.0] and bounds premultiplied RGB bytes to at most the rounded alpha byte a
+- [texture.rs:Grain::parse] Defaults unrecognized values to Grain::Regular via case-insensitive pick
+- [texture.rs:Texture::parse] Defaults unrecognized values to Texture::Canvas; [texture.rs:Texture::parse_with] only returns Texture::Loaded when value matches LOADED (ASCII case-insensitive) and loaded::texture(stored) returns Some
+- [texture.rs:Light::parse] Defaults unrecognized values to Light::Top
+- [texture.rs:Tones::new] Divides blurred luminance by blurred alpha only where blurred alpha > 1e-4, clamping to [0.0, 1.0] and returning 0.0 otherwise; [texture.rs:Tones::get] clamps indices to [0, w-1] and [0, h-1] using saturating_sub
+- [texture.rs:lit] Replaces non-finite lighting strength with 0.0 and clamps to [-1.0, 1.0]; [texture.rs:edge] returns (0.0, Vec2::ZERO) when point separation <= 1e-12 or non-finite; [texture.rs:bevel] returns 0.0 when width is non-finite or <= 0.0
+- [texture.rs:craquelure] Returns early when Place::new is None or spacing is non-finite or <= 0.0; clamps depth and brightness to [0.0, 10.0]
+- [texture.rs:mosaic_tiles] Returns early when Place::new is None, tile is non-finite or <= 0.0, or grout is non-finite; clamps half-grout to [0.0, 0.225 * tile] and lighten to [0.0, 10.0]
+- [texture.rs:patchwork] Returns early when Place::new is None or square.max(1.0) is non-finite; clamps relief to [0.0, 25.0]
+- [texture.rs:stained_glass] Returns early when Place::new is None, cell_size is non-finite or <= 0.0, or border is non-finite; clamps half-border to [0.0, 0.25 * cell_size] and light to [0.0, 10.0]
+- [texture.rs:texturizer] Returns early when Place::new is None or scaling is non-finite or <= 0.0; skips pixels with non-finite scaled coordinates and clamps relief to [0.0, 50.0]
+- [video.rs:deinterlace] Returns early unless space.line is finite and > 0.0 and both space.to_doc and its inverse are finite; bounds-checks mapped pixel coordinates against [0, w) x [0, h) and processes at most w.saturating_mul(h) pixels
+- [video.rs:ntsc] Skips zero-alpha pixels, clamps YIQ chroma scaling so y + c <= 1.1 and y - c >= -0.2 (non-negative keep), clamps output RGB to [0.0, 1.0] before premultiplying, and preserves original alpha p[3]
+
+## Side Effects
+- [loaded.rs:LIVE] Updates global AtomicUsize LIVE with Relaxed ordering on LoadedTexture::new (fetch_add) and LoadedTexture::drop (fetch_sub).
+- [loaded.rs:DECODED] Reads and mutates the global Mutex<Vec<(Vec<u8>, Arc<LoadedTexture>)>> cache DECODED inside texture().
+- [distort.rs:GlassTexture::parse_with] Invokes loaded::texture when value matches LOADED and stored is Some, which may decode a PNG and update DECODED/LIVE.
+- [pixelate.rs:dot_radius] Lazily initializes a process-wide static OnceLock<[f64; 257]> lookup table on first invocation.
+- [pixelate.rs:crystallize] Mutates the caller-provided px: &mut [[u8; 4]] buffer in place (as do [pixelate.rs:pointillize], [pixelate.rs:color_halftone], [pixelate.rs:mezzotint], [sharpen.rs:unsharp], [sketch.rs:halftone_pattern], [sketch.rs:note_paper], [sketch.rs:chalk_charcoal], [sketch.rs:chrome], [sketch.rs:plaster], [sketch.rs:reticulation], [sketch.rs:conte_crayon], [sketch.rs:torn_edges], [sketch.rs:water_paper], [sketch_ink.rs:bas_relief], [sketch_ink.rs:charcoal], [sketch_ink.rs:photocopy], and [sketch_ink.rs:stamp]); no file I/O, network, env var, or GPU/process side effects exist.
+
+## Verification
+- Run: `cargo test -p vectorcraft-effects`

@@ -1,0 +1,7 @@
+# crates/tools
+
+## Overview
+Defined by `crates/tools/Cargo.toml`, the `vectorcraft-tools` package builds on `vectorcraft-geom`, `vectorcraft-color`, `vectorcraft-doc`, `vectorcraft-brush`, `vectorcraft-pathops`, `vectorcraft-effects`, `vectorcraft-text`, `kurbo`, `serde`, and `serde_json` while forbidding `unsafe` code across the crate (`#![forbid(unsafe_code)]`). Its `./src` implementation groups the `Tool` trait and `NoopTool`-backed factory hubs (`lib.rs`, `addons.rs`, `catalog::TOOL_GROUPS`), the `PointerEvent`/`ToolKey`/`Action`/`Overlay`/`Cursor`/`Readout` protocols, on-canvas drag widgets, pre-mutation option validation (`option_check::check_values`), and read-only `ToolContext`/`ScreenFrame` helpers for view transforms, snapping, tolerances, and hit options. It also houses specialized tool subsystems with scoped internal state and side effects, including selection bounds memoization (`select.rs`), text edit session numbering (`text.rs`), `FontDb::global()`-backed glyph layout caching (`touchtype.rs`), and non-wasm32 background thread geometry merging (`builder.rs`).
+
+## Subdirectories & Boundaries
+- [src](./src/README.md) - Implements the `vectorcraft-tools` crate (`crates/tools/src`): stateful vector illustration `Tool` state machines, `PointerEvent`/`ToolKey`/`Action`/`Overlay`/`Cursor`/`Readout` protocols, read-only `ToolContext` snapping and geometry helpers, on-canvas drag widgets, option validation, and delegated tool factory hubs.

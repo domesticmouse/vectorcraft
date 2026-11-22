@@ -1,0 +1,220 @@
+# crates/engine/src/cmd/graph
+
+## Overview
+The `crates/engine/src/cmd/graph` module implements graph authoring, data management, layout generation, design/column/marker assignment, and style round-tripping over `Document`, `Node`, `Selection`, and `GraphSpec`:
+
+1. **Command Registration & Lifecycle (`commands.rs`, `edit.rs`)**: `[commands.rs:specs]` registers `graph.create`, `graph.setData`, `graph.setType`, `graph.design`, `graph.column`, and `graph.marker`. `[edit.rs:create]` and `[edit.rs:set_type]` handle graph creation and type/axis/tick/affix/display option updates; `[edit.rs:target]` and `[edit.rs:graph_type_subject]` resolve target graphs and series; `[edit.rs:regenerate]`, `[edit.rs:regenerate_detached]`, `[edit.rs:keep_placed]`, `[edit.rs:graphs_holding]`, and `[edit.rs:edit_graph_art]` regenerate graph nodes while preserving move/scale placement across document and detached symbol graph nodes.
+2. **Data & Axis Calculations (`data.rs`, `axis.rs`)**: `[data.rs:set_data]`, `[data.rs:apply_csv]`, `[data.rs:apply_data]`, `[data.rs:parse_csv]`, `[data.rs:to_csv]`, and sheet-grid helpers (`[data.rs:graph_grid_from_text]`, `[data.rs:graph_data_from_grid]`, `[data.rs:graph_csv_from_file]`) parse, sanitize, transpose, and x-y switch graph data. `[axis.rs:nice_axis]`, `[axis.rs:radar_axis]`, `[axis.rs:value_axis]`, `[axis.rs:tick_values]`, and parameter/affix helpers (`[axis.rs:one_line]`, `[axis.rs:count_param]`, `[axis.rs:count_given]`) compute axis bounds, steps, and ticks.
+3. **Geometry, Labels & Budgeted Rendering (`generate.rs`, `labels.rs`)**: `[generate.rs:generate]` and `[generate.rs:generate_with]` lay out pie, radar, column/bar, stacked, area, line, and scatter plots with legends and depth-ordered drop shadows within explicit object budgets (`SHADOW_BUDGET`, `FILLED_LINE_BUDGET`, `MAX_CATEGORY_TICKS`). `[labels.rs:Gen]` and label/line helpers (`[labels.rs:label_style]`, `[labels.rs:label_para]`, `[labels.rs:label_anti_alias]`, `[labels.rs:shadow_of]`, `[labels.rs:runs]`, `[labels.rs:polyline]`) build styled text, markers, swatches, bands, and paths.
+4. **Graph Designs, Columns & Markers (`designs.rs`, `columns.rs`, `markers.rs`)**: `[designs.rs:design]`, `[designs.rs:from_library]`, `[designs.rs:bring_in]`, `[designs.rs:refresh_graphs]`, `[designs.rs:redraw_with_designs]`, and `[designs.rs:redraw_symbols_with_designs]` manage document/library graph designs and propagate updates across layers, opacity masks, and symbols. `[columns.rs:set_column]` and `[columns.rs:column_art]` scale/repeat column designs with `%XY` total text substitution (`[columns.rs:fill_totals]`) under `COLUMN_BUDGET` (`[columns.rs:Allowance]`). `[markers.rs:set_marker]`, `[markers.rs:marker_designs]`, `[markers.rs:marker_cost]`, and `[markers.rs:fit_design]` assign and fit per-series marker designs within `MARKER_BUDGET`.
+5. **Series Styling & Edit Capture (`series.rs`)**: Provides default series palettes (`[series.rs:default_series_color]`, `[series.rs:default_series_paint]`), gradient rebasing (`[series.rs:with_series_gradients]`), opacity/blend overrides (`[series.rs:with_series_opacity]`, `[series.rs:with_series_group_opacity]`), data transposition/x-y switching (`[series.rs:transpose]`, `[series.rs:switch_xy]`), pie-wedge legend contrast tracking (`[series.rs:wedge_shades]`, `[series.rs:follow_wedge_shades]`), series selection helpers (`[series.rs:picked_series]`, `[series.rs:reselect_series]`), and capture of user edits on generated marks, group transparency, axis/ring lines, and text/paragraph/appearance label styles back into `GraphSpec`.
+
+## Interface
+- [axis.rs:LABEL_SIZE] pub(super) const f64 = 9.0
+- [axis.rs:MAX_TICK_MARKS] pub(super) const usize = 20
+- [axis.rs:MAX_CATEGORY_TICKS] pub(super) const usize = 10_000
+- [axis.rs:one_line] pub(super) fn one_line(s: &str) -> String
+- [axis.rs:count_param] pub(super) fn count_param(p: &Value, key: &str, max: u64) -> Option<usize>
+- [axis.rs:count_given] pub(super) fn count_given(p: &Value, key: &str, max: u64, cmd: &str) -> Result<Option<usize>>
+- [axis.rs:nice_axis] pub(super) fn nice_axis(lo: f64, hi: f64, ticks: usize) -> (f64, f64, f64)
+- [axis.rs:radar_axis] pub(super) fn radar_axis(g: &GraphSpec) -> (f64, f64, f64)
+- [axis.rs:value_axis] pub(super) fn value_axis(ticks: usize, axis_min: Option<f64>, axis_max: Option<f64>, lo: f64, hi: f64) -> (f64, f64, f64)
+- [axis.rs:tick_values] pub(super) fn tick_values(lo: f64, hi: f64, step: f64) -> Vec<f64>
+- [columns.rs:ColumnArt] pub(super) struct ColumnArt (with pub(super) legend: Option<Node>, pub(super) fn fit)
+- [columns.rs:total_text] pub(super) fn total_text(v: f64, before: usize, after: usize) -> String
+- [columns.rs:fill_totals] pub(super) fn fill_totals(t: &mut TextObject, v: f64) -> bool
+- [columns.rs:column_designs] pub(super) fn column_designs(d: &Document, g: &GraphSpec) -> Vec<Option<ColumnArt>>
+- [columns.rs:Allowance] pub(super) struct Allowance (with pub(super) short: bool, pub(super) fn new, pub(super) fn take)
+- [columns.rs:column_art] pub(super) fn column_art(d: &mut Document, c: &ColumnArt, (rect, value): (Rect, f64), (horizontal, far_low): (bool, bool), per_unit: f64, left: &mut Allowance) -> Option<Arc<Node>>
+- [columns.rs:set_column] pub(super) fn set_column(s: &mut Session, p: &Value) -> Result<Value>
+- [commands.rs:specs] pub fn specs() -> Vec<CommandSpec> (registers graph.create, graph.setData, graph.setType, graph.design, graph.column, graph.marker)
+- [data.rs:parse_csv] pub(crate) fn parse_csv(csv: &str) -> (Vec<String>, Vec<String>, Vec<Vec<Option<f64>>>)
+- [data.rs:to_csv] pub(super) fn to_csv(g: &GraphSpec) -> String
+- [data.rs:MAX_GRAPH_DATA_FILE] pub const usize = 1 << 20
+- [data.rs:graph_data_text] pub fn graph_data_text(bytes: &[u8]) -> String
+- [data.rs:graph_cell_text] pub fn graph_cell_text(s: &str) -> String
+- [data.rs:graph_grid_from_text] pub fn graph_grid_from_text(text: &str) -> Vec<Vec<String>>
+- [data.rs:graph_data_from_grid] pub fn graph_data_from_grid(grid: &[Vec<String>]) -> Value
+- [data.rs:graph_csv_from_file] pub(crate) fn graph_csv_from_file(bytes: &[u8]) -> Result<String>
+- [data.rs:apply_csv] pub(crate) fn apply_csv(d: &mut Document, id: NodeId, csv: &str) -> Result<()>
+- [data.rs:apply_data] pub(super) fn apply_data(g: &mut GraphSpec, p: &Value, cmd: &str) -> Result<bool>
+- [data.rs:fmt_value] pub(super) fn fmt_value(v: f64) -> String
+- [data.rs:set_data] pub(super) fn set_data(s: &mut Session, p: &Value) -> Result<Value>
+- [designs.rs:design_names] pub(super) fn design_names(d: &Document) -> Vec<String>
+- [designs.rs:libraries_json] pub(super) fn libraries_json(s: &Session) -> Option<Value>
+- [designs.rs:from_library] pub(super) fn from_library(s: &Session, p: &Value, cmd: &str) -> Result<Option<(Arc<Document>, String)>>
+- [designs.rs:bring_in] pub(super) fn bring_in(d: &mut Document, lib: &Document, names: &[String]) -> Result<()>
+- [designs.rs:bring_in_for] pub(super) fn bring_in_for(d: &mut Document, lib: &Document, name: &str, id: super::NodeId, spec: &mut GraphSpec) -> Result<()>
+- [designs.rs:refresh_graphs] pub(crate) fn refresh_graphs(d: &mut Document, names: &BTreeSet<String>, skip: &[super::NodeId], skip_symbols: &BTreeSet<String>) -> Result<()>
+- [designs.rs:redraw_detached] pub(crate) fn redraw_detached(d: &mut Document, n: &mut Node, names: &BTreeSet<String>)
+- [designs.rs:holds_designs] pub(crate) fn holds_designs(n: &Node, names: &BTreeSet<String>) -> bool
+- [designs.rs:redraw_with_designs] pub(crate) fn redraw_with_designs(d: &mut Document, ids: &[super::NodeId], names: &std::collections::BTreeSet<String>) -> Result<()>
+- [designs.rs:redraw_symbols_with_designs] pub(crate) fn redraw_symbols_with_designs(d: &mut Document, symbols: &std::collections::BTreeSet<String>, names: &std::collections::BTreeSet<String>)
+- [designs.rs:design] pub(super) fn design(s: &mut Session, p: &Value) -> Result<Value>
+- [edit.rs:GraphTypeSubject] pub struct holding target graph NodeId, selected series indexes (Vec<usize>), and calculated [(f64, f64, usize); 2] axis ranges
+- [edit.rs:graph_type_subject] pub fn returning GraphTypeSubject for the currently selected graph/series
+- [edit.rs:graphs_holding] pub(crate) fn collecting unique graph NodeIds containing or inside given ids along with art-without-type and full bounds
+- [edit.rs:keep_placed] pub(crate) fn updating GraphSpec placed_art and placed bounds after non-moving edits to graph art
+- [edit.rs:edit_graph_art] pub(crate) fn mutating a detached graph node's art while syncing rect, placed, and placed_art bounds
+- [edit.rs:regenerate] pub(super) fn regenerating a document graph node's children and placed bounds from a GraphSpec
+- [edit.rs:regenerate_detached] pub(super) fn regenerating an out-of-document (e.g. symbol) graph node from its own GraphSpec
+- [edit.rs:create] pub(super) fn implementing graph.create command to insert and generate a new graph node
+- [edit.rs:target] pub(super) fn resolving a target graph NodeId from params id or current selection
+- [edit.rs:spec_of] pub(super) fn cloning the GraphSpec attached to a document node
+- [edit.rs:set_type] pub(super) fn implementing graph.setType command to query or modify graph/series types, axes, ticks, affixes, and display options
+- [generate.rs:generate] pub(super) fn generate(d: &mut Document, g: &GraphSpec) -> Vec<Arc<Node>>
+- [generate.rs:generate_with] pub(super) fn generate_with(d: &mut Document, g: &GraphSpec, column_looks: &[Option<ColumnArt>]) -> Option<Vec<Arc<Node>>>
+- [generate.rs:calculated_axes] pub fn calculated_axes(g: &GraphSpec) -> [(f64, f64, usize); 2]
+- [generate.rs:is_dark] pub(super) fn is_dark(fill: &Paint) -> bool
+- [generate.rs:children_bounds] pub(super) fn children_bounds(children: &[Arc<Node>]) -> Option<Rect>
+- [labels.rs:Gen] pub(super) struct Gen<'a> (fields: d, out, styles, columns; pub(super) methods: path, line, ring, text, label, group, data_line, marker, swatch, series)
+- [labels.rs:Role] pub(crate) enum Role { Value, Category, Legend }
+- [labels.rs:Line] pub(crate) enum Line { Axis, Ring } with pub(super) fn default_rows(self) -> vectorcraft_doc::LabelRows
+- [labels.rs:label_style] pub(super) fn label_style(styles: &vectorcraft_doc::LabelStyles, role: Role) -> CharStyle
+- [labels.rs:label_para] pub(super) fn label_para(styles: &vectorcraft_doc::LabelStyles, role: Role) -> vectorcraft_doc::ParaStyle
+- [labels.rs:label_anti_alias] pub(super) fn label_anti_alias(styles: &vectorcraft_doc::LabelStyles, role: Role) -> vectorcraft_doc::text::TypeAntiAlias
+- [labels.rs:kept_line_rows] pub(super) fn kept_line_rows(styles: &vectorcraft_doc::LabelStyles, line: Line) -> Option<&vectorcraft_doc::LabelRows>
+- [labels.rs:line_slot] pub(super) fn line_slot(styles: &mut vectorcraft_doc::LabelStyles, line: Line) -> &mut Option<vectorcraft_doc::LabelRows>
+- [labels.rs:label_size] pub(super) fn label_size(styles: &vectorcraft_doc::LabelStyles, role: Role) -> f64
+- [labels.rs:SHADOW_OPACITY] pub(super) const SHADOW_OPACITY: f32 = 0.35
+- [labels.rs:SHADOW_BUDGET] pub(super) const SHADOW_BUDGET: usize = 200_000
+- [labels.rs:filled_lines_on] pub(super) fn filled_lines_on(g: &GraphSpec, series: usize) -> bool
+- [labels.rs:shadow_of] pub(super) fn shadow_of(d: &mut Document, n: &Node) -> Arc<Node>
+- [labels.rs:label_width] pub(super) fn label_width(styles: &vectorcraft_doc::LabelStyles, s: &str, system_layout: bool) -> f64
+- [labels.rs:label_shift] pub(super) fn label_shift(styles: &vectorcraft_doc::LabelStyles, s: &str, system_layout: bool) -> (f64, f64)
+- [labels.rs:label_extra_height] pub(super) fn label_extra_height(styles: &vectorcraft_doc::LabelStyles, s: &str, system_layout: bool) -> f64
+- [labels.rs:blank_label] pub(super) fn blank_label(s: &str) -> bool
+- [labels.rs:recolour_text] pub(super) fn recolour_text(t: &Arc<Node>, colour: Color) -> Arc<Node>
+- [labels.rs:runs] pub(super) fn runs(pts: &[Option<Point>]) -> Vec<Vec<Point>>
+- [labels.rs:polyline] pub(super) fn polyline(pts: &[Point], closed: bool) -> PathData
+- [markers.rs:MARKER_BUDGET] pub(super) const MARKER_BUDGET: usize = 200_000
+- [markers.rs:marker_designs] pub(super) fn marker_designs(d: &Document, g: &GraphSpec) -> Vec<Option<Arc<Node>>>
+- [markers.rs:marker_cost] pub(super) fn marker_cost(g: &GraphSpec, designs: &[Option<Arc<Node>>]) -> usize
+- [markers.rs:design_frame] pub(super) fn design_frame(art: &Node) -> Option<Rect>
+- [markers.rs:fit_design] pub(super) fn fit_design(d: &mut Document, art: &Node, cell: Rect) -> Option<Arc<Node>>
+- [markers.rs:fit_affine] pub(super) fn fit_affine(frame: Rect, cell: Rect) -> Affine
+- [markers.rs:set_marker] pub(super) fn set_marker(s: &mut Session, p: &Value) -> Result<Value>
+- [series.rs:default_series_color] pub(super) fn(i: usize) -> Color
+- [series.rs:default_series_paint] pub(super) fn(i: usize) -> Paint
+- [series.rs:series_marks] pub(super) fn(g: &GraphSpec, i: usize, series_fill: bool, stroke: Paint, width: f64) -> (Paint, Paint, f64)
+- [series.rs:with_series_opacity] pub(super) fn(g: &GraphSpec, i: usize, items: Vec<Arc<Node>>) -> Vec<Arc<Node>>
+- [series.rs:series_marks_in] pub(crate) fn(doc: &Document, roots: &[NodeId]) -> Vec<NodeId>
+- [series.rs:paint_targets] pub(crate) fn(doc: &Document, ids: &[NodeId]) -> Vec<NodeId>
+- [series.rs:series_group_marks] pub(crate) fn(doc: &Document, ids: &[NodeId]) -> Vec<NodeId>
+- [series.rs:graph_part_members] pub(crate) fn(doc: &Document, n: &Node) -> Option<Vec<NodeId>>
+- [series.rs:series_group_marks_where] pub(crate) fn(doc: &Document, ids: &[NodeId], stands: impl Fn(&Node) -> bool) -> Vec<NodeId>
+- [series.rs:is_design_art] pub(crate) fn(doc: &Document, id: NodeId) -> bool
+- [series.rs:shown_paint] pub(crate) fn(node: &Node, fill: bool) -> (Paint, f64)
+- [series.rs:capture_series_top_paints] pub(crate) fn(doc: &mut Document, edited: &[(NodeId, bool)]) -> bool
+- [series.rs:LabelTextChange] pub(crate) type LabelTextChange<'a> = &'a dyn Fn(NodeId, &mut CharStyle)
+- [series.rs:with_series_gradients] pub(super) fn(g: &GraphSpec, i: usize, items: Vec<Arc<Node>>) -> Vec<Arc<Node>>
+- [series.rs:capture_series_opacity] pub(crate) fn(doc: &mut Document, edited: &[(NodeId, bool)]) -> bool
+- [series.rs:capture_series_object_opacity] pub(crate) fn(doc: &mut Document, edited: &[NodeId]) -> bool
+- [series.rs:series_object_opacity_differs] pub(crate) fn(doc: &Document, edited: &[NodeId]) -> bool
+- [series.rs:series_groups_among] pub(crate) fn(doc: &Document, ids: &[NodeId]) -> Vec<NodeId>
+- [series.rs:with_series_group_opacity] pub(super) fn(g: &GraphSpec, i: usize, group: Arc<Node>) -> Arc<Node>
+- [series.rs:transpose] pub(super) fn(g: &mut GraphSpec)
+- [series.rs:switch_xy] pub(super) fn(g: &mut GraphSpec)
+- [series.rs:plain_labels] pub(crate) fn(n: &mut Node, other: &dyn Fn(&mut Node))
+- [series.rs:wedge_shades] pub(crate) fn(n: &Node) -> HashMap<NodeId, Vec<bool>>
+- [series.rs:follow_wedge_shades] pub(crate) fn(n: &mut Node, was: &HashMap<NodeId, Vec<bool>>)
+- [series.rs:capture_label_anti_alias] pub(crate) fn(doc: &mut Document, ids: &[NodeId], method: vectorcraft_doc::text::TypeAntiAlias) -> bool
+- [series.rs:capture_label_styles] pub(crate) fn(doc: &mut Document, ids: &[NodeId], change: &dyn Fn(&mut CharStyle)) -> bool
+- [series.rs:capture_label_styles_given] pub(crate) fn(doc: &mut Document, ids: &[NodeId], change: &dyn Fn(&mut CharStyle)) -> bool
+- [series.rs:capture_label_paragraphs] pub(crate) fn(doc: &mut Document, ids: &[NodeId], change: &dyn Fn(&mut vectorcraft_doc::ParaStyle) -> Result<()>) -> Result<bool>
+- [series.rs:label_rows] pub(crate) fn(n: &Node) -> Option<vectorcraft_doc::LabelRows>
+- [series.rs:capture_line_rows] pub(crate) fn capture_line_rows(doc: &mut Document, ids: &[NodeId]) -> bool
+- [series.rs:capture_line_fill_stroke_rows] pub(crate) fn capture_line_fill_stroke_rows(doc: &mut Document, ids: &[NodeId]) -> bool
+- [series.rs:capture_line_changes] pub(crate) fn capture_line_changes(before: &Document, doc: &mut Document, ids: &[NodeId]) -> bool
+- [series.rs:capture_line_paint_writes] pub(crate) fn capture_line_paint_writes(doc: &mut Document, written: &[(NodeId, usize)]) -> bool
+- [series.rs:RowWrites] pub(crate) struct RowWrites { pub paint: bool, pub weight: bool, pub opacity: bool, pub blend: bool } with const NONE: RowWrites
+- [series.rs:capture_line_row_writes] pub(crate) fn capture_line_row_writes(doc: &mut Document, written: &[(NodeId, usize)], fill: RowWrites, stroke: RowWrites) -> bool
+- [series.rs:is_graph_line] pub(crate) fn is_graph_line(doc: &Document, id: NodeId) -> bool
+- [series.rs:capture_label_rows] pub(crate) fn capture_label_rows(doc: &mut Document, ids: &[NodeId]) -> bool
+- [series.rs:capture_label_object_opacity] pub(crate) fn capture_label_object_opacity(doc: &mut Document, ids: &[NodeId]) -> bool
+- [series.rs:capture_label_kind_rows] pub(crate) fn capture_label_kind_rows(doc: &mut Document, ids: &[NodeId], (fill, stroke): (bool, bool), object: bool) -> bool
+- [series.rs:capture_line_kind_rows] pub(crate) fn capture_line_kind_rows(doc: &mut Document, ids: &[NodeId], (fill, stroke): (bool, bool), object: bool) -> bool
+- [series.rs:label_object_opacity_differs] pub(crate) fn label_object_opacity_differs(doc: &Document, ids: &[NodeId]) -> bool
+- [series.rs:capture_label_text] pub(crate) fn capture_label_text(doc: &mut Document, ids: &[NodeId], change: Option<LabelTextChange>, para: Option<&vectorcraft_doc::ParaStyle>) -> Result<bool>
+- [series.rs:picks_legend_fill] pub(super) fn picks_legend_fill(g: &GraphSpec) -> bool
+- [series.rs:labels_in] pub(crate) fn labels_in(doc: &Document, roots: &[NodeId]) -> Vec<NodeId>
+- [series.rs:capture_label_changes] pub(crate) fn capture_label_changes(before: &Document, doc: &mut Document, ids: &[NodeId], rows: bool, named: Option<&[NodeId]>) -> bool
+- [series.rs:picked_series] pub(super) fn picked_series(s: &Session, p: &Value, id: NodeId, count: usize, cmd: &str) -> Result<Vec<usize>>
+- [series.rs:reselect_series] pub(super) fn reselect_series(d: &Document, sel: &mut vectorcraft_doc::Selection, id: NodeId, indexes: &[u32])
+
+## Invariants
+- [axis.rs:one_line] strips control characters and Unicode line/paragraph separators (\u{2028}, \u{2029}) and truncates to at most MAX_AFFIX (64) characters.
+- [axis.rs:count_param] and [axis.rs:count_given] clamp numeric counts to [0, max]; count_given rejects non-number, negative, or non-finite values with an error while treating missing or Null as Ok(None).
+- [axis.rs:nice_axis] and [axis.rs:value_axis] clamp ticks to [1, 100] (defaulting 0 to 5), require finite ascending bounds and positive step (b > a && s > 0.0), and fall back to (0.0, 1.0, 0.2) if overrides or data yield non-finite axes.
+- [axis.rs:tick_values] returns empty Vec on non-finite lo/step/n, step <= 0.0, or n < 0.0, and caps generated ticks at 1001 entries ((n as usize).min(1000), inclusive 0..=).
+- [columns.rs:Allowance] caps total column design objects at COLUMN_BUDGET (200_000) via checked_sub, setting short = true and causing [columns.rs:column_art] to return None (falling back to plain columns) when exhausted.
+- [columns.rs:column_art] returns None if frame is None or column length is non-finite or <= 1e-9; for ColumnType::Repeating, falls back to single fit when unit <= 1e-9, non-finite, or > crate::MAX_COORD.
+- [columns.rs:fill_totals] splices %XY total placeholders from right to left (reverse byte-offset order) so earlier byte offsets stay valid.
+- [columns.rs:set_column] validates finite each > 0.0, probes generate_with on a cloned Document before mutating session state, and rejects designs that exceed the column budget.
+- [data.rs:graph_grid_from_text] and [data.rs:graph_data_from_grid] bound grids to SHEET_ROWS (MAX_GRAPH_CATEGORIES + 1) by SHEET_COLS (MAX_GRAPH_SERIES + 1), and [data.rs:graph_cell_text] replaces \t/\r/\n with spaces and truncates cells to SHEET_CELL (256) characters.
+- [data.rs:parse_csv] and [data.rs:apply_data] treat quoted numbers as text labels rather than numeric values, map non-finite numbers to None, and [data.rs:drop_empty_rows] caps rows/columns at MAX_GRAPH_CATEGORIES x MAX_GRAPH_SERIES while dropping rows with neither values nor a category label.
+- [data.rs:set_data] rejects switchXY when spec.kind != GraphKind::Scatter and rejects transpose when category count exceeds vectorcraft_doc::MAX_GRAPH_SERIES.
+- [data.rs:apply_csv] returns EngineError::NoNode when id is absent, errors when target is not a graph, and skips regeneration when the parsed GraphSpec equals the current one.
+- [designs.rs:design] enforces GraphDesign::MAX per document and GraphDesign::MAX_NODES per design art, requires unique sanitized names via GraphDesign::clean_name, and strips nested graph specs via GraphDesign::plain_art.
+- [designs.rs:from_library] and [designs.rs:design] preserve existing document designs when importing from a library under a colliding name.
+- [designs.rs:refresh_graphs] skips node subtrees in skip and symbols in skip_symbols while updating graphs in layers, opacity-mask art, and symbol definitions.
+- [edit.rs:measured] and [edit.rs:carried] require bounds width > 1e-9 and height > 1e-9; [edit.rs:carry_moves] only transforms spec.rect when edge coordinate delta sum exceeds 1e-6.
+- [edit.rs:create] enforces width and height via .abs().max(1.0) (defaults 200.0 and 150.0) and populates default 2-series/4-category starter data when apply_data returns false.
+- [edit.rs:target] rejects selection-based targeting inside dynamic symbol instance art via refuse_symbol_part and errors if no graph node is found.
+- [edit.rs:set_type] caps series count at vectorcraft_doc::MAX_GRAPH_SERIES and keeps spec.right_series filtered < count, sorted, and deduplicated.
+- [edit.rs:set_type] requires seriesIndexes to be paired with type or valueAxis, validates kind.combines_with(spec.kind) for per-series types, and forbids ValueAxisSide::Both on individual series.
+- [edit.rs:set_type] clamps columnWidth/clusterWidth to 1.0..=1000.0, tickMarks/rightTickMarks/categoryTickMarks to 1..=MAX_TICK_MARKS, ticks/rightTicks to <= 100, and lineWidth to MIN_FILLED_LINE_WIDTH..=MAX_FILLED_LINE_WIDTH (storing default as None).
+- [edit.rs:set_type] normalizes prefix, suffix, rightPrefix, and rightSuffix via one_line and skips recording an undo step in s.edit when spec == stored.
+- [edit.rs:bound_param] accepts only omitted keys, JSON null, or JSON numbers (f64) for axisMin/axisMax/rightAxisMin/rightAxisMax.
+- [edit.rs:regenerate] and [edit.rs:regenerate_detached] update spec.placed and spec.placed_art from generated children before writing the spec back to the node.
+- [generate.rs:generate] falls back to generating with empty column designs (&[]) when generate_with returns None (i.e., when column_looks exceeds COLUMN_BUDGET and self.b.columns.short is set in [generate.rs:Plot::finish]).
+- [generate.rs:Plot::new] clears marker designs (falling back to default square markers) if marker_cost(g, &designs) > MARKER_BUDGET, and clamps nser to 1..=vectorcraft_doc::MAX_GRAPH_SERIES and ncat to 1..=vectorcraft_doc::MAX_GRAPH_CATEGORIES.
+- [generate.rs:calculated_axes] clamps axis division counts to 1..=100, nser to 1..=vectorcraft_doc::MAX_GRAPH_SERIES, and ncat to 1..=vectorcraft_doc::MAX_GRAPH_CATEGORIES; ignores override pairs (min, max) unless b > a && (b - a).is_finite().
+- [generate.rs:Plot::columns] clamps (g.column_width / 100.0) and (g.cluster_width / 100.0) to 0.01..=10.0.
+- [generate.rs:Plot::value_tick] clamps tick subdivisions per division to 1..=MAX_TICK_MARKS.
+- [generate.rs:Plot::category_axis] caps emitted category tick marks at MAX_CATEGORY_TICKS.
+- [generate.rs:Plot::category_tick_positions] clamps category_tick_marks to 1..=MAX_TICK_MARKS and further caps subdivisions per base tick at (MAX_CATEGORY_TICKS / base.len().max(1)).max(1).
+- [generate.rs:Plot::pie] enforces minimum radius of 1.0 (full and [generate.rs:pie_radius]) and skips stacked rings where hole >= rad - 1e-9.
+- [generate.rs:Plot::finish] drops all shadows if !g.drop_shadow or self.shadowed.len() > SHADOW_BUDGET (200_000), omits empty series groups, and orders series by depth (Area=0, Line=2, others=1) with a Drop Shadow group (opacity SHADOW_OPACITY) preceding each shadowed depth layer.
+- [labels.rs:filled_lines_on] only enables filled lines when g.filled_lines is true and g.rows.len().saturating_mul(series) <= FILLED_LINE_BUDGET (20_000).
+- [labels.rs:label_style] clamps finite CharStyle numeric values (size 0.1..=1296.0, leading 0.1..=5000.0, tracking -1000.0..=10000.0, h_scale/v_scale 1.0..=10000.0, stroke_width 0.0..=1000.0; non-finite falls back to defaults) and truncates font_family and font_style to 256 chars.
+- [labels.rs:label_para] enforces paragraph spacing limits via ParaStyle::keep_spacing_in_range.
+- [labels.rs:apply_label_rows] clamps finite opacity fields to 0.0..=1.0 (default 1.0) and finite stroke_width to 0.0..=1000.0 (default 1.0).
+- [labels.rs:runs] splits point slices on None and keeps only runs with len() > 1.
+- [labels.rs:Gen::design_copy] wraps a single NodeKind::Path design node in a group node so series paint changes do not overwrite the design's own paint.
+- [markers.rs:MARKER_BUDGET] caps total marker object expansion at 200_000; [markers.rs:set_marker] probes the resulting cost (including any library import) and returns Err(bad("graph.marker", ...)) without modifying Session if cost > MARKER_BUDGET.
+- [markers.rs:marker_designs] clamps the number of series inspected to 1..=vectorcraft_doc::MAX_GRAPH_SERIES.
+- [markers.rs:marker_cost] caps category points at vectorcraft_doc::MAX_GRAPH_CATEGORIES (+ 1 for legend swatch) and uses saturating_mul and saturating_add to avoid arithmetic overflow.
+- [markers.rs:design_frame] requires frame bounds to have finite width and height > 1e-9 (preferring the first child's geometric bounds when art is NodeKind::Group), returning None otherwise; [markers.rs:fit_design] short-circuits via design_frame(art)? before [markers.rs:fit_affine] divides by frame.width() and frame.height().
+- [markers.rs:set_marker] caps series count at vectorcraft_doc::MAX_GRAPH_SERIES, strips trailing None entries from spec.series_markers, requires `design` (when present) to be Value::Null or a Value::String matching a document or loaded library design name, and performs library import, graph regeneration, and optional series reselection atomically within a single s.edit("Graph Marker", ...) call.
+- [series.rs:default_series_color] cycles through 8 greyscale levels ([0.0, 0.55, 0.8, 0.3, 0.68, 0.15, 0.9, 0.42]) modulo 8.
+- [series.rs:series_count] clamps the inferred series count to 1..=vectorcraft_doc::MAX_GRAPH_SERIES; [series.rs:series_members] and [series.rs:is_series_group] ignore series_index values that are negative or >= series_count.
+- [series.rs:with_series_opacity] applies opacity/blend overrides only to direct NodeKind::Path items and filters/clamps finite opacities to 0.0..=1.0; [series.rs:with_series_group_opacity] similarly filters/clamps group_opacity to 0.0..=1.0.
+- [series.rs:paint_targets] only targets direct NodeKind::Path children of a series group, excluding nested design art ([series.rs:is_design_art]); capture_series_top_paints, capture_series_opacity, and object_opacity_captures uphold this same restriction.
+- [series.rs:capture_series_top_paints] skips capturing stroke edits when [series.rs:series_draws_bands] is true so Filled Lines bands preserve their own outline.
+- [series.rs:unit_box_paint] only rebases gradients to [series.rs:UNIT_BOX] when source bounds satisfy width > 1e-9 && height > 1e-9; [series.rs:same_paint_placed] treats gradient geometry and freeform point positions within 1e-6 Euclidean distance as equal.
+- [series.rs:settle_series_paints] truncates newly appended series_paints slots that equal SeriesPaint::default() back to the previous length so no-op captures do not register as changes.
+- [series.rs:redrawn_on_dark] enforces a 1 << 20 comparison budget and returns None on count mismatch, non-bijective matching, budget exhaustion, or normalized bounds error > 1e-3; [series.rs:wedge_contrast] enforces the same 1 << 20 budget and falls back to majority wedge contrast (darks * 2 > named.len()).
+- [series.rs:plain_labels] clears kept label styles/paragraphs and label scale while preserving text rotation (b.atan2(a)) and reflection sign, and restores white/black contrast fills on pie legends inside wedges.
+- [series.rs:capture_label_paragraphs] evaluates and propagates Result errors from the change callback before storing updated paragraph styles on GraphSpec.
+- [series.rs:lines_of] orders graph lines back-to-front by doc.index_path and deduplicates by NodeId so the frontmost line controls captured state.
+- [series.rs:capture_line_row_writes] captures written row attributes only when the written item index `at` matches the line's topmost (`rposition`) visible fill or stroke item (`it.is_fill() == kind && it.visible()`).
+- [series.rs:keep_painted_stroke_weight] adopts `shown.stroke_width` only if `shown.stroke_width > 0.0` when a line stroke transitions from unpainted (`stroke_unpainted`) to painted and the kept `stroke_width` is `<= 0.0`.
+- [series.rs:line_rows_after] stores kept line rows as `None` whenever they equal `line.default_rows()`; [series.rs:kept_label_rows] stores `None` when non-`Keep::All` rows equal `vectorcraft_doc::LabelRows::default()`.
+- [series.rs:label_rows_of], [series.rs:capture_label_text], and [series.rs:labels_in] skip graph label lookup (`graph_labels`) unless at least one node in the input slice is `NodeKind::Text(_)`.
+- [series.rs:label_rows_of] and [series.rs:capture_label_text] iterate `ids` in reverse so the last label of each `(graph, role)` kind determines the kept style/rows, while [series.rs:capture_label_changes] sorts by `doc.index_path` and deduplicates so the frontmost label in paint order wins.
+- [series.rs:run_paint_change] captures a `RUN_PAINT` character fill/stroke attribute only when every run in `now` shares the same value and at least one run in `was` differed; strips gradient placement via `crate::cmd::gradient::unplaced` and scales character stroke layers by `vectorcraft_doc::Scaling::factor(now.xf)` only when `k.is_finite() && k > 1e-12`.
+- [series.rs:capture_label_changes] keeps `Role::Legend` fill on graphs where `picks_legend_fill` is true only when all reached legend text runs on that graph share one fill (`windows(2).all(|w| w[0] == w[1])`) and the label is in `named` (if provided).
+- [series.rs:labels_in] restricts collected line nodes to `NodeKind::Path { .. }` and returns a `sort_unstable` + `dedup` `Vec<NodeId>`.
+- [series.rs:picked_series] requires `seriesIndexes`, when present, to be a non-empty JSON array of `u64` values convertible to `usize` and `< count` (returning `Err` otherwise); when absent alongside `id`, returns sorted deduplicated series indexes only if all selected objects belong to `graph == id`.
+
+## Side Effects
+- [columns.rs:column_art] and [columns.rs:ColumnArt::fit] allocate fresh node IDs on Document (d.reid, d.alloc_id).
+- [columns.rs:set_column] mutates the Session document and selection inside an undoable "Graph Column" transaction (importing library designs, regenerating the graph node, and optionally reselecting series).
+- [data.rs:apply_csv] mutates Document by regenerating graph node art when CSV data changes.
+- [data.rs:set_data] mutates Session document inside an undoable "Graph Data" transaction when data, transpose, or switchXY are applied.
+- [designs.rs:bring_in], [designs.rs:refresh_graphs], [designs.rs:redraw_with_designs], and [designs.rs:redraw_symbols_with_designs] mutate Document nodes, opacity-mask art, and symbol art (and propagate symbol art changes to instances via symboledit::follow_art_change).
+- [designs.rs:design] mutates Session document and selection inside undoable transactions ("New Design", "Rename Design", "Paste Design", "Delete Design").
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`

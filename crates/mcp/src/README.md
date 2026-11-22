@@ -1,0 +1,193 @@
+# crates/mcp/src
+
+## Overview
+`crates/mcp/src` implements `vectorcraft-mcp`, VectorCraft's Model Context Protocol (MCP) JSON-RPC 2.0 stdio server (`#![forbid(unsafe_code)]`) capable of driving either a running desktop instance over loopback TCP or an in-process headless session and renderer.
+
+The crate is organized into:
+- **Crate Facade & Transport Backends (`lib.rs`, `backend.rs`, `headless.rs`)**: `lib.rs` re-exports the core public surface and `DEFAULT_ADDR` (`127.0.0.1:7979`). `backend.rs` defines the `Backend` trait and `Remote`, a newline-delimited TCP client for the desktop app's control channel with timeout, reconnect, reply-size capping, and cooperative cancellation polling. `headless.rs` implements `Headless`, an in-process `Session` + `Renderer` backend confined by `AutomationRoots` that executes engine commands, pointer/key simulation, file I/O, and CPU artboard rasterization without UI.
+- **Server Lifecycle, Bounded Intake & Logging (`server.rs`, `intake.rs`, `logging.rs`)**: `server.rs` implements `Server`, handling MCP initialization (`PROTOCOL_VERSION` `"2025-06-18"`), bounded line framing (`MAX_LINE_BYTES`), batch validation (`MAX_BATCH_MESSAGES`), panic-guarded dispatch, progress notifications, and cancellation scopes. `intake.rs` runs a bounded 64-item request queue (`Shared`, `read_loop`) that handles `notifications/cancelled` immediately and responds to stateless requests or returns `SERVER_BUSY` when a running job exceeds `busy_after`. `logging.rs` provides a process-global RFC 5424 `log::Log` sink (`SINK`) buffered in a bounded queue for MCP logging notifications.
+- **Prompts & Resources (`prompts.rs`, `resources.rs`)**: `prompts.rs` defines `PROMPTS`, template substitution (`get`), and `completion/complete` lookups across fixed lists and live `Backend` catalogues (`Live`). `resources.rs` exposes fixed URIs (`DOC_URI`, `DOC_JSON_URI`, `COMMANDS_URI`, `REFERENCE_URI`) and parameterized `TEMPLATES` with structured `ReadError` classification.
+- **Tools Facade, Submodule & UI Catalogue (`tools.rs`, `tools/`, `ui_catalog.rs`)**: `tools.rs` defines `ToolResult` and re-exports `tool_definitions`, `call_tool`, and `check_tool_arguments` from the `tools/` submodule (`definitions.rs`, `dispatch.rs`, `handlers.rs`), which defines MCP tool schemas/annotations, panic-guarded argument validation, command batching, artboard preview rendering, and Backend-backed handlers. `ui_catalog.rs` provides the generated `UI_COMMANDS` static table for headless MCP discovery.
+
+## Interface
+- [lib.rs:logging] pub mod logging; MCP log sink module.
+- [lib.rs:DEFAULT_ADDR] pub const DEFAULT_ADDR: &str = "127.0.0.1:7979"; default desktop app control-channel address.
+- [lib.rs:Backend] pub use backend::Backend; control-channel backend trait.
+- [lib.rs:Remote] pub use backend::Remote; loopback TCP control-channel backend.
+- [lib.rs:Headless] pub use headless::Headless; in-process Session + Renderer backend.
+- [lib.rs:PROMPTS] pub use prompts::PROMPTS; registered MCP prompt definitions.
+- [lib.rs:PromptArg] pub use prompts::PromptArg; prompt argument descriptor.
+- [lib.rs:PromptDef] pub use prompts::PromptDef; prompt definition struct.
+- [lib.rs:DOC_JSON_URI] pub use resources::DOC_JSON_URI; document JSON resource URI.
+- [lib.rs:DOC_URI] pub use resources::DOC_URI; document markdown resource URI.
+- [lib.rs:TEMPLATES] pub use resources::TEMPLATES; resource URI templates.
+- [lib.rs:PROTOCOL_VERSION] pub use server::PROTOCOL_VERSION; MCP protocol version constant.
+- [lib.rs:Server] pub use server::Server; MCP stdio JSON-RPC server.
+- [lib.rs:ToolResult] pub use tools::ToolResult; MCP tool invocation result.
+- [lib.rs:call_tool] pub use tools::call_tool; MCP tool dispatch entry point.
+- [lib.rs:tool_definitions] pub use tools::tool_definitions; MCP tool schema list.
+- [backend.rs:Backend] pub trait Backend { fn call(&mut self, method: &str, params: Value) -> Result<Value, String>; fn has_ui(&self) -> bool; fn describe(&self) -> String; }.
+- [backend.rs:Remote] pub struct Remote with pub fn connect(addr: &str) -> std::io::Result<Self>, pub fn addr(&self) -> &str, and impl Backend for Remote.
+- [headless.rs:Headless] pub struct Headless { pub session: Session, pub renderer: Renderer, pub view: ViewInfo, .. } with Default and Backend impls, plus pub fn new(), with_automation_roots(Option<Arc<AutomationRoots>>), with_document(), ensure_document(), open(&Value), save(&Value), export(&Value).
+- [headless.rs:pointer_kind] pub(crate) fn pointer_kind(k: &str) -> Option<PointerKind>.
+- [intake.rs:MAX_QUEUED] pub(crate) const MAX_QUEUED: usize = 64.
+- [intake.rs:Job] pub(crate) enum Job { Canned(String), Message(Message) }.
+- [intake.rs:Message] pub(crate) struct Message { pub(crate) value: Value, pub(crate) key: Option<String>, pub(crate) method: String, pub(crate) token: CancelToken, pub(crate) label: String }.
+- [intake.rs:Shared] pub(crate) struct Shared { pub(crate) modern: Arc<AtomicBool>, .. } with new(Arc<AtomicBool>, Duration), next(), finished(), close().
+- [intake.rs:read_loop] pub(crate) fn read_loop(shared: &Shared, out: &SyncSender<String>, mut reader: impl BufRead) -> std::io::Result<()>.
+- [logging.rs:UnknownLevel] #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct UnknownLevel.
+- [logging.rs:set_level] pub fn set_level(level: Option<&str>) -> Result<(), UnknownLevel>.
+- [logging.rs:level] pub fn level() -> Option<&'static str>.
+- [logging.rs:drain] pub fn drain() -> Vec<Value>.
+- [logging.rs:clear] pub fn clear().
+- [logging.rs:install] pub fn install().
+- [logging.rs:test_turn] #[cfg(test)] pub(crate) fn test_turn() -> std::sync::MutexGuard<'static, ()>.
+- [prompts.rs:Live] pub enum listing live completion catalogue sources (Formats, TracePresets, Effects, Commands, Swatches, Objects).
+- [prompts.rs:Values] pub enum representing either Fixed(&'static [&'static str]) or Live(Live) completion value sources.
+- [prompts.rs:live_values] pub(crate) fn(&mut dyn Backend, Live) -> Vec<String> fetching current catalogue entries.
+- [prompts.rs:PromptArg] pub struct defining prompt argument metadata, default, and completion Values.
+- [prompts.rs:PromptDef] pub struct defining an MCP workflow prompt name, title, description, arguments, and template text.
+- [prompts.rs:PROMPTS] pub static &[PromptDef] of MCP workflow prompts in prompts/list order.
+- [prompts.rs:list] pub fn() -> Value formatting prompts/list payload.
+- [prompts.rs:get] pub fn(&str, &Value) -> Result<Value, String> rendering a prompt template with substituted arguments.
+- [prompts.rs:complete] pub fn(&mut dyn Backend, &Value) -> Value handling completion/complete for prompts and resource templates.
+- [resources.rs:DOC_URI] pub const &str = "vectorcraft://document".
+- [resources.rs:DOC_JSON_URI] pub const &str = "vectorcraft://document/json".
+- [resources.rs:COMMANDS_URI] pub const &str = "vectorcraft://commands".
+- [resources.rs:REFERENCE_URI] pub const &str = "vectorcraft://commands/reference".
+- [resources.rs:JSON] pub const &str = "application/json".
+- [resources.rs:MARKDOWN] pub const &str = "text/markdown; charset=utf-8".
+- [resources.rs:Contents] pub struct { pub mime: &'static str, pub text: String } returned by read_contents.
+- [resources.rs:ReadError] pub enum { NotFound(String), Invalid(String), Backend(String) } classifying resource read failures.
+- [resources.rs:Template] pub struct describing a parameterized resource URI template and its Live completion source.
+- [resources.rs:TEMPLATES] pub static &[Template] of MCP resource templates in resources/templates/list order.
+- [resources.rs:list] pub fn() -> Value formatting resources/list payload.
+- [resources.rs:read_contents] pub fn(&mut dyn Backend, &str) -> Result<Contents, ReadError> reading markdown or pretty-printed JSON resource text.
+- [resources.rs:templates] pub fn() -> Value formatting resources/templates/list payload.
+- [resources.rs:template_source] pub fn(&str) -> (&str, Option<Live>) matching a URI prefix to its template and Live source.
+- [resources.rs:read] pub fn(&mut dyn Backend, &str) -> Result<Value, ReadError> reading JSON resource values by URI or template.
+- [server.rs:PROTOCOL_VERSION] pub const &str = "2025-06-18" default negotiated MCP protocol version.
+- [server.rs:PARSE_ERROR] pub(crate) const i64 = -32700 JSON-RPC parse error code.
+- [server.rs:INVALID_REQUEST] pub(crate) const i64 = -32600 JSON-RPC invalid request code.
+- [server.rs:SERVER_BUSY] pub(crate) const i64 = -32003 server busy JSON-RPC error code.
+- [server.rs:MAX_LINE_BYTES] pub(crate) const usize = 16 * 1024 * 1024 cap on accepted JSON-RPC input line bytes.
+- [server.rs:MAX_BATCH_MESSAGES] pub(crate) const usize = 64 cap on JSON-RPC batch array length.
+- [server.rs:Server] pub struct managing MCP lifecycle, framing, cancellation, and request dispatch over a Box<dyn Backend> (new, with_busy_after, backend, is_initialized, take_notifications, serve, handle_line, handle).
+- [server.rs:response] pub(crate) fn(Value, Value) -> Value building a JSON-RPC 2.0 success object.
+- [server.rs:error] pub(crate) fn(Value, i64, impl Into<String>) -> Value building a JSON-RPC 2.0 error object.
+- [server.rs:error_with] pub(crate) fn(Value, i64, impl Into<String>, Value) -> Value building a JSON-RPC 2.0 error object with data.
+- [server.rs:stateless_request] pub(crate) fn(&str, &Value) -> Option<Result<Value, (i64, String)>> handling engine-free MCP methods.
+- [server.rs:stateless_reply] pub(crate) fn(&Value, bool) -> Option<Value> panic-guarded stateless JSON-RPC reply builder.
+- [server.rs:complete_result] pub(crate) fn(&str, &Value, bool, Value) -> Value adding 2026-07-28 cache hints when modern mode applies.
+- [server.rs:read_line_capped] pub(crate) fn(&mut impl BufRead, &mut Vec<u8>, usize) -> std::io::Result<bool> bounded line reader.
+- [tools.rs:tool_definitions] pub use definitions::tool_definitions re-exporting MCP tool schema definitions.
+- [tools.rs:call_tool] pub use dispatch::call_tool re-exporting the MCP tool invocation entry point.
+- [tools.rs:check_tool_arguments] pub(crate) use dispatch::check_tool_arguments re-exporting tool argument validation.
+- [tools.rs:MAX_COMMAND_BATCH_STEPS] #[cfg(test)] pub(crate) use dispatch::MAX_COMMAND_BATCH_STEPS re-exporting the batch step limit for tests.
+- [tools.rs:ToolResult] pub struct ToolResult { pub content: Vec<Value>, pub is_error: bool } representing an MCP tools/call response with constructors text, json, error, to_value, and script_busy.
+- [tools.rs:ToolResult::text] pub fn text(t: impl Into<String>) -> Self creating a non-error text content result.
+- [tools.rs:ToolResult::json] pub fn json(v: &Value) -> Self creating a pretty-printed JSON text result.
+- [tools.rs:ToolResult::error] pub fn error(t: impl Into<String>) -> Self creating a text content result with is_error = true.
+- [tools.rs:ToolResult::to_value] pub fn to_value(&self) -> Value serializing content and isError into an MCP JSON Value.
+- [tools.rs:ToolResult::script_busy] pub(crate) fn script_busy(&self) -> Option<String> extracting the error text when a running script caused the refusal.
+- [ui_catalog.rs:UI_COMMANDS] pub const UI_COMMANDS: &[(&str, &str, &str, &str)] generated table of (id, label, shortcut, params doc) desktop UI command descriptors for headless MCP discovery.
+- [definitions.rs:SAVE_FILE_OPTIONS] pub(super) const [&str; 5] of save option keys forwarded to document.save.
+- [definitions.rs:INSPECT_KEYS] pub(super) const [&str; 6] of inspection filter/paging keys forwarded to document.inspect.
+- [definitions.rs:tool_definitions] pub fn() -> Vec<Value> returning MCP tool definition schemas and annotations in tools/list order.
+- [dispatch.rs:MENU_FILTER] pub(super) const &str describing the menu path filter parameter.
+- [dispatch.rs:BRIEF] pub(super) const &str describing the brief listing flag.
+- [dispatch.rs:MAX_SIDE_WINDOW] pub(super) const &str describing the max_side window capture parameter.
+- [dispatch.rs:TRACE_VIEWS] pub(super) const &str describing the traceViews artboard render parameter.
+- [dispatch.rs:trace_views] pub(super) fn(&Args) -> Result<bool, String> parsing optional boolean traceViews argument.
+- [dispatch.rs:call_tool] pub fn(&mut dyn Backend, &str, &Value) -> ToolResult main MCP tool invocation entry point.
+- [dispatch.rs:MAX_COMMAND_BATCH_STEPS] pub(crate) const usize = 256 capping steps per command_batch.
+- [dispatch.rs:MAX_COMMAND_BATCH_BYTES] pub(crate) const usize = 8 * 1024 * 1024 capping accumulated serialized step results in command_batch.
+- [dispatch.rs:check_tool_arguments] pub(crate) fn(&str, &Args) -> Result<(), String> rejecting unknown tool argument keys against tool_definitions.
+
+### Subdirectories
+- [tools](./tools/README.md) — Defines MCP tool schemas and annotations (`definitions.rs`), panic-guarded argument validation, command batching, and artboard preview rendering (`dispatch.rs`), and Backend-backed tool handlers for drawing, paint, text, transforms, dialogs, and bounded screenshots (`handlers.rs`).
+
+## Invariants
+- [lib.rs:#![forbid(unsafe_code)]] Forbids unsafe code across the entire crate.
+- [backend.rs:MAX_REPLY_BYTES] Caps control-channel reply lines at 256 * 1024 * 1024 bytes (256 MiB); longer lines fail with InvalidData and drop the connection.
+- [backend.rs:Remote::reconnect] Enforces an 800 ms TCP connect timeout and a 90 s socket read timeout.
+- [backend.rs:Remote::prepare_connection] Uses a non-blocking peek before sending to drop and reconnect if the socket is closed, has unexpected buffered bytes, or returns a non-WouldBlock error.
+- [backend.rs:Remote::wait_for_reply] Polls every 100 ms up to 90 s when vectorcraft_engine::cancel::is_cancellable() is true, returning Interrupted if is_cancelled() becomes true and restoring the prior read timeout.
+- [backend.rs:Remote::call] Increments monotonic next_id per request, drops self.conn on any transport/JSON/ID-mismatch error, rejects un-ided ok: false refusals as unexecuted, and drops the connection if the reply id differs from the request id.
+- [backend.rs:Remote::has_ui] Always returns true.
+- [headless.rs:KEYBOARD_ONLY] Refuses attributes.openUrl, file.export.svg.browser, file.saveForWeb.browser, and file.showPackage in Headless::exec.
+- [headless.rs:Headless::exec] Checks parameter keys via vectorcraft_engine::check_keys (for HOST_COMMANDS) or Session::check_params before running commands, and rejects desktop-only UI_COMMANDS (ui: true).
+- [headless.rs:Headless::pointer] Validates all pointer events (requiring numeric x/y, valid kind/mods/backquote, and rejecting space == "screen") before calling ensure_document or dispatching any event; drains tool_poll when tool_waiting() and tool_tick when hold > 0.0.
+- [headless.rs:Headless::render] Clamps scale to 0.01..=16.0, validates dimensions via vectorcraft_render::raster_size, and checks vectorcraft_engine::cancel::check() before PNG encoding or writing to disk.
+- [headless.rs:Headless::save] Requires path when the active document has no existing st.path.
+- [headless.rs:Headless::call] Confines Backend::call execution within self.roots via vectorcraft_engine::file_access::confine and rejects unsupported ui.* methods.
+- [headless.rs:Headless::has_ui] Always returns false.
+- [intake.rs:MAX_QUEUED] Bounds the pending Job queue to 64 items; submit_canned and intake wait on Condvar (50 ms wait_timeout) when full instead of buffering unboundedly.
+- [intake.rs:lock] Recovers from poisoned Mutex locks via PoisonError::into_inner rather than panicking.
+- [intake.rs:read_loop] Caps incoming lines at MAX_LINE_BYTES, emits an INVALID_REQUEST error for overlong lines, drains the remainder in bounded chunks to keep framing aligned, and signals end_of_input on exit.
+- [intake.rs:intake] Processes notifications/cancelled immediately without queueing, answers stateless requests or rejects with SERVER_BUSY (including JSON-RPC batch arrays) once a running job exceeds busy_after.
+- [intake.rs:Shared::long_running] Omits requestId from the busy payload if its serialized JSON length exceeds MAX_ECHOED_ID (256 bytes).
+- [intake.rs:cancel] Ignores non-string/non-number requestId values and never cancels or drops requests whose method is "initialize".
+- [intake.rs:Shared::close] Cancels the running request's CancelToken, clears queued jobs, sets closed = true, and notifies all waiters.
+- [logging.rs:set_level] Rejects unknown level names with Err(UnknownLevel) without changing LEVEL, log::max_level(), or QUEUE; accepts None or the 8 RFC 5424 levels in LEVELS and clears QUEUE on change.
+- [logging.rs:Sink::log] Drops records when LEVEL == OFF, when metadata.level() > log::max_level(), or when QUEUE reaches MAX_QUEUED (512).
+- [logging.rs:drain] Recovers from a poisoned QUEUE mutex via PoisonError::into_inner.
+- [logging.rs:install] Registers SINK at most once (ignoring already-installed errors) and sets log::set_max_level(LevelFilter::Off) until logging/setLevel is invoked.
+- [prompts.rs:MAX_VALUES] Caps completion/complete responses at 100 values (hasMore true when total > 100) and caps ids_in extraction at MAX_VALUES * 8 (800) items.
+- [prompts.rs:get] Replaces {argument} placeholders in a single linear pass so argument values containing placeholder syntax are not re-substituted, and rejects unknown prompts or missing/empty required arguments with Err.
+- [prompts.rs:complete] Returns empty completions for unknown prompt/resource references or arguments without error, ranking prefix matches ahead of substring matches case-insensitively.
+- [resources.rs:ReadError] Distinguishes NotFound (-32002), Invalid (-32602), and Backend (-32603) read failures instead of collapsing errors.
+- [resources.rs:read_object] Accepts only non-empty ASCII-digit u64 object ids (rejecting leading '+' or non-digits as Ok(None)) and maps 'no such object' backend errors to Ok(None).
+- [resources.rs:find_in] Bounds array scans over backend catalog replies to MAX_CATALOGUE (20,000) items.
+- [server.rs:handle] Requires JSON-RPC 2.0 object messages with string/number request ids and wraps request execution in vectorcraft_engine::guard::catch_panic so panics yield INTERNAL_ERROR (-32603) instead of unwinding.
+- [server.rs:handle_parsed] Rejects empty JSON-RPC batches and batches exceeding MAX_BATCH_MESSAGES (64) with INVALID_REQUEST (-32600).
+- [server.rs:read_line_capped] Buffers at most max + 1 bytes per input line while stripping trailing LF/CRLF so oversized lines cannot cause unbounded allocation.
+- [server.rs:stateless_reply] Guards stateless_request with catch_panic and returns None on panic so the engine thread handles and reports the failure.
+- [server.rs:progress_sink] Emits notifications/progress only on strictly increasing progress counts, throttled to PROGRESS_EVERY (200 ms) except on completion (done >= total), via non-blocking try_send on the bounded OUTBOX (256) channel.
+- [server.rs:run] Runs requests inside cancel::scope and suppresses sending a reply if the request had a cancel key and token.is_cancelled() is true.
+- [server.rs:request] Validates object arguments via check_tool_arguments before call_tool, maps ToolResult::script_busy() to SERVER_BUSY (-32003), and falls back to PROTOCOL_VERSION for unsupported protocolVersion values.
+- [tools.rs:ToolResult::json] Falls back to an empty string via unwrap_or_default() instead of panicking if serde_json::to_string_pretty fails.
+- [tools.rs:ToolResult::script_busy] Returns Some(text) only when is_error is true and the first content block's "text" field ends with vectorcraft_engine::SCRIPT_BUSY.
+- [ui_catalog.rs:UI_COMMANDS] Generated static table mirroring crates/ui-egui/src/menus/ui_commands.rs via cargo xtask ui-commands with 4-tuple (id, label, shortcut, params doc) entries.
+- [definitions.rs:tool] Forces readOnlyHint to false (and destructiveHint to true, idempotentHint to false) for screenshot, save_file, and export regardless of read_only, and sets openWorldHint to false for all tools.
+- [definitions.rs:obj] Sets additionalProperties: false on all tool input schemas and nested object schemas.
+- [dispatch.rs:call_tool] Rejects non-object/non-null tool arguments as ToolResult::error and wraps dispatch in vectorcraft_engine::guard::catch_panic so panics and errors return ToolResult::error without unwinding.
+- [dispatch.rs:check_tool_arguments] Rejects any argument key absent from the corresponding tool's inputSchema.properties.
+- [dispatch.rs:command_batch] Enforces step count <= MAX_COMMAND_BATCH_STEPS (256), allows only id and params keys per step, rejects label unless atomic is true, wraps each step in catch_panic, resolves $N.path/$last.path via vectorcraft_engine::steps::resolve, and stops if kept serialized results exceed MAX_COMMAND_BATCH_BYTES (8 MiB) while still closing any opened edit.undoGroup.begin with edit.undoGroup.end.
+- [dispatch.rs:text_wrap_args] Validates offset is a finite number within vectorcraft_engine::TEXT_WRAP_OFFSET_RANGE and invert/release are booleans before text_wrap alters selection.
+
+## Side Effects
+- [backend.rs:Remote::reconnect] Resolves socket addresses and opens TCP connections (TcpStream::connect_timeout) with TCP_NODELAY and read timeouts.
+- [backend.rs:Remote::roundtrip] Writes newline-delimited JSON request lines to the TCP stream, flushes, and reads reply lines.
+- [headless.rs:Headless::ensure_document] Executes "file.new" on self.session when no document is active and logs failures via log::error!.
+- [headless.rs:Headless::render] Renders artboard regions on CPU via self.renderer.render_region_with, checks write permissions with file_access::check_write, and atomically writes PNG files via vectorcraft_format::write_atomic when path is provided.
+- [headless.rs:Headless::open] Executes "document.open" on self.session confined to AutomationRoots, reading files from disk.
+- [headless.rs:Headless::save] Executes "document.save" on self.session confined to AutomationRoots, writing files to disk.
+- [headless.rs:Headless::export] Executes "document.export" on self.session confined to AutomationRoots, writing exported files to disk.
+- [headless.rs:Headless::pointer] Mutates self.session document, selection, and tool state via pointer, tool_poll, tool_tick, and apply_ui_requests (including executing "file.place" on UiRequest::Place).
+- [headless.rs:Headless::key] Mutates self.session tool, selection, or document state via tool_key, select_tool, or command execution.
+- [intake.rs:read_loop] Reads UTF-8 lines from impl BufRead and enqueues jobs or sends replies via SyncSender<String>.
+- [intake.rs:intake] Sends immediate stateless_reply or SERVER_BUSY replies over SyncSender<String> when bypassing the queue.
+- [intake.rs:submit_canned] Sends canned error replies directly over SyncSender<String> when a long-running call is active.
+- [intake.rs:cancel] Cancels a running CancelToken or removes a queued Job::Message and logs via log::debug!.
+- [logging.rs:install] Installs the process-global log::Log sink (SINK) and sets global log::max_level.
+- [logging.rs:set_level] Updates process-global atomic LEVEL, global log::max_level, and clears global QUEUE.
+- [logging.rs:Sink::log] Appends serialized JSON log notifications into the process-global QUEUE mutex.
+- [logging.rs:drain] Takes all buffered log notifications from the process-global QUEUE mutex.
+- [logging.rs:clear] Clears the process-global QUEUE mutex.
+- [prompts.rs:live_values] Invokes Backend::call ("engine.commands", "document.inspect", and "engine.execute" for imageTrace.presets, effect.list, swatch.list) to read live completion values.
+- [resources.rs:read] Invokes Backend::call ("engine.commands", "document.inspect", and "engine.execute" for document.json, document.node, effect.list, swatch.list) to fetch resource data.
+- [resources.rs:read_contents] Invokes Backend::call("engine.execute", engine.apiReference) when reading REFERENCE_URI.
+- [server.rs:serve] Spawns scoped reader and writer threads connected by a bounded sync_channel (OUTBOX = 256), reads from input (BufRead), writes/flushes JSON-RPC lines to output (Write), and closes Shared on write error.
+- [server.rs:request] Updates process-wide logging state via crate::logging::set_level, updates self.modern (AtomicBool) and self.logging, emits log::debug! entries, and dispatches Backend calls for tools/call, resources/read, and completion/complete.
+- [server.rs:take_notifications] Drains the process-wide crate::logging::drain() queue when self.logging is true.
+- [server.rs:notification] Mutates self.initialized on notifications/initialized and emits log::debug! for unhandled notifications.
+- [dispatch.rs:dispatch] Mutates document, selection, tool, or UI state and triggers file open/save/export or window/artboard capture via Backend::call (engine.execute, app.open, app.save, ui.tool.select, ui.pointer, ui.key, ui.text, ui.set, ui.menu.invoke) and handler helpers (draw_path, draw_shape, apply_paint, add_text, transform, screenshot, answer_dialog, select_ids).
+- [dispatch.rs:command_batch] Executes sequential engine commands, draw_path/draw_shape calls, and edit.undoGroup.begin/end calls via Backend::call.
+- [dispatch.rs:render_preview] Invokes Backend::call("document.inspect") and Backend::call("ui.render"), decodes base64 PNG data, and re-encodes RGBA image buffers via craft_image_codecs.
+- [handlers.rs:exec] Calls b.call("engine.execute", ...) on Backend to query or mutate engine/document state across apply_paint, draw, select_ids, add_text, transform, and check_draw_options.
+- [handlers.rs:answer_dialog] Calls b.call("ui.dialog.set", ...), b.call("ui.dialog.confirm", ...), or b.call("ui.dialog.cancel", ...) on Backend.
+- [handlers.rs:screenshot] Calls b.call("ui.screenshot", ...) or b.call("ui.render", ...) on Backend and falls back to std::fs::read(path) if pngBase64 is omitted when path is provided.
+
+## Verification
+- Run: `cargo test -p vectorcraft-mcp`

@@ -1,0 +1,132 @@
+# crates/engine/src/cmd/brushsym
+
+## Overview
+`crates/engine/src/cmd/brushsym` houses the engine command handlers and supporting helpers for brushes and symbols across four modules:
+- `brushes.rs`: Document brush library management, stroke brush application/removal/options, art placement/replacement, expansion, and freehand brushed drawing.
+- `dynamic.rs`: Dynamic symbol instance part selection, per-part appearance overrides (`fill`, `stroke`, `opacity`, `blend`), override pruning against symbol art updates, and instance override resets.
+- `symbolism.rs`: Shared parameter parsers, spatial indexing (`Grid`), k-d tree nearest-neighbor spacing, and statistical aggregation (`Look`, `Mean`) for symbolism brush commands, plus the `symbol.setDensity` command handler.
+- `symbols.rs`: Symbol definition, placement, option management, link breaking/expansion, resetting, and Symbolism sprayer/adjuster tool commands on `Session` and `Document`, returning `Result` values, enforcing node-expansion and nesting budgets, and avoiding undo steps on no-ops.
+
+## Interface
+- [brushes.rs:brush_targets]: pub(crate) fn brush_targets(d: &Document, ids: &[NodeId]) -> Vec<NodeId>
+- [brushes.rs:brush_list]: pub(super) fn brush_list(s: &mut Session, _: &Value) -> Result<Value>
+- [brushes.rs:brush_get]: pub(super) fn brush_get(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_selection_art]: pub(super) fn brush_selection_art(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:stroke_paint]: pub(crate) fn stroke_paint(s: &Session) -> Paint
+- [brushes.rs:apply_brush]: pub(crate) fn apply_brush(d: &mut Document, ids: &[NodeId], name: &str, stroke: &Paint)
+- [brushes.rs:brush_apply]: pub(super) fn brush_apply(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_remove]: pub(super) fn brush_remove(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_set_current]: pub(super) fn brush_set_current(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_new]: pub(super) fn brush_new(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_delete]: pub(super) fn brush_delete(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_move]: pub(super) fn brush_move(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_duplicate]: pub(super) fn brush_duplicate(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_unused]: pub(super) fn brush_unused(s: &mut Session, _: &Value) -> Result<Value>
+- [brushes.rs:brush_options]: pub(super) fn brush_options(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_object_options]: pub(super) fn brush_object_options(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_place_art]: pub(super) fn brush_place_art(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_replace_art]: pub(super) fn brush_replace_art(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:expand_brush]: pub(super) fn expand_brush(s: &mut Session, p: &Value) -> Result<Value>
+- [brushes.rs:brush_freehand]: pub(super) fn brush_freehand(s: &mut Session, p: &Value) -> Result<Value>
+- [dynamic.rs:type_param]: pub(super) fn type_param(p: &Value, cmd: &str) -> Result<Option<bool>>
+- [dynamic.rs:type_id]: pub(super) fn type_id(dynamic: bool) -> &'static str
+- [dynamic.rs:fit_overrides]: pub(super) fn fit_overrides(d: &mut Document, ids: &[NodeId])
+- [dynamic.rs:selected_part]: pub(crate) fn selected_part(s: &Session) -> Result<Option<(NodeId, Vec<u32>)>>
+- [dynamic.rs:edit_part]: pub(crate) fn edit_part(s: &mut Session, id: NodeId, path: &[u32], label: &str, f: impl FnOnce(&mut SymbolOverride)) -> Result<usize>
+- [dynamic.rs:part_only]: pub(crate) fn part_only() -> EngineError
+- [dynamic.rs:symbol_instance_select_part]: pub(super) fn symbol_instance_select_part(s: &mut Session, p: &Value) -> Result<Value>
+- [dynamic.rs:fit_parts]: pub(crate) fn fit_parts(overrides: &mut Vec<SymbolOverride>, art: &Node)
+- [dynamic.rs:symbol_instance_set_appearance]: pub(super) fn symbol_instance_set_appearance(s: &mut Session, p: &Value) -> Result<Value>
+- [dynamic.rs:symbol_instance_reset]: pub(super) fn symbol_instance_reset(s: &mut Session, p: &Value) -> Result<Value>
+- [symbolism.rs:Method] pub(super) enum Method { UserDefined, Average, Random }
+- [symbolism.rs:method_param] pub(super) fn method_param(p: &Value, cmd: &str) -> Result<Method>
+- [symbolism.rs:SprayModes] pub(super) struct SprayModes { pub scrunch: bool, pub size: bool, pub spin: bool, pub screen: bool, pub stain: bool, pub style: bool } with pub fn any_average(self) -> bool
+- [symbolism.rs:spray_modes] pub(super) fn spray_modes(p: &Value, cmd: &str) -> Result<SprayModes>
+- [symbolism.rs:spacing] pub(super) fn spacing(density: f64) -> f64
+- [symbolism.rs:record_set_density] pub(super) fn record_set_density(d: &mut Document, sets: &[NodeId], density: f64)
+- [symbolism.rs:Look] pub(super) struct Look { pub center: Point, pub size: f64, pub angle: f64, pub opacity: f64, pub fill: Option<(Paint, f64)> }
+- [symbolism.rs:Sides] pub(super) type Sides = HashMap<String, f64>
+- [symbolism.rs:look] pub(super) fn look(d: &Document, n: &Node, sides: &mut Sides) -> Option<Look>
+- [symbolism.rs:natural_side] pub(super) fn natural_side(d: &Document, name: &str) -> f64
+- [symbolism.rs:Mean] pub(super) struct Mean { pub size: f64, pub angle: f64, pub opacity: f64, pub amount: f64, pub paint: Option<Paint>, pub middle: Point, pub reach: f64, pub gap: Option<f64> }
+- [symbolism.rs:mean] pub(super) fn mean(looks: &[&Look], at: Point, with_gap: bool) -> Option<Mean>
+- [symbolism.rs:wrap_angle] pub(super) fn wrap_angle(angle: f64) -> f64
+- [symbolism.rs:Grid] pub(super) struct Grid with pub fn new(looks: Vec<Look>, cell: f64) -> Self and pub fn mean(&self, at: Point, radius: f64, with_gap: bool) -> Option<Mean>
+- [symbolism.rs:symbol_set_density] pub(super) fn symbol_set_density(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:natural_size] pub(crate) fn natural_size(d: &Document, name: &str) -> (f64, f64)
+- [symbols.rs:stored_natural_size] pub(crate) fn stored_natural_size(d: &Document, name: &str) -> Option<(f64, f64)>
+- [symbols.rs:set_natural_size] pub(crate) fn set_natural_size(d: &mut Document, name: &str, size: Option<(f64, f64)>)
+- [symbols.rs:place_xf] pub(crate) fn place_xf(at: Point, (w, h): (f64, f64), reg: SymbolRegistration) -> Affine
+- [symbols.rs:Placement] pub(crate) struct Placement with pub(crate) fn of(s: &Session) -> Result<Self> and pub(crate) fn insert(&self, d: &mut Document, n: Node) -> Result<NodeId>
+- [symbols.rs:normalize] pub(crate) fn normalize(mut art: Node) -> Result<(Node, (f64, f64), Point)>
+- [symbols.rs:symbol_unused] pub(super) fn symbol_unused(s: &mut Session, _: &Value) -> Result<Value>
+- [symbols.rs:symbol_sort] pub(super) fn symbol_sort(s: &mut Session, _: &Value) -> Result<Value>
+- [symbols.rs:current_symbol] pub fn current_symbol(d: &Document) -> Option<String>
+- [symbols.rs:symbol_list] pub(super) fn symbol_list(s: &mut Session, _: &Value) -> Result<Value>
+- [symbols.rs:store_symbol] pub(crate) fn store_symbol(d: &mut Document, art: &Node, name: &str, size: (f64, f64))
+- [symbols.rs:instance_in_place] pub(crate) fn instance_in_place(d: &mut Document, ids: &[NodeId], name: &str, xf: Affine) -> Result<NodeId>
+- [symbols.rs:symbol_new] pub(super) fn symbol_new(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_options] pub(super) fn symbol_options(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_place] pub(super) fn symbol_place(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:expand_instances_under] pub(crate) fn expand_instances_under(d: &mut Document, roots: &[NodeId]) -> Result<bool>
+- [symbols.rs:expandable_instances] pub(crate) fn expandable_instances(d: &Document, roots: &[NodeId]) -> Vec<NodeId>
+- [symbols.rs:selected_instances] pub(super) fn selected_instances(s: &Session, p: &Value) -> Result<Vec<NodeId>>
+- [symbols.rs:symbol_break_link] pub(super) fn symbol_break_link(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_update] pub(super) fn symbol_update(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_delete] pub(super) fn symbol_delete(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_duplicate] pub(super) fn symbol_duplicate(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_replace] pub(super) fn symbol_replace(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:reset_transformation_changes] pub fn reset_transformation_changes(d: &Document, n: &Node) -> bool
+- [symbols.rs:symbol_instance_reset_transform] pub(super) fn symbol_instance_reset_transform(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_set_current] pub(super) fn symbol_set_current(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:symbol_select_instances] pub(super) fn symbol_select_instances(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:jitter] pub(super) fn jitter(i: usize, q: Point) -> (f64, f64, f64)
+- [symbols.rs:is_symbol_set] pub fn is_symbol_set(n: &Node) -> bool
+- [symbols.rs:symbol_spray] pub(super) fn symbol_spray(s: &mut Session, p: &Value) -> Result<Value>
+- [symbols.rs:instance_center] pub(super) fn instance_center(n: &Node) -> Option<Point>
+- [symbols.rs:symbol_adjust] pub(super) fn symbol_adjust(s: &mut Session, p: &Value) -> Result<Value>
+
+## Invariants
+- [brushes.rs:brush_targets]: Collects each non-guide, non-clipping Path or Compound node not directly parented by a Compound node at most once in walk order.
+- [brushes.rs:apply_brush]: Nodes without a visible stroke receive `stroke`, stroke widths `<= 0.0` are raised to `1.0`, `st.brush` is set, and per-stroke `brush_options` are cleared.
+- [brushes.rs:brush_new]: Art-based brushes (`scatter`, `art`, `pattern`) require art whose geometric width exceeds `1e-6` ([brushes.rs:has_width]); `bristle` brush names must not exceed `Bristle::MAX_NAME_CHARS` characters ([brushes.rs:bristle_name_fits]); brush JSON is validated/clamped via `Brush::from_json` ([brushes.rs:parse_brush]).
+- [brushes.rs:brush_move]: Brushes only move within their `kind.type_id()`; mixed types or a mismatched `type` parameter fail with `Err`, and no-op moves record no undo step.
+- [brushes.rs:brush_options]: Pattern brushes reject a non-swatch `"none"` choice for `side_tile`; `newName` cannot collide with an existing brush and for `Bristle` brushes (beyond whitespace trimming) must fit `Bristle::MAX_NAME_CHARS`.
+- [brushes.rs:brush_object_options]: Rejects combining `reset` with `params`, mixed brush types across selected strokes, and brushes with empty `stroke_option_keys()` (bristle brushes); preserves unmodified drawn modes ([brushes.rs:keep_drawn_modes]) and pen-following `width_max` ([brushes.rs:keep_largest_width]).
+- [brushes.rs:frame_marker]: A repeat frame marker must be a non-guide, non-clipping path with no effects or painted fills/strokes, one closed 4-anchor linear subpath on its bounds' corners, and width/height `> 1e-9`.
+- [brushes.rs:brush_replace_art]: Refuses brushes with no art (calligraphic/bristle) and art with width `<= 1e-6`; when `applyToStrokes` is false and the brush is used, leaves the original brush and strokes untouched and inserts a uniquely named copy.
+- [brushes.rs:brush_freehand]: Validates `brush` existence in the document, `style` (`"pencil"` or `"brush"`), and `path.freehand` schema before invoking `freehand_brushed`.
+- [brushes.rs:save_library]: Renaming or deleting brushes propagates changes across layers, symbols, graph designs, pattern tiles (and `pattern_edit` originals), graphic styles, brush art, and `brush::CURRENT_KEY` ([brushes.rs:rename_brush_strokes]).
+- [dynamic.rs:dynamic_instance]: Operations on dynamic symbol instances require exactly one target node that is a `SymbolInstance` referencing an existing symbol with `sym.dynamic == true`.
+- [dynamic.rs:symbol_instance_select_part]: Requires `"id"` in params and refuses selection if the instance or any ancestor along `path` in the symbol art is hidden, locked, or a template, or if the target part fails `symbol_overrides::takes_part_paint`.
+- [dynamic.rs:edit_part]: Only commits an undo step if the `SymbolOverride` actually changes, and drops empty overrides (`!new.is_empty()`).
+- [dynamic.rs:paint_refusal]: Rejects non-null `fill`/`stroke` overrides on node kinds that do not draw them (guides, blends, envelopes, meshes, repeats, placed documents, intertwine groups, strokes on symbol instances, and images without `gives_image_shape` effects); nested `SymbolInstance` fills must be solid or `Paint::None` ([dynamic.rs:solid_fill_check], [dynamic.rs:stains]).
+- [dynamic.rs:fit_overrides]: Clears all `symbol_overrides` on instances of static or missing symbols, and prunes invalid paths or disallowed fill/stroke paints on dynamic symbol instances ([dynamic.rs:fit_parts]).
+- [dynamic.rs:symbol_instance_set_appearance]: Requires at least one of `fill`, `stroke`, `opacity`, or `blend`, and validates `opacity` as a number and `blend` via `BlendMode::parse`.
+- [dynamic.rs:symbol_instance_reset]: Returns `Err` when no symbol instances are selected and skips `s.edit` when no selected instance has overrides.
+- [symbolism.rs:method_param] Accepts only missing/null (defaulting to Method::UserDefined) or "userDefined", "average", "random"; returns Err on other values.
+- [symbolism.rs:spray_modes] Accepts only missing/null or an object whose keys are in {scrunch, size, spin, screen, stain, style} and values are null, "average", or "userDefined" (defaulting to true); rejects unknown keys or invalid values with Err.
+- [symbolism.rs:spacing] Clamps computed spacing factor to at least 0.1 via (1.15 - density * 0.1).max(0.1).
+- [symbolism.rs:set_density_of] Filters stored symbol set density values to the inclusive range 1.0..=10.0.
+- [symbolism.rs:record_set_density] Retains only entries in Document::SYMBOL_SET_DENSITY_KEY whose keys parse as u64 NodeIds pointing to existing symbol sets, removing the document key if empty.
+- [symbolism.rs:look] Clamps natural scale denominators with .abs().max(1e-9) and returns None unless scale and size are finite and > 0.0 and instance_center(n) succeeds.
+- [symbolism.rs:natural_side] Clamps natural transform coefficients with .abs().max(1e-9) and falls back to natural transform sizing when stored natural size or art bounds are missing/non-positive/non-finite.
+- [symbolism.rs:mean] Returns None for empty looks; excludes fills with opacity <= 0.0 from amount and nearest-paint selection; falls back to looks[0].angle when sin.hypot(cos) <= 1e-9; computes gap via k-d tree only when with_gap && looks.len() > 1.
+- [symbolism.rs:wrap_angle] Normalizes angles in radians into (-PI, PI] via rem_euclid(TAU).
+- [symbolism.rs:Grid::new] Enforces a minimum grid cell width of cell.max(1.0).
+- [symbolism.rs:symbol_set_density] Validates `from` and `to` in 1.0..=10.0, refuses symbol-part editing via crate::cmd::edit::refuse_symbol_part, requires all named ids to exist and at least one editable symbol set, leaves non-editable instances unmoved, ignores shifts with hypot() <= 1e-9, and skips s.edit when no set changes.
+- [symbols.rs:MAX_EXPAND_NODES] [symbols.rs:break_links] [symbols.rs:expand_instances_under] Node expansion is budgeted by MAX_EXPAND_NODES (1_000_000): break_links errors before mutating the document if expanded_bound exceeds the cap, and expand_instances_under returns Ok(false) without modifying any instances.
+- [symbols.rs:MAX_DELETE_ROUNDS] [symbols.rs:symbol_delete] Nested instance expansion during symbol_delete is bounded by MAX_DELETE_ROUNDS (256); if instances of deleted symbols remain after 257 rounds, it returns an EngineError::Other error.
+- [symbols.rs:symbol_update] Redefining a symbol rejects art on the symbol editing layer or art that directly or transitively holds an instance of the target symbol to prevent self-nesting.
+- [symbols.rs:Placement::insert] [symbols.rs:restack] Clipping paths at the bottom of clip groups/layers (index >= floor) and ruler guides at the top of layers (before Node::guide_run_start) are preserved across placement and restacking.
+- [symbols.rs:expandable_instances] Only SymbolInstance nodes without node or fill/stroke effects, without perspective projection, and referencing an existing symbol are collected; traversal does not descend into Blend, Repeat, or Intertwine nodes.
+- [symbols.rs:normalize] Requires geometric bounds on art and clamps normalized width and height to >= 1.0 before scaling to 2.0 * HALF.
+- [symbols.rs:samples] [symbols.rs:symbol_spray] [symbols.rs:symbol_adjust] Stroke input validation requires non-empty finite [x, y] points with finite pressure clamped to 0.0..=1.0; symbol_spray clamps radius (1.0..=2000.0), density (1.0..=10.0), scale (0.01..=100.0), and opacities (0.0..=1.0); symbol_adjust validates tool in {shift, scrunch, size, spin, stain, screen, style}, clamps radius (1.0..=2000.0) and intensity (1.0..=10.0), and keeps Screener opacity in 0.05..=1.0 outside Average mode.
+- [symbols.rs:RESET_TOLERANCE] [symbols.rs:reset_transformation_changes] Excludes perspective instances or missing symbols and compares linear transform coefficients [..4] against the symbol's natural transform using RESET_TOLERANCE (1e-9).
+- [symbols.rs:symbol_sort] [symbols.rs:symbol_options] [symbols.rs:symbol_adjust] Commands avoid empty undo steps by returning early without s.edit when symbols are already sorted, only unchanged alignToPixelGrid is requested, or edit_if_changed detects no modified instances.
+
+## Side Effects
+- None
+
+## Verification
+- Run: `cargo test -p vectorcraft-engine`
