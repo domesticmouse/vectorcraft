@@ -2192,6 +2192,13 @@ pub fn blend_steps(keys: &[Arc<Node>], spec: &BlendSpec) -> Vec<usize> {
     StepCount::default().blend(keys, spec, Rail::new(keys, spec).as_ref()).0
 }
 
+/// Most steps the blends in `n` and its subtree make in all when drawn: a step that copies a
+/// blend counts that blend's steps again, and each instance of a repeat counts its source's
+/// steps again. Objects that are not blend steps count 0.
+pub fn blend_steps_made(n: &Node) -> usize {
+    StepCount::default().node(n, false)
+}
+
 /// Does each pair of `keys` blended with `spec` ask for the same number of steps
 /// ([`blend_step_count`]) when each coordinate it counts from moves by up to `length` points and,
 /// for Smooth Color, the difference between keys of different colors by up to `color` (0 to 1)?
@@ -2777,10 +2784,13 @@ mod tests {
             Paint::Gradient(Box::new(GradientPaint::new(Gradient { stops, ..Gradient::default() })))
         };
         let Paint::Gradient(m) = lerp_paint(&spot_gradient(0.2), &spot_gradient(1.0), 0.5) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.swatch.as_deref() == Some("Spot") && (s.tint - 0.6).abs() < 1e-6), "{:?}", m.gradient.stops);
         let Paint::Gradient(m) = lerp_paint(&tinted(0.2), &spot_gradient(1.0), 0.5) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.swatch.as_deref() == Some("Spot") && (s.tint - 0.6).abs() < 1e-6), "{:?}", m.gradient.stops);
         let Paint::Gradient(m) = lerp_paint(&Paint::solid(Color::BLACK), &spot_gradient(1.0), 0.5) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.swatch.is_none()), "{:?}", m.gradient.stops);
     }
 
@@ -2833,6 +2843,7 @@ mod tests {
         let a = gradient_paint(vec![spot_stop(0.0, 0.2, Some(p)), spot_stop(1.0, 0.2, Some(p))]);
         let b = gradient_paint(vec![spot_stop(0.0, 1.0, Some(q)), spot_stop(1.0, 1.0, Some(q))]);
         let Paint::Gradient(m) = lerp_paint(&a, &b, 0.25) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         for s in &m.gradient.stops {
             assert_eq!(s.swatch.as_deref(), Some("Spot"));
             assert!((s.tint - 0.4).abs() < 1e-6, "{}", s.tint);
@@ -2841,6 +2852,7 @@ mod tests {
         // Without plates on either side the steps print the spot ink alone, as before.
         let bare = |tint| gradient_paint(vec![spot_stop(0.0, tint, None), spot_stop(1.0, tint, None)]);
         let Paint::Gradient(m) = lerp_paint(&bare(0.2), &bare(1.0), 0.5) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.plates.is_none()), "{:?}", m.gradient.stops);
     }
 
@@ -2875,10 +2887,12 @@ mod tests {
         let with = gradient_paint(vec![spot_stop(0.0, 1.0, Some(p)), spot_stop(1.0, 1.0, Some(p))]);
         let without = gradient_paint(vec![spot_stop(0.0, 1.0, None), spot_stop(1.0, 1.0, None)]);
         let Paint::Gradient(m) = lerp_paint(&without, &with, 0.25) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.swatch.as_deref() == Some("Spot")), "{:?}", m.gradient.stops);
         m.gradient.stops.iter().for_each(|s| assert_plates(s.plates, [0.1, 0.2, 0.0, 0.05]));
         // The ends keep their own plates.
         let Paint::Gradient(m) = lerp_paint(&without, &with, 0.0) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.plates.is_none()), "{:?}", m.gradient.stops);
 
         // Another swatch, or an unlinked stop: process steps with no plates, as before.
@@ -2890,6 +2904,7 @@ mod tests {
         let plain = gradient_paint(vec![plain.clone(), GradientStop { offset: 1.0, ..plain }]);
         for b in [&other, &plain] {
             let Paint::Gradient(m) = lerp_paint(&with, b, 0.5) else { panic!() };
+            assert_eq!(m.gradient.stops.len(), 2);
             assert!(m.gradient.stops.iter().all(|s| s.swatch.is_none() && s.plates.is_none()), "{:?}", m.gradient.stops);
         }
     }
@@ -2899,11 +2914,14 @@ mod tests {
         let p = [0.4, 0.8, 0.0, 0.2];
         let gradient = gradient_paint(vec![spot_stop(0.0, 1.0, Some(p)), spot_stop(1.0, 1.0, Some(p))]);
         let Paint::Gradient(g) = &gradient else { panic!() };
-        assert!(solid_gradient(Color::BLACK, Some("Spot"), 0.2, &g.gradient).stops.iter().all(|s| s.plates.is_none()));
+        let linked = solid_gradient(Color::BLACK, Some("Spot"), 0.2, &g.gradient);
+        assert_eq!(linked.stops.len(), 2);
+        assert!(linked.stops.iter().all(|s| s.plates.is_none() && s.swatch.as_deref() == Some("Spot") && s.tint == 0.2), "{:?}", linked.stops);
         let solid = Paint::Solid { color: Color::cmyk(1.0, 0.7, 0.0, 0.4).tinted(0.2), swatch: Some("Spot".into()), tint: 0.2 };
         // The solid's end has no plates: they grow from none toward the gradient's, both ways round.
         for (a, b, t) in [(&solid, &gradient, 0.25), (&gradient, &solid, 0.75)] {
             let Paint::Gradient(m) = lerp_paint(a, b, t) else { panic!() };
+            assert_eq!(m.gradient.stops.len(), 2);
             for s in &m.gradient.stops {
                 assert_eq!(s.swatch.as_deref(), Some("Spot"));
                 assert!((s.tint - 0.4).abs() < 1e-6, "{}", s.tint);
@@ -2912,6 +2930,7 @@ mod tests {
         }
         // A process solid unlinks the steps, and they take no plates.
         let Paint::Gradient(m) = lerp_paint(&Paint::solid(Color::BLACK), &gradient, 0.5) else { panic!() };
+        assert_eq!(m.gradient.stops.len(), 2);
         assert!(m.gradient.stops.iter().all(|s| s.swatch.is_none() && s.plates.is_none()), "{:?}", m.gradient.stops);
     }
 
@@ -3394,7 +3413,8 @@ mod tests {
     #[test]
     fn odd_dash_blends_to_solid_with_closed_gaps() {
         let d = lerp_dash(Some(&Dash { pattern: vec![2.0, 3.0, 4.0], ..Default::default() }), None, 1.0).unwrap();
-        assert!(d.pattern.iter().skip(1).step_by(2).all(|g| *g == 0.0), "{:?}", d.pattern);
+        // Doubled to dash, gap, dash, gap, dash, gap; each dash takes the gap after it.
+        assert_eq!(d.pattern, [5.0, 0.0, 6.0, 0.0, 7.0, 0.0]);
     }
 
     #[test]
@@ -3405,7 +3425,8 @@ mod tests {
         let mid = lerp_node(&a, &b, 0.4);
         let mut ids = vec![];
         mid.walk(&mut |n| ids.push(n.id));
-        assert!(ids.iter().all(|i| *i == NodeId(0)), "{ids:?}");
+        // The step and its two members, all of them new.
+        assert_eq!(ids, [NodeId(0); 3]);
     }
 
     /// A blend of `a` and `b` spaced by `spacing`.

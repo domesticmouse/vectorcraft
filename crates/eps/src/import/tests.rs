@@ -7,6 +7,7 @@ use vectorcraft_color::{Color, GradientKind, Paint};
 use vectorcraft_doc::{AppearanceItem, ColorMode, Document, LineCap, LineJoin, Node, NodeKind};
 use vectorcraft_geom::{Point, Rect};
 
+use crate::import::data::measured;
 use crate::import::graphics::{GState, Out, tilings_compared};
 use crate::import::interp::Interp;
 use crate::import::obj::Obj;
@@ -205,6 +206,19 @@ fn arrays_and_dictionaries_holding_themselves_are_freed() {
     for program in [cycles.to_string(), format!("{cycles} 1 0 div"), format!("{cycles} /p {{ p }} def")] {
         assert_eq!(left(&program), plain, "{program}");
     }
+}
+
+/// Whether PNG `png` stores its pixels at the fastest level a zlib header names (RFC 1950 §2.2,
+/// FLEVEL 0).
+pub(super) fn fastest_png(png: &[u8]) -> bool {
+    let mut at = 8;
+    while let (Some(len), Some(kind)) = (png.get(at..at + 4), png.get(at + 4..at + 8)) {
+        if kind == b"IDAT" {
+            return png.get(at + 9).is_some_and(|flg| flg >> 6 == 0);
+        }
+        at += 12 + u32::from_be_bytes(len.try_into().unwrap()) as usize;
+    }
+    panic!("a PNG with image data: {png:?}");
 }
 
 /// The objects of the document's layer.
@@ -936,7 +950,7 @@ fn device_settings_are_accepted_and_change_nothing() {
 /// `warnings` without the note naming fonts that aren't available: which those are depends on the
 /// fonts installed where the tests run, not on the program.
 pub(super) fn program_warnings(warnings: &[String]) -> Vec<&String> {
-    warnings.iter().filter(|w| !w.starts_with(super::MISSING_FONTS_NOTE)).collect()
+    warnings.iter().filter(|w| !w.starts_with(super::MISSING_FONTS_NOTE) && !w.starts_with(super::CARRIED_FONTS_NOTE)).collect()
 }
 
 fn blue(body: &str) {
@@ -1230,16 +1244,19 @@ fn read_within(body: &str, secs: u64) -> crate::Imported {
 
 /// [`read_soon`], with how many patterns the tiling pattern lookups compared while reading.
 fn read_counting_tilings(body: &str) -> (crate::Imported, u64) {
-    read_counting(body, NEVER_ENDS)
+    let (read, compared, _) = read_counting(body, NEVER_ENDS);
+    (read, compared)
 }
 
-/// [`read_within`], with how many patterns the tiling pattern lookups compared while reading.
-fn read_counting(body: &str, secs: u64) -> (crate::Imported, u64) {
+/// [`read_within`], with how many patterns the tiling pattern lookups compared while reading, and
+/// how many decoded bytes the measuring of images' data left out decoded.
+fn read_counting(body: &str, secs: u64) -> (crate::Imported, u64, u64) {
     let (tx, rx) = std::sync::mpsc::channel();
     let ps = eps(body);
-    std::thread::spawn(move || tx.send((import(&ps), tilings_compared())).ok());
-    let (read, compared) = rx.recv_timeout(std::time::Duration::from_secs(secs)).unwrap_or_else(|_| panic!("reading {body} did not finish"));
-    (read.unwrap(), compared)
+    std::thread::spawn(move || tx.send((import(&ps), tilings_compared(), measured())).ok());
+    let (read, compared, measured) =
+        rx.recv_timeout(std::time::Duration::from_secs(secs)).unwrap_or_else(|_| panic!("reading {body} did not finish"));
+    (read.unwrap(), compared, measured)
 }
 
 /// Runs the program of `body` in an interpreter of its own on the 100 × 100 page of [`eps`]'s
@@ -1264,9 +1281,15 @@ fn run_looking<T>(body: &str, look: fn(&Interp) -> T) -> T {
 /// (`search_in_a_loop_runs_out_of_the_budget` searches about 3 GB, 14 s on a fast desktop), so the
 /// limit here only catches a program that never stops.
 pub(super) fn runs_out_of_budget(body: &str) {
-    let r = read_within(&format!("0 0 10 10 rectfill {body}"), NEVER_ENDS);
+    runs_out_of_budget_measuring(body);
+}
+
+/// [`runs_out_of_budget`] → how many decoded bytes the measuring of images' data left out decoded.
+pub(super) fn runs_out_of_budget_measuring(body: &str) -> u64 {
+    let (r, _, measured) = read_counting(&format!("0 0 10 10 rectfill {body}"), NEVER_ENDS);
     assert_eq!(objects(&r.document).len(), 1, "{body}: {:?}", r.warnings);
     assert!(r.warnings.iter().any(|w| w.contains("the program runs too long")), "{body}: {:?}", r.warnings);
+    measured
 }
 
 /// A large file that runs far more operations than a small one may, but only a few hundred for
