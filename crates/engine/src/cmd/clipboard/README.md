@@ -43,8 +43,8 @@
 - [resources.rs:art_resources] pub fn computing `ArtResources` hash key over all resources transitively referenced by an iterator of `&Node` in a `Document`
 - [resources.rs:SymbolOptions] pub struct storing per-symbol options (`size`, `registration`, `export_type`, `nine_slice`, `pixel_aligned`)
 - [resources.rs:SwatchChoice] pub(crate) enum (`Merge`, `Add`) for swatch name conflict resolution
-- [resources.rs:SwatchChoices] pub(crate) struct with `parse(cmd, p) -> Result<Self>` and `add_all() -> Self` for `swatchConflict` parameter handling
-- [resources.rs:Imported] pub(crate) struct summarizing resource import counts/renames (`added`, `merged`, `renamed`, `kept_designs`, `added_symbols`, `added_designs`) with `apply(&self, n: &mut Node)`
+- [resources.rs:SwatchChoices] pub(crate) struct with `parse(cmd, p) -> Result<Self>`, `add_all() -> Self`, and `reserving(self, names: &Arc<BTreeMap<String, Swatch>>) -> Self` ([resources.rs:SwatchChoices::reserving]) for `swatchConflict` parameter handling and numbered-name reservations
+- [resources.rs:Imported] pub(crate) struct summarizing resource import counts/renames (`added`, `merged`, `renamed`, `warnings`, `kept_designs`, `added_symbols`, `added_designs`, `reserved_named`) with `apply(&mut self, n: &mut Node, d: &Document)`
 - [resources.rs:Clipboard::gather] pub(crate) fn gather(src: &Document, nodes: Vec<Node>) -> Self
 - [resources.rs:Clipboard::used] pub(super) fn used(&self, d: &Document) -> Used
 - [resources.rs:Clipboard::conflicts] pub(super) fn conflicts<'a, 'd>(&'a self, d: &'d Document, used: &Used) -> Vec<(&'a Swatch, &'d Swatch)>
@@ -52,8 +52,10 @@
 - [resources.rs:Clipboard::show_merged_colors] pub(crate) fn show_merged_colors(&mut self, d: &Document, choices: &SwatchChoices, same_doc: bool)
 - [resources.rs:LoadedStyle] pub(crate) struct LoadedStyle { pub para: bool, pub name: String, pub added: bool }
 - [resources.rs:import_text_styles] pub(crate) fn import_text_styles(src: &Document, d: &mut Document, chars: bool, paras: bool) -> Result<Vec<LoadedStyle>>
+- [resources.rs:import_looks] pub(crate) fn import_looks(src: &Document, d: &mut Document, look: &Appearance, attrs: &Map<String, Value>) -> Result<(Appearance, Map<String, Value>)>
 - [resources.rs:graph_design_library] pub(crate) fn graph_design_library(src: &Document) -> Option<Document>
 - [resources.rs:import_graph_designs] pub(crate) fn import_graph_designs(src: &Document, d: &mut Document, names: &[String]) -> Result<Imported>
+- [resources.rs:numbered_name] pub(crate) fn numbered_name(name: &str) -> bool
 - [table.rs:MAX_ROWS] pub(crate) const MAX_ROWS: usize = 1000
 - [table.rs:MAX_COLUMNS] pub(crate) const MAX_COLUMNS: usize = 256
 - [table.rs:MAX_CELLS] pub(crate) const MAX_CELLS: usize = 20_000
@@ -100,9 +102,14 @@
 - [table.rs:table] Filters out non-finite cell bounds and enforces minimum cell dimension style.size.max(1.0) * 1.2 + 2.0 * PAD (PAD = 4.0) with 0.5 pt black Gridlines strokes.
 
 ## Side Effects
-- [flavours.rs:Session::load_clipboard] Mutates Session::clipboard by replacing it with the imported and recentered Clipboard.
-- [flavours.rs:Session::import_image_read] Temporarily populates and clears Session::image_hand_off while executing clipboard.importImage.
-- [flavours.rs:Clipboard::flavours_with_warnings] Logs warnings via log::warn! if PDF or PNG encoding returns an Err.
+- [flavours.rs:Session::load_clipboard] Mutates `Session::clipboard` by replacing it with the imported and recentered `Clipboard`.
+- [flavours.rs:Session::import_image_read] Temporarily populates and clears `Session::image_hand_off` while executing `clipboard.importImage`.
+- [flavours.rs:read_image] Validates and retains raster blobs via `links::readable_and_kept`.
+- [flavours.rs:Clipboard::flavours_with_warnings] Logs warnings via `log::warn!` if PDF or PNG encoding returns an `Err`.
+- [resources.rs:Imported::apply] & [resources.rs:Relink::node] Mutate pasted/relinked `Node` trees, read `vectorcraft_text::FontDb::global()` to bind file fonts, update pie-chart wedge label shades via `cmd::graph::{wedge_shades, follow_wedge_shades}`, and call `refresh_bounds` on text nodes whose Kinsoku sets changed.
+- [resources.rs:Clipboard::show_merged_colors] Mutates `self.nodes` in place when `!same_doc` and merged swatch conflicts exist.
+- [resources.rs:Clipboard::import_into] Mutates target `Document` `d` (inserting images, swatches, Kinsoku sets, SVG filters, text styles, symbols/options, patterns, brushes via `vectorcraft_brush::store`, graphic styles, and graph designs) and binds file fonts via `vectorcraft_text::FontDb::global().bind_document_file_fonts(d)`.
+- [resources.rs:import_text_styles] & [resources.rs:import_looks] Mutate target `Document` `d` and redraw symbol graphs via `crate::cmd::graph::redraw_symbols_with_designs`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

@@ -5,9 +5,10 @@
 
 ## Interface
 - [budget.rs:MAX_SVG_ELEMENTS] pub(crate) const MAX_SVG_ELEMENTS: usize — upper bound on SVG elements (min of super::MAX_NODES and 999_999).
+- [budget.rs:max_elements] pub(crate) fn max_elements() -> u64 — computes the SVG element limit scaled by installed memory.
 - [budget.rs:MAX_COPIED_STYLES] pub(crate) const MAX_COPIED_STYLES: u64 = 64 << 20 — 64 MiB limit on copied style bytes.
 - [budget.rs:MAX_SELECTOR_TESTS] pub(crate) const MAX_SELECTOR_TESTS: u64 = 50_000_000 — selector test work budget.
-- [budget.rs:Cost] pub(crate) struct Cost { pub(crate) elements: u64, pub(crate) bytes: u64, pub(crate) tests: u64 } with Cost::LIMITS, Cost::add, and Cost::less.
+- [budget.rs:Cost] pub(crate) struct Cost { pub(crate) elements: u64, pub(crate) bytes: u64, pub(crate) tests: u64 } with Cost::limits, Cost::add, and Cost::less.
 - [budget.rs:check] pub(super) fn check(xml: &roxmltree::Document, left: Cost, depth: usize) -> Result<Cost, SvgError> — checks XML element, style-byte, selector-test, and depth budgets.
 - [budget.rs:check_spending] pub(super) fn check_spending(xml: &roxmltree::Document, left: Cost, depth: usize) -> (Result<Cost, SvgError>, u64) — runs check and also returns selector tests performed.
 - [convert.rs:without_ids] pub(super) fn without_ids(n: &Node) -> Node — clones a Node tree and mask art with all NodeIds zeroed.
@@ -115,7 +116,7 @@
 - [depth.rs:prescan_with] Scans SVG bytes non-recursively, returning early with too_deep = true if elements.1 + 10 * entities.1 > most (weighting DOCTYPE entity markup 10x), and strips data: attribute values and url(data:...) payloads from markers while preserving quotes, parentheses, and DOCTYPE entities.
 - [depth.rs:height] Computes reference-aware tree depth iteratively without recursion, resolving #id references to the first element per id, weighting INHERITED properties additively via used(true), breaking cycles via 0 sentinel entries on Step::Enter, and returning None if height > most.
 - [depth.rs:references] Parses style attributes via parse_decls only when !css.has_rules(), otherwise reading declarations from css.declared(n).
-- [budget.rs:walk] Checks cascade budget first via Measure::cascade, subtracts spent Cost from left, and traverses XML iteratively without recursion using open: HashSet<NodeId> and costs: HashMap<NodeId, Cost>; returns Err(Past::Depth) on cycles or open.len() > depth, and fails with Past::Elements, Past::Bytes, or Past::Tests when limits are exceeded (mapped in check_spending to SvgError::TooDeep, TooLarge, StylesTooLarge, or StylesTooComplex).
+- [budget.rs:walk] Checks cascade budget first via Measure::cascade, subtracts spent Cost from left, and traverses XML iteratively without recursion using open: HashSet<NodeId> and costs: HashMap<NodeId, Cost>; returns Err(Past::Depth) on cycles or open.len() > depth, and fails with Past::Elements, Past::Bytes, or Past::Tests when limits are exceeded (mapped in check_spending to SvgError::TooDeep, TooLarge or TooLargeForMemory via too_many_elements for Past::Elements, StylesTooLarge, or StylesTooComplex).
 - [budget.rs:Element::test] Increments tests via saturating_add and returns false once tests > self.most, halting further simplecss selector traversal.
 - [budget.rs:Measure::target] and [budget.rs:Measure::shows] Match usvg 0.48.1 reference rules: first element per id wins, unprefixed href precedes xlink:href, and cyclic/self/ancestor-containing <use> references yield Shows::Nothing or Shows::Bare.
 - [budget.rs:Cost::add] and [budget.rs:Cost::less] Use saturating_add and saturating_sub so cost arithmetic never overflows or underflows.
@@ -145,9 +146,9 @@
 - [vector_effect.rs:unscale_text] Computes `k = screen / t.xf.determinant().abs().sqrt()` and returns `false` without mutating `t` if `!k.is_finite() || k <= 0.0`; returns `true` only if `conformal(t.xf)` holds or no run in `t.runs` has `style.has_stroke()`.
 - [files.rs:Files::take_data_urls] Rewrites `<image>` and `<feImage>` hrefs (null or xlink namespace) that parse as data URLs or start with `DATA_URL_KEY` ("vectorcraft-data-url-") to sequential keys in edits while storing original hrefs in `DataUrls::hrefs` for `Files::data_href` so each URL is decoded at most once.
 - [files.rs:Files::links_of] Detects cyclic linked SVG references against `reading.active` via `identity(f)`, skips caching in `reading.by_file` when `reading.placed` is true, creates a distinct placeholder `Arc`, `Linked { missing: true }`, warning, and `preserveAspectRatio="none"` edit per unreadable/cyclic href, and omits nested links when `Outcome { capped: true }` or `None`.
-- [files.rs:Reading::spent] Bounds nested linked SVG file reads and bytes to `MAX_NESTED_SVG_READS` (1024) and `MAX_NESTED_SVG_TEXT` (512 MiB), while [files.rs:Files::svg_file] also checks remaining depth (`MAX_ELEMENT_DEPTH - inside`) and cumulative `budget::Cost::LIMITS` before reading nested links.
+- [files.rs:Reading::spent] Bounds nested linked SVG file reads and bytes to `MAX_NESTED_SVG_READS` (1024) and `MAX_NESTED_SVG_TEXT` (512 MiB), while [files.rs:Files::svg_file] also checks remaining depth (`MAX_ELEMENT_DEPTH - inside`) and cumulative `budget::Cost::limits()` before reading nested links.
 - [files.rs:Files::decode] and [files.rs:Files::resolver] Cap cumulative decoded data URL bytes at `MAX_DATA_URL_BYTES` (512 MiB), aborting decoding on overflow and setting `too_much_data`.
-- [files.rs:Files::svg] and [files.rs:Files::svg_tree] Enforce `MAX_NESTED_SVG_IMAGES` (256), `MAX_NESTED_SVG_READS` (1024), `MAX_NESTED_SVG_TEXT` (512 MiB), shared SVGZ decompression limit `MAX_SVGZ` via `crate::text_within`, remaining depth (`MAX_ELEMENT_DEPTH - self.depth`), `convolve_matrices_ok`, and cumulative `budget::Cost::LIMITS`; non-TooDeep budget errors record the first refusal in `self.refused`, and failed `usvg::Tree::from_str` calls roll back `svg_images` and `spent`.
+- [files.rs:Files::svg] and [files.rs:Files::svg_tree] Enforce `MAX_NESTED_SVG_IMAGES` (256), `MAX_NESTED_SVG_READS` (1024), `MAX_NESTED_SVG_TEXT` (512 MiB), shared SVGZ decompression limit `MAX_SVGZ` via `crate::text_within`, remaining depth (`MAX_ELEMENT_DEPTH - self.depth`), `convolve_matrices_ok`, and cumulative `budget::Cost::limits()`; non-TooDeep budget errors record the first refusal in `self.refused`, and failed `usvg::Tree::from_str` calls roll back `svg_images` and `spent`.
 - [files.rs:Files::svg_tree] Sets `resources_dir: None` and delegates `image_href_resolver` on nested `usvg::Options` so `usvg` never resolves external resources directly.
 - [files.rs:shown], [files.rs:decoded], and [files.rs:tiff_pixels] Reject TIFFs flagged by `vectorcraft_doc::cmyk::oversized_tiff`, enforce `vectorcraft_doc::MAX_RASTER_ALLOC` on both decoded layout and RGBA buffer size, re-encode oriented or non-usvg rasters to PNG with applied orientation, quarter-turn-swapped PPI, and color-space-matched ICC profiles (`png_takes_icc`), and store associated CMYK TIFF bytes in `Files::cmyk` keyed by PNG `Arc` pointer address.
 - [files.rs:target] Refuses non-`file:` URI schemes containing `"://"` from file resolution (returning `None` for the file path) and resolves relative/file paths via `craft_docpath`.
@@ -201,6 +202,7 @@
 - [importer.rs:Importer::image_key] Caches image keys keyed by `Arc::as_ptr(source) as usize` while storing `source.clone()` in `self.image_keys` so the pointer stays valid for the importer's lifetime.
 
 ## Side Effects
+- [budget.rs:max_elements] Lazily initializes process-wide static `LIMIT: OnceLock<u64>` via `vectorcraft_render::installed_memory()`.
 - [budget.rs:USVG_TESTS] #[cfg(test)] thread_local Cell<u64> mutated on every Element::test call during tests.
 - [css.rs:SELECTOR_TESTS] #[cfg(test)] thread_local Cell<u64> incremented on every Selector::matches call during tests.
 - [css.rs:Styles::cache] Interior RefCell<HashMap<roxmltree::NodeId, Rc<HashMap<String, String>>>> mutated on Styles::declared cache misses.

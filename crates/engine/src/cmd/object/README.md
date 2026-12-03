@@ -50,10 +50,12 @@ All commands operate on in-memory `Session`, `Document`, `Node`, and `PathData` 
 - [pixelgrid.rs:set_pixel_aligned] pub(super) fn set_pixel_aligned(s: &mut Session, p: &Value) -> Result<Value>
 - [pixelgrid.rs:keep_pixel_aligned] pub(crate) fn keep_pixel_aligned(n: &mut Node, sc: Scaling)
 - [pixelgrid.rs:keep_compound_aligned] pub(crate) fn keep_compound_aligned(d: &mut Document, id: NodeId, sc: Scaling)
+- [pixelgrid.rs:keep_compound_aligned_at] pub(crate) fn keep_compound_aligned_at(d: &mut Document, path: &[usize], sc: Scaling)
 - [pixelgrid.rs:refresh] pub(crate) fn refresh(before: &Document, doc: &mut Document)
 - [pixelgrid.rs:snap_symbol_art] pub(crate) fn snap_symbol_art(doc: &mut Document, name: &str) -> bool
 - [pixelgrid.rs:keep_aligned_in] pub(crate) fn keep_aligned_in(doc: &mut Document, ids: &[NodeId])
 - [pixelgrid.rs:resnap] pub(crate) fn resnap(d: &mut Document, id: NodeId)
+- [pixelgrid.rs:resnap_with] pub(crate) fn resnap_with(d: &mut Document, id: NodeId, sc: Scaling)
 - [pixelgrid.rs:snap_if_aligned] pub(crate) fn snap_if_aligned(n: &mut Node)
 - [pixelgrid.rs:snap_segments] pub(crate) fn snap_segments(path: &mut PathData, half: bool) -> bool
 - [props.rs:set_props] pub(super) fn set_props(s: &mut Session, p: &Value) -> Result<Value>
@@ -70,10 +72,11 @@ All commands operate on in-memory `Session`, `Document`, `Node`, and `PathData` 
 - [transform.rs:TRANSFORM_SWITCHES] pub(super) const TRANSFORM_SWITCHES: [&str; 6] = ["copy", "strokes", "corners", "patterns", "objects", "typeAreas"]
 - [transform.rs:transform_node] pub(crate) fn transform_node(n: &mut Node, xf: Affine, sc: Scaling, objects: bool)
 - [transform.rs:apply_transform] pub(crate) fn apply_transform(s: &mut Session, label: &str, ids: Vec<NodeId>, xf: Affine, p: &Value, anchors: bool) -> Result<Value>
-- [transform.rs:preview_copies] pub(crate) fn preview_copies(s: &mut Session, roots: &[NodeId], with_guides: bool) -> Result<Option<Arc<crate::PreviewCopies>>>
+- [transform.rs:preview_copies] pub(crate) fn preview_copies(s: &mut Session, roots: &[NodeId], with_guides: bool, below: bool) -> Result<Option<Arc<crate::PreviewCopies>>>
 - [transform.rs:transform] pub(super) fn transform(s: &mut Session, p: &Value) -> Result<Value>
 - [transform.rs:move_cmd] pub(super) fn move_cmd(s: &mut Session, p: &Value) -> Result<Value>
-- [transform.rs:along_constrain_angle] pub(super) fn along_constrain_angle(dx: f64, dy: f64, deg: f64) -> (f64, f64)
+- [transform.rs:along_constrain_angle] pub(crate) fn along_constrain_angle(dx: f64, dy: f64, deg: f64) -> (f64, f64)
+- [transform.rs:nudge_step] pub(crate) use vectorcraft_tools::nudge_step
 - [transform.rs:nudge] pub(super) fn nudge(s: &mut Session, p: &Value) -> Result<Value>
 - [transform.rs:about] pub(super) fn about(o: Point, a: Affine) -> Affine
 - [transform.rs:rotate] pub(super) fn rotate(s: &mut Session, p: &Value) -> Result<Value>
@@ -135,7 +138,10 @@ All commands operate on in-memory `Session`, `Document`, `Node`, and `PathData` 
 - [transform.rs:apply_transform_moving_guides] [transform.rs:preview_copies] Skips document edit/undo when target paths are empty (without selected guides) or `xf == Affine::IDENTITY` without `copy`; `preview_copies` only reuses/creates cached copies while `st.interaction` exists and `Arc::ptr_eq(&st.doc, &it.doc)`; `last_transform` is only updated when `st.interaction.is_none()`.
 
 ## Side Effects
-- [align.rs:Measure::of] Accesses external global singleton `vectorcraft_text::FontDb::global()` for text layout ink bounds; operates on in-memory `Session`, `Document`, `Node`, and `PathData` structures with no file I/O, network calls, env var reads, global atomics/thread_locals, GPU calls, or process spawns.
+- [align.rs:Measure::of] Accesses external global singleton `vectorcraft_text::FontDb::global()` for text layout ink bounds.
+- [align.rs:apply_moves], [align.rs:align_anchors], [align.rs:distribute_anchors], [bounds.rs:set_bounds], [shape.rs:expand_shape], [shape.rs:set_live_shape], & [transform.rs:apply_transform_moving_guides] Mutate `Document` nodes/guides/paths/live shapes, `Selection`, `st.moved`, `st.last_transform`/`st.last_perspective`, and `s.note_journal` inside `Session::edit` transactions (`transform.rs:preview_copies` populates `st.interaction.copies`).
+- [arrange.rs:arrange], [arrange.rs:send_to_current_layer], [arrange.rs:group], [arrange.rs:ungroup], [arrange.rs:lock], [arrange.rs:unlock_all], [arrange.rs:hide], [arrange.rs:show_all], [arrange.rs:isolate], & [arrange.rs:exit_isolation] Mutate `Document` hierarchy/visibility/lock state, `Selection`, `st.isolation`, `st.revision`, and active mode state (settling interactions, Live Paint merges, and text distortion edits).
+- [compound.rs:compound_make], [compound.rs:compound_release], [compound.rs:clip_make], [compound.rs:clip_release], [compound.rs:clip_edit], [pixelgrid.rs:set_pixel_aligned], [pixelgrid.rs:refresh], [pixelgrid.rs:snap_symbol_art], & [props.rs:set_props] Mutate `Document` compound/clipping/pixel-aligned/property state, `sym.art`, graph opacity/blend tracking, and `Selection` (no file I/O, network calls, env var reads, or process spawns).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

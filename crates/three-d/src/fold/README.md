@@ -9,9 +9,10 @@ The `fold` module implements 3D die-cut folding kinematics and software rasteriz
 - [pose.rs:MAX_POLYGON_POINTS] Public constant (1 << 16) capping flattened outline points per panel.
 - [pose.rs:flat] Crate-internal helper fn(Point) -> [f64; 3] mapping document coordinates to [x, -y, 0.0].
 - [pose.rs:Pose] Public 3D rigid transform struct (m: [[f64; 3]; 3], t: [f64; 3]) with Pose::IDENTITY, Pose::apply, Pose::turn, Pose::place, and Pose::normal.
-- [pose.rs:FoldedPanel] Public struct holding pose: Pose, parent: Option<usize>, and depth: usize.
-- [pose.rs:FoldedHinge] Public struct holding a: usize, b: usize, angle: f64, tree: bool, closes: bool, and gap: f64.
-- [pose.rs:Folded] Public struct holding base: usize, panels: Vec<FoldedPanel>, order: Vec<usize>, hinges: Vec<FoldedHinge>, and collisions: Vec<(usize, usize)>.
+- [pose.rs:FoldedPanel] Public struct holding `pose: Pose`, `local: Pose`, `parent: Option<usize>`, and `depth: usize`.
+- [pose.rs:FoldedHinge] Public struct holding `a: usize`, `b: usize`, `angle: f64`, `tree: bool`, `closes: bool`, and `gap: f64`.
+- [pose.rs:Stack] Public struct holding `root: usize`, `parent: Vec<Option<usize>>`, `order: Vec<usize>`, and `toward_parent: Vec<Option<[f64; 3]>>` for plane-stacking fold order.
+- [pose.rs:Folded] Public struct holding `base: usize`, `panels: Vec<FoldedPanel>`, `order: Vec<usize>`, `hinges: Vec<FoldedHinge>`, `collisions: Vec<(usize, usize)>`, `stack: Stack`, and `origin: [f64; 3]`.
 - [pose.rs:panel_at] Public fn(&Blank, Point) -> Option<usize> returning the first panel containing a document point.
 - [pose.rs:pick] Public fn(&[Blank], Option<Point>) -> Option<(usize, usize)> selecting a (blank, panel) pair by hit point or largest-area blank base panel.
 - [pose.rs:fold] Public fn(&Blank, Option<usize>, f64, f64) -> Option<Folded> computing folded poses, hinge gaps, and panel collisions.
@@ -36,7 +37,8 @@ The `fold` module implements 3D die-cut folding kinematics and software rasteriz
 - [raster.rs:Camera::eye] Perspective projection activates only when 0.0 < perspective < 180.0 with finite positive focal length and eye distance; rings are clipped against w · (u, v, 1) >= eye * NEAREST (1e-3).
 - [raster.rs:Print::new] Returns None unless width and height are in 1..=MAX_SIDE, region has positive finite width/height, and pixels.len() == width * height * 4; constructs a mip chain halving via div_ceil(2) down to 1x1.
 - [raster.rs:invert] Discards panels whose 3x3 projective map has non-finite determinant, |det| <= 1e-300, or non-finite inverse entries.
-- [raster.rs:render] Image::panels encodes 0 for background and 1-based panel indices (clamped to u16::MAX); Fill::span resolves depth ties within TIE (1e-4) in favor of higher breadth-first rank.
+- [raster.rs:render] Image::panels encodes 0 for background and 1-based panel indices (clamped to u16::MAX); `Fill::span` compares exact plane depth via `total_cmp`, then plane id (`planes`), then `tie_ranks` rank, then 1-based panel index.
+- [raster.rs:planes] Groups panels into coplanar equivalence classes within `PARALLEL` (`1e-9`) and `COPLANAR` (`16.0 * f64::EPSILON`) scaled by hinge depth and local extent, or assigns a single plane `0` when `panels.len() > MAX_PANELS`.
 
 ## Side Effects
 - None

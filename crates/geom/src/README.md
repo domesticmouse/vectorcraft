@@ -20,14 +20,16 @@
 - [lib.rs:Anchors], [lib.rs:ArcPath], [lib.rs:kurbo], [lib.rs:Affine], [lib.rs:BezPath], [lib.rs:CubicBez], [lib.rs:Line], [lib.rs:ParamCurve], [lib.rs:PathEl], [lib.rs:PathSeg], [lib.rs:Point], [lib.rs:Rect], [lib.rs:Shape], [lib.rs:Size], [lib.rs:Vec2], [lib.rs:Anchor], [lib.rs:AnchorKind], [lib.rs:FillRule], [lib.rs:PathData], [lib.rs:SubPath], [lib.rs:Homography] (pub re-exports)
 - [lib.rs:EPS], [lib.rs:MAX_FLATTEN_PER_CURVE], [lib.rs:MAX_FLATTEN_LENGTH]
 - [lib.rs:flatten], [lib.rs:union_opt], [lib.rs:normalize_deg], [lib.rs:constrain_angle], [lib.rs:constrain_angle_from], [lib.rs:constrain_axes], [lib.rs:rotate_deg], [lib.rs:constrain_rotation], [lib.rs:rect_from_points], [lib.rs:reference_point]
-- [anchors.rs:anchors!] (macro), [anchors.rs:CHUNK], [anchors.rs:Anchors] (with new, len, is_empty, get, get_mut, first, last, first_mut, last_mut, iter, iter_mut, contiguous, get_range, to_vec, into_vec, with_vec, push, pop, insert, try_remove, remove, truncate, clear, extend_from_slice, retain, retain_mut, reverse, rotate_left, rotate_right, drain, splice, pairs_not_shared, chunk_allocations, table_bytes, and Index/IndexMut/From/FromIterator/Extend/IntoIterator/PartialEq/Debug/Serialize/Deserialize impls), [anchors.rs:Iter], [anchors.rs:IterMut]
+- [anchors.rs:anchors!] (macro), [anchors.rs:CHUNK], [anchors.rs:measured_control_anchors], [anchors.rs:Anchors] (with new, control_bounds, len, is_empty, get, get_mut, first, last, first_mut, last_mut, iter, iter_mut, contiguous, get_range, to_vec, into_vec, with_vec, push, pop, insert, try_remove, remove, truncate, clear, extend_from_slice, retain, retain_mut, reverse, rotate_left, rotate_right, drain, splice, pairs_not_shared, chunk_allocations, table_bytes, and Index/IndexMut/From/FromIterator/Extend/IntoIterator/PartialEq/Debug/Serialize/Deserialize impls), [anchors.rs:Iter], [anchors.rs:IterMut]
 - [arc.rs:ArcPath] (with new, len, is_empty, is_closed, at, nearest, fraction_at, topmost)
 - [bez.rs:CORNER_COS], [bez.rs:subpaths], [bez.rs:segments], [bez.rs:has_length], [bez.rs:tangent], [bez.rs:unit], [bez.rs:kink]
 - [corners.rs:Side], [corners.rs:Corner] (with cos, sin, angle_deg, setback, radius_at_setback, max_radius, max_radius_beside, max_shared_radius, on_bisector, radius_change), [corners.rs:path_corners], [corners.rs:fitted_radii], [corners.rs:cut_corners]
 - [curvature.rs:NoCircle] pub enum NoCircle { Straight, Cusp, Corner }
 - [curvature.rs:CurvatureCircle] pub struct CurvatureCircle { pub at: Point, pub center: Point, pub radius: f64, pub nominal: bool }
 - [curvature.rs:curvature_circle] pub fn curvature_circle(c: CubicBez, t: f64, convex: bool) -> Result<CurvatureCircle, NoCircle>
+- [curvature.rs:curvature_circle_with] pub fn curvature_circle_with(c: CubicBez, t: f64, convex: bool, arcs: bool) -> Result<CurvatureCircle, NoCircle>
 - [curvature.rs:curvature_circle_on] pub fn curvature_circle_on(sp: &SubPath, seg: usize, t: f64, convex: bool) -> Result<CurvatureCircle, NoCircle>
+- [curvature.rs:curvature_circle_on_with] pub fn curvature_circle_on_with(sp: &SubPath, seg: usize, t: f64, convex: bool, arcs: bool) -> Result<CurvatureCircle, NoCircle>
 - [curvature.rs:circular_arc] pub fn circular_arc(c: CubicBez) -> Option<(Point, f64)>
 - [hit.rs:polygon_covers_rect] pub fn polygon_covers_rect(path: &BezPath, r: Rect, tol: f64) -> bool
 - [hit.rs:fill_contains] pub fn fill_contains(path: &BezPath, rule: FillRule, p: Point) -> bool
@@ -40,10 +42,12 @@
 - [path.rs:MAX_READ_ANCHORS] pub const MAX_READ_ANCHORS: usize (4 << 20 on wasm32, 32 << 20 otherwise)
 - [path.rs:with_anchor_budget] pub fn with_anchor_budget<T>(max: usize, f: impl FnOnce() -> T) -> T
 - [path.rs:measured_segments] pub fn measured_segments() -> u64
-- [path.rs:SubPath] pub struct SubPath { pub anchors: Anchors, pub closed: bool } + pub methods (new, of, polyline, has_segment, segment_count, segment, segment_is_line, anchor_arc_positions, to_bezpath_into, reverse, signed_area, bend_segment, bend_segment_perpendicular, insert_anchor, smooth_anchor, cut_at, area)
-- [path.rs:PathData] pub struct PathData { pub subpaths: Vec<SubPath> } + pub methods (new, single, is_empty, anchor_count, to_bezpath, from_bezpath, bounds, control_bounds, transform, transformed, is_closed, nearest, anchors, anchor_mut, reverse, length)
+- [path.rs:SubPath] pub struct SubPath { pub anchors: Anchors, pub closed: bool } + pub methods (new, of, polyline, has_segment, segment_count, segment, segment_is_line, anchor_arc_positions, to_bezpath_into, reverse, signed_area, bend_segment, bend_segment_perpendicular, nudge_segment, nudged_handles, insert_anchor, smooth_anchor, cut_at, area)
+- [path.rs:PathData] pub struct PathData { pub subpaths: Vec<SubPath> } + pub methods (new, single, is_empty, anchor_count, to_bezpath, from_bezpath, bounds, drawn_bounds, control_bounds, transform, transformed, is_closed, nearest, anchors, anchor_mut, reverse, length)
 - [path.rs:measured_arclen] pub fn measured_arclen(seg: &PathSeg, accuracy: f64) -> f64
 - [path.rs:curve_bounds] pub fn curve_bounds(path: &BezPath) -> Rect
+- [path.rs:drawn_curve_bounds] pub fn drawn_curve_bounds(path: &BezPath, dots: bool) -> Option<Rect>
+- [path.rs:anchored_curve_bounds] pub fn anchored_curve_bounds(path: &BezPath) -> Option<Rect>
 - [path.rs:segment_bounds] pub fn segment_bounds(seg: PathSeg) -> Rect
 - [projective.rs:Homography] 3x3 row-major projective transform struct wrapping `[[f64; 3]; 3]`
 - [projective.rs:Homography::IDENTITY] Identity homography constant
@@ -102,7 +106,7 @@
 - [snap.rs:closest] pub fn closest(v: f64, targets: impl IntoIterator<Item = f64>, tol: f64) -> Option<(f64, f64)>
 
 ## Invariants
-- [lib.rs:lib.rs] enforces `#![forbid(unsafe_code)]` across the crate.
+- `lib.rs` enforces `#![forbid(unsafe_code)]` across the crate.
 - [lib.rs:flatten] clamps per-curve tolerance to at least `length / (MAX_FLATTEN_PER_CURVE * MAX_FLATTEN_PER_CURVE)` and emits `PathEl::LineTo(to)` when curve coordinates or control-polygon length are non-finite or exceed `MAX_FLATTEN_LENGTH` (`1e60`).
 - [lib.rs:normalize_deg] normalizes angles into `(-180.0, 180.0]`; [lib.rs:constrain_axes] and [lib.rs:constrain_rotation] return `None` for non-finite angles or whole turns (`0.0` after normalization), and [lib.rs:constrain_angle_from] returns `v` unchanged when `v.hypot() < EPS`.
 - [anchors.rs:Anchors] maintains non-empty `Arc<Vec<Anchor>>` chunks of at most `CHUNK` (`256`) elements ([anchors.rs:Anchors::reindex], [anchors.rs:Anchors::insert]), uses copy-on-write (`Arc::make_mut`) on mutations, returns `Option` on [anchors.rs:Anchors::get]/[anchors.rs:Anchors::get_mut]/[anchors.rs:Anchors::get_range]/[anchors.rs:Anchors::try_remove], and panics on out-of-bounds [anchors.rs:Anchors::index]/[anchors.rs:Anchors::index_mut]/[anchors.rs:Anchors::remove]/[anchors.rs:Anchors::drain]/[anchors.rs:Anchors::splice].
@@ -153,6 +157,7 @@
 - [snap.rs:closest] Filters targets to those within abs(target - v) <= tol and returns the minimum-distance (target, delta) pair.
 
 ## Side Effects
+- [anchors.rs:Anchors::control_bounds] Caches the computed `Rect` in `self.control` (`OnceLock`) on first call when non-empty and increments thread-local `MEASURED_CONTROL_ANCHORS` (readable via `measured_control_anchors()`).
 - [path.rs:with_anchor_budget] Mutates thread-local ANCHORS_LEFT (std::cell::Cell<Option<usize>>) before/during/after running f and during SubPath::anchors deserialization in anchors_within.
 - [path.rs:PathData::bounds] Increments thread-local MEASURED_SEGMENTS (std::cell::Cell<u64>) via saturating_add by sp.segment_count() for each subpath measured.
 

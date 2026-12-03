@@ -42,32 +42,32 @@
 - [build.rs:Build::placement] Scale k must be finite and > 0.0, and transformed bounds plus artboard size must stay within MAX_EXTENT (4.0e6 pt), otherwise returns Err.
 - [build.rs:Build::enter] Block nesting rejects depth >= MAX_NEST or cycles present in stack, emitting NESTED warning.
 - [build.rs:Build::block] External reference blocks (def.xref) are skipped with XREFS warning.
-- [build.rs:MAX_NODES] Total created nodes (including individual compound subpaths in Build::path, symbol instances in Build::insert, and items in Build::item) are capped at MAX_NODES (2_000_000), emitting TOO_MANY warning when reached.
-- [build.rs:MAX_VISITS] Block placement work in Build::art is bounded by MAX_VISITS (1_000_000 in tests, 20_000_000 otherwise), emitting TOO_MUCH_BLOCK_WORK warning when exceeded.
-- [build.rs:MAX_ELEMENTS] Total BezPath elements in Build::path are bounded by MAX_ELEMENTS (1_000_000 in tests, 4_000_000 otherwise), emitting TOO_MANY_POINTS warning when exceeded.
-- [build.rs:MAX_DASH_VALUES] Kept dash pattern values in Build::path are bounded by MAX_DASH_VALUES (1_000 in tests, 4_000_000 otherwise; falling back to solid strokes with TOO_MANY_DASHES), and Build::dash takes at most 64 pattern entries requiring finite values and at least one gap > 1e-9.
-- [build.rs:MAX_TEXT_BYTES] Copied text, font family, and symbol name bytes are bounded via checked addition in Build::charge_text by MAX_TEXT_BYTES (64 KiB in tests, 64 MiB otherwise), and font family names longer than MAX_FAMILY_BYTES (256) are ignored.
-- [build.rs:Build::text] Text objects require a finite positive transform scale determinant sqrt > 1e-12; lineweight 0 with no explicit width falls back to THINNEST (0.25 pt) in Build::path.
-- [build.rs:Build::run] Calls doc.fix_next_id() after constructing layers and updates the first artboard rect if present.
-- [curve.rs:polyline] Requires at least 1 vertex; bulge_to falls back to line_to when |bulge| < 1e-12, chord length < 1e-12, or bulge is non-finite.
-- [curve.rs:arc] Requires finite positive radius and finite sweep; clamps sweep to [-TAU, TAU], closes path when |sweep| >= TAU - 1e-9, and approximates within ARC_TOLERANCE (1e-6) * radius.
-- [curve.rs:ellipse] Requires finite frame axis norm size > 1e-12; clamps sweep to [-TAU, TAU] and closes path when |sweep| >= TAU - 1e-9.
-- [curve.rs:nurbs] Requires 1 <= degree <= MAX_DEGREE (11), ctrl.len() > degree, knots.len() == ctrl.len() + degree + 1, and non-decreasing knots; normalizes positive finite weights with floor MIN_RELATIVE_WEIGHT (1e-100) and bounds rational fit subdivision by SPLINE_TOLERANCE (1e-6), MAX_DEPTH (12), and MAX_ELEMENTS (200_000).
-- [curve.rs:through] Requires at least 2 points (pts.len() >= 2).
-- [curve.rs:bounds] Returns None if BezPath is empty or any bounding-box coordinate is non-finite.
-- [entity.rs:MAX_CELLS] Single array insert (MINSERT) is capped at 10,000 copies in Converter::insert, clamping (cols, rows) and recording BIG_ARRAY warning.
-- [entity.rs:MAX_TOTAL_CELLS] Total array insert copies across a file are budgeted at 2,000,000 in Converter::insert; once exhausted, each insert retains at least 1 copy and records MANY_ARRAYS warning.
-- [entity.rs:MAX_COORD] Entities with path bounds, text origin/height, or insert transforms exceeding 1e12 (or non-finite insert coefficients) are rejected by in_range and emit FAR_AWAY warning.
-- [entity.rs:SPAN_SCALE] Span::scale returns None when d / natural is non-finite or <= 0.0, and clamps valid scales to (0.01, 100.0).
-- [entity.rs:Props::read] Lineweight Hundredths values outside 0..=211 fall back to Lw::ByLayer, linetype defaults to "BYLAYER" uppercased, and Transparency::Alpha is normalized by 255.0.
-- [entity.rs:Converter::items] Invisible entities (!m.common.visible) are skipped; known non-drawable entities (is_known) are ignored while unknown kinds increment skipped.
-- [entity.rs:Converter::insert] Block inserts with empty/whitespace block names or scale components |sx| < 1e-12 or |sy| < 1e-12 return None.
-- [entity.rs:Converter::polyline] 3D polygon/polyface meshes are dropped with MESHES warning, and spline frame/polyface face vertices (flags & (16 | 128) != 0) are excluded.
-- [entity.rs:Converter::hatch] Empty hatch boundaries return None; pattern hatches (!h.solid without gradient) emit PATTERN_HATCH and return fill: false, while gradient hatches emit GRADIENT_HATCH and return fill: true.
-- [entity.rs:Converter::warn] Duplicate warning strings are suppressed before pushing to Converter::warnings.
-- [entity.rs:ccw_sweep] Counter-clockwise arc sweep angles are normalized to (0, 360], treating rem_euclid(360.0) < 1e-9 as 360.0.
-- [entity.rs:text] Hidden ATTRIBs (flag bit 1 in group 70), whitespace-only text, and non-positive height return None; positive width_factor defaults to 1.0.
-- [entity.rs:mtext] Whitespace-only MTEXT and non-positive height return None; positive line_spacing defaults to 1.0.
+- [build.rs:MAX_NODES] Total counted nodes (`Path`/`Text` items in `Build::item`, compound subpath children + 1 in `Build::path`, and `SymbolInstance` cells in `Build::insert`; `Group` wrappers do not increment `nodes`) are capped at `MAX_NODES` (`2_000_000`), emitting `TOO_MANY` warning when reached.
+- [build.rs:MAX_VISITS] Block placement work in `Build::art` is bounded by `MAX_VISITS` (`1_000_000` in tests, `20_000_000` otherwise), charging `1 + items.len()` per placement and emitting `TOO_MUCH_BLOCK_WORK` warning when exceeded.
+- [build.rs:MAX_ELEMENTS] Total `BezPath` elements in `Build::path` are bounded by `MAX_ELEMENTS` (`1_000_000` in tests, `4_000_000` otherwise), emitting `TOO_MANY_POINTS` warning when exceeded.
+- [build.rs:MAX_DASH_VALUES] Kept dash pattern values in `Build::path` (multiplied by `subpaths.len() + 1` for compound paths) are bounded by `MAX_DASH_VALUES` (`1_000` in tests, `4_000_000` otherwise; falling back to solid strokes with `TOO_MANY_DASHES`), and `Build::dash` takes at most 64 pattern entries requiring `d.is_dashed()`, finite values, and at least one gap `> 1e-9`.
+- [build.rs:MAX_TEXT_BYTES] Copied text, font family, and symbol name bytes are bounded via checked addition in `Build::charge_text` by `MAX_TEXT_BYTES` (`64 KiB` in tests, `64 MiB` otherwise), and font family names longer than `MAX_FAMILY_BYTES` (`256`) are ignored.
+- [build.rs:Build::text] Text objects require a finite positive transform scale determinant sqrt `> 1e-12`; lineweight 0 with no explicit width falls back to `THINNEST` (`0.25 pt`) in `Build::path`.
+- [build.rs:Build::run] Calls `doc.fix_next_id()` after constructing layers and updates the first artboard rect if present.
+- [curve.rs:polyline] Requires at least 1 vertex; `bulge_to` falls back to `line_to` when `|bulge| < 1e-12`, chord length `< 1e-12`, or bulge is non-finite.
+- [curve.rs:arc] Requires finite positive radius and finite sweep; clamps sweep to `[-TAU, TAU]`, closes path when `|sweep| >= TAU - 1e-9`, and approximates within `(radius * ARC_TOLERANCE).max(1e-12)` (`ARC_TOLERANCE = 1e-6`).
+- [curve.rs:ellipse] Requires finite frame axis norm size `> 1e-12`; clamps sweep to `[-TAU, TAU]` and closes path when `|sweep| >= TAU - 1e-9`.
+- [curve.rs:nurbs] Requires `1 <= degree <= MAX_DEGREE` (`11`), `ctrl.len() > degree`, `knots.len() == ctrl.len() + degree + 1`, non-decreasing knots, and `bp.elements().len() > 1`; normalizes positive finite weights with floor `MIN_RELATIVE_WEIGHT` (`1e-100`), skips knot spans with `t1 - t0 <= 1e-12 * (1.0 + t0.abs())`, and bounds rational or `degree > 3` fit subdivision by `SPLINE_TOLERANCE` (`1e-6`), `MAX_DEPTH` (`12`), and `MAX_ELEMENTS` (`200_000`).
+- [curve.rs:through] Requires at least 2 points (`pts.len() >= 2`).
+- [curve.rs:bounds] Returns `None` if `BezPath` is empty or any bounding-box coordinate is non-finite.
+- [entity.rs:MAX_CELLS] Single array insert (`MINSERT`) is capped at `10_000` copies in `Converter::insert`, clamping `(cols, rows)` and recording `BIG_ARRAY` warning.
+- [entity.rs:MAX_TOTAL_CELLS] Total array insert copies across a file are budgeted at `2_000_000` in `Converter::insert`; once exhausted, each insert retains at least 1 copy and records `MANY_ARRAYS` warning.
+- [entity.rs:MAX_COORD] Entities and `ATTRIB` items with path bounds, path width, text origin/height, or insert transforms exceeding `1e12` (or non-finite insert coefficients) are rejected by `in_range` and emit `FAR_AWAY` warning.
+- [entity.rs:SPAN_SCALE] `Span::scale` returns `None` when `d / natural` is non-finite or `<= 0.0`, and clamps valid scales to `[0.01, 100.0]`.
+- [entity.rs:Props::read] `Lineweight::Hundredths` values outside `0..=211` fall back to `Lw::ByLayer`, linetype defaults to `"BYLAYER"` uppercased, and `Transparency::Alpha` is normalized by `255.0`.
+- [entity.rs:Converter::items] Invisible entities (`!m.common.visible`) are skipped; known non-drawable entities (`is_known`) are ignored while unknown kinds increment `skipped`.
+- [entity.rs:Converter::insert] Block inserts with empty/whitespace block names or scale components `|sx| < 1e-12` or `|sy| < 1e-12` return `None`.
+- [entity.rs:Converter::polyline] 3D polygon/polyface meshes are dropped with `MESHES` warning, and spline frame/polyface face vertices (`flags & (16 | 128) != 0`) are excluded.
+- [entity.rs:Converter::hatch] Empty hatch boundaries return `None`; pattern hatches (`!h.solid` without gradient) emit `PATTERN_HATCH` and return `fill: false`, while gradient hatches emit `GRADIENT_HATCH` and return `fill: true`.
+- [entity.rs:Converter::warn] Duplicate warning strings are suppressed before pushing to `Converter::warnings`.
+- [entity.rs:ccw_sweep] Counter-clockwise arc sweep angles are normalized to `(0, 360]`, treating `rem_euclid(360.0) < 1e-9` as `360.0`.
+- [entity.rs:text] Hidden `ATTRIB`s (flag bit 1 in group 70), whitespace-only text, and non-positive height return `None`; non-positive (or NaN) `width_factor` defaults to `1.0`.
+- [entity.rs:mtext] Whitespace-only `MTEXT` and non-positive height return `None`; non-positive (or NaN) `line_spacing` defaults to `1.0`.
 - [reader.rs:aci_paper] AutoCAD Color Index 7 maps to black [0, 0, 0] for paper output; all other indices delegate to craft_dxf::model::aci::rgb.
 - [reader.rs:layer] The "Defpoints" layer (case-insensitive) always sets plot = false; lineweight falls back to -3 on conversion error.
 - [reader.rs:Drawing::read] Layer, linetype, text style, and block lookup maps normalize keys to uppercase; empty-named blocks and text styles are skipped.

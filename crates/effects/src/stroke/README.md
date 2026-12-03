@@ -57,7 +57,7 @@
 - [width.rs:Ctx::new] Clamps flattening/outline tolerance to `tol.max(1e-4)`.
 - [width.rs:width_outline_near] Returns `None` if any subpath is closed, any flattened segment length is non-finite, or no segments are omitted.
 - [width.rs:flatten] Deduplicates consecutive points and closed seam endpoints within `1e-9` and enforces monotone segment parameter `t` in `[0.0, 1.0]`.
-- [width.rs:densify] Caps per-segment adaptive subdivision at `MAX_SAMPLES = 8` (base `SAMPLES = 2`, `BEND = 0.05`) and bounds total segment samples by `(4096 / ts.len().max(1)).max(1)`.
+- [width.rs:densify] Caps per-segment adaptive subdivision at `MAX_SAMPLES = 64` (base `SAMPLES = 2`, `BEND = 0.05`) and bounds total segment samples by `(4096 / ts.len().max(1)).max(1)`.
 - [width.rs:Ctx::subpath] Clamps profile width factors to `>= 0.0` and skips subpaths with flattened length `<= 1e-12`.
 - [width.rs:Ctx::arc] Clamps round join arc step count to `1..=256`.
 - [width.rs:cap_points] Clamps round cap step count to `8..=256`.

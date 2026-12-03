@@ -9,11 +9,12 @@
 - [lib.rs:ImageMode] pub enum ImageMode { Embed, Link } (default Embed) selecting embedded data URLs or linked raster image files.
 - [lib.rs:Encoding] pub enum Encoding { Utf8, Utf16, Latin1 } (default Utf8) with pub fn xml_name(self) -> &'static str.
 - [lib.rs:Profile] pub enum Profile { Svg11, Tiny12 } (default Svg11) selecting SVG 1.1 or SVG Tiny 1.2 output.
-- [lib.rs:ExportOptions] pub struct configuring SVG export (artboard, artboard_title, styling, decimals, object_ids, images, minify, responsive, outline_text, preserve_editing, metadata, fewer_tspans, hidden_layers, encoding, profile, embed_fonts, variable_data) with Default and pub fn check(&self) -> Result<(), String>.
+- [lib.rs:SizeUnit] pub enum SizeUnit { Px, Pt, Mm, Cm, In } (default Px) with pub fn length(self, points: f64, decimals: u8) -> String.
+- [lib.rs:ExportOptions] pub struct configuring SVG export (artboard, artboard_title, styling, decimals, object_ids, images, minify, responsive, units: Option<SizeUnit>, outline_text, preserve_editing, metadata, fewer_tspans, hidden_layers, encoding, profile, embed_fonts, variable_data) with Default and pub fn check(&self) -> Result<(), String>.
 - [lib.rs:DECIMALS] pub const DECIMALS: std::ops::RangeInclusive<u8> = 1..=7 bounding ExportOptions::decimals.
 - [lib.rs:Output] pub struct Output { pub svg: String, pub linked: Vec<LinkedImage>, pub warnings: Vec<String>, pub setting_notes: Vec<String>, pub encoding: Encoding } with bytes(&self) -> Vec<u8> and take_bytes(&mut self) -> Vec<u8>.
 - [lib.rs:LinkedImage] pub struct LinkedImage { pub name: String, pub bytes: Arc<Vec<u8>> } for externally linked image outputs.
-- [lib.rs:SvgError] pub enum SvgError deriving thiserror::Error with variants Parse(String), TooDeep(usize), TooBig(String), TooLarge(usize), TooManyImages(usize), StylesTooLarge(usize), StylesTooComplex.
+- [lib.rs:SvgError] pub enum SvgError deriving thiserror::Error with variants Parse(String), TooDeep(usize), TooBig(String), TooLarge(usize), TooLargeForMemory(usize, u64), TooManyImages(usize), StylesTooLarge(usize), StylesTooComplex.
 - [lib.rs:export] pub fn export(doc: &Document, opts: &ExportOptions) -> String returning exported SVG text.
 - [lib.rs:export_with_report] pub fn export_with_report(doc: &Document, opts: &ExportOptions) -> (String, Vec<String>) returning SVG text plus warnings followed by setting_notes.
 - [lib.rs:export_full] pub fn export_full(doc: &Document, opts: &ExportOptions, native: Option<&[u8]>) -> Output returning full export Output including linked images and optional embedded native document bytes.
@@ -38,7 +39,7 @@
 - [lib.rs:base64_encode] pub fn base64_encode(data: &[u8]) -> String encoding unwrapped single-line standard RFC 4648 base64 via craft_mime::transfer::base64.
 - [lib.rs:xml_escape] pub fn xml_escape(s: &str) -> String escaping &, <, >, ", and ' for XML.
 - [lib.rs:fmt_num] pub fn fmt_num(v: f64, decimals: u8) -> String and [lib.rs:push_num] pub fn push_num(out: &mut String, v: f64, decimals: u8) formatting finite numbers up to decimals places with trimmed trailing zeros.
-- [lib.rs:Document] Re-exports Document and TextObject (vectorcraft_doc), CssOptions/CssRule/CssSheet/CssUnits/css_rules (css), glyph_art (glyph), and MAX_DATA_URL_BYTES/MAX_ELEMENT_DEPTH/MAX_FOREIGN/MAX_FOREIGN_VALUE/MAX_NESTED_SVG_IMAGES/MAX_NESTED_SVG_READS/MAX_NESTED_SVG_TEXT/MAX_NODES (import).
+- [lib.rs:Document] Re-exports Document and TextObject (vectorcraft_doc), CssOptions/CssRule/CssSheet/CssUnits/css_rules (css), glyph_art (glyph), and MAX_DATA_URL_BYTES/MAX_ELEMENT_DEPTH/MAX_FOREIGN/MAX_FOREIGN_VALUE/MAX_NESTED_SVG_IMAGES/MAX_NESTED_SVG_READS/MAX_NESTED_SVG_TEXT/MAX_NODES/max_elements (import).
 - [css.rs:CssUnits] pub enum CssUnits { Px, Pt, Mm, Cm, In } with ALL and name(self) -> &'static str.
 - [css.rs:CssOptions] pub struct CssOptions { pub units: CssUnits, pub position: bool, pub dimensions: bool, pub unnamed: bool, pub rasterize: bool }.
 - [css.rs:CssRule] pub struct CssRule { pub id: NodeId, pub selector: String, pub props: Vec<(&'static str, String)>, pub unsupported: Option<&'static str>, pub image: Option<String> } with text(&self) -> String.
@@ -48,7 +49,7 @@
 - [entities.rs:expansion_too_large] pub(crate) fn expansion_too_large(svg: &str) -> bool checking whether DTD entity expansion exceeds craft_svg::guard::MAX_ENTITY_EXPANSION.
 - [export.rs:export] pub(crate) fn export(doc: &Document, opts: &ExportOptions, native: Option<&[u8]>) -> Output baking live geometry effects and writing SVG output; re-exports pub(crate) MASK_FLAGS, Reuse, and sanitize_id.
 - [glyph.rs:glyph_art] pub fn glyph_art(document: &[u8], gid: u32, upem: f64, fill: Color, stroke: Option<Color>) -> Option<(Node, bool)> extracting OpenType SVG glyph art for gid scaled to upem with fill and optional stroke.
-- [import.rs:MAX_NODES] pub const MAX_NODES: usize (500_000 on wasm32, 2_000_000 otherwise) plus re-exported limits and crate-internal import, import_finding, and svg_filters.
+- [import.rs:MAX_NODES] pub const MAX_NODES: usize (500_000 on wasm32, 2_000_000 otherwise), [import.rs:max_elements] pub fn max_elements() -> usize, plus re-exported limits and crate-internal xml_too_deep, BLEND, SUBLAYER, import, import_finding, and svg_filters.
 
 ### Subdirectories
 - [export](./export/README.md) — Consolidated SVG export implementation on `Writer<'_>` in `crates/svg/src/export`, covering document node/symbol/mask serialization (`nodes.rs`), XML/ID/attribute/metadata formatting (`output.rs`), paint/image/gradient/filter emission (`paint.rs`), live/outlined text and `@font-face` embedding (`text.rs`), and variable library XML serialization (`variables.rs`).
@@ -67,7 +68,7 @@
 - [glyph.rs:glyph_art_with] Caps unpacked glyph SVG text at [glyph.rs:MAX_SVG_GLYPH_BYTES] (1 MiB) via MAX_SVGZ.saturating_sub(MAX_SVG_GLYPH_BYTES); [glyph.rs:glyph] checks xml_too_deep and expansion_too_large before roxmltree parsing, strips LEFT_OUT elements (text, foreignObject, script), non-raster data: <image> elements, root width/height/color, and on* event attributes, while referred falls back to full-document defs if DOCTYPE, xml:base, duplicate ids, missing/cut/ancestor refs, external URLs, escapes, or non-plain_sheet CSS selectors are present; [glyph.rs:own_art] sets NodeId(u64::MAX), strips node URLs, drops ruler guides, and excludes linked or empty/missing-blob ImageObjects.
 - [import.rs:MAX_NODES] Node expansion limit is 500_000 on wasm32 and 2_000_000 on other targets.
 - [import.rs:convolve_matrices_ok] Rejects SVG <feConvolveMatrix> elements whose positive order x * y overflows u32::checked_mul before usvg::Tree::from_str parses them.
-- [import.rs:import_finding] Enforces depth::prescan, entities::expansion_too_large, budget::check (Cost::LIMITS and MAX_ELEMENT_DEPTH), depth::height, and convolve_matrices_ok before usvg parsing, re-runs budget::check if prepass/text preparation rewrote XML, caps nodes at max_nodes/MAX_NODES, checks files.refused(), and applies doc.limit_depth_noting.
+- [import.rs:import_finding] Enforces depth::prescan, entities::expansion_too_large, budget::check (budget::Cost::limits() and MAX_ELEMENT_DEPTH), depth::height, and convolve_matrices_ok before usvg parsing, re-runs budget::check if prepass/text preparation rewrote XML, caps nodes at max_nodes/MAX_NODES, checks files.refused(), and applies doc.limit_depth_noting.
 - [export.rs:export] For ObjectIds::Unique, renders with UNIQUE_PLACEHOLDER, derives a 40-bit FNV-1a prefix, substitutes it, and calls update_editing_hash if preserve_editing is set; [export.rs:write] falls back from Encoding::Latin1 to Encoding::Utf8 with a setting note when non_latin1_names is true.
 - [css.rs:type_props] Filters OpenType font-feature-settings tags to 4 ASCII alphanumeric bytes; font_descriptor clamps weight to 1.0..=1000.0; period_decimals clamps decimal places to least..=12.
 

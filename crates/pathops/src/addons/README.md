@@ -4,11 +4,11 @@
 `crates/pathops/src/addons` (in `vectorcraft-pathops`) provides pure, in-memory geometric path operations and queries across six top-level modules and the `pathtools` subdirectory (`crates/pathops/src/addons/pathtools`, documented in `./pathtools/README.md`):
 - `cleanup.rs`: Subpath and path cleanup/welding (`remove_collinear_anchors`, `merge_duplicate_anchors`, `retract_tiny_handles`, `close_nearly_closed`, `near_point_groups`, `rejoin`).
 - `keep_shape.rs`: Shape-preserving anchor removal and path simplification bounded by outline drift tolerance (`remove_anchor_keep_shape`, `simplify_keep_shape`, `simplify_anchors_keep_shape`).
-- `pathtools.rs`: Precision anchor/segment editing, subpath splitting/closing, polar handle helpers, curve/anchor inspection (`inspect`, `inspect_anchor`), and public re-exports of the `pathtools` submodules (`shapes`, `bridge`, `crossings`, `dashes`, `extend`, `shared_edge`, `slide`, `tangent_circle`, `tangents`, `trim`).
+- `pathtools.rs`: Precision anchor/segment editing, subpath splitting/closing, polar handle helpers, curve/anchor inspection (`inspect`, `inspect_anchor`), and public re-exports of the `pathtools` submodules (`shapes`, `bridge`, `crossings`, `dashes`, `extend`, `inscribed`, `shared_edge`, `slide`, `tangent_circle`, `tangents`, `trim`).
 - `pen.rs`: Smart pen handle and segment editing (`leave_handle`, `curve_segment`, `straighten_segment`, `toggle_smooth`, `delete_anchor`).
 - `segment_reshape.rs`: Constrained single-segment Bézier handle reshaping (`Free`, `KeepAngles`, `Symmetric` via `reshape_segment`).
 - `stencil.rs`: Bounded stencil bridge placement and Boolean subtraction (`stencil_bridges`) connecting isolated islands to the outer sheet.
-- `pathtools/*`: Pure geometric path-tooling modules covering circle bridging (`bridge.rs`), bounded Bézier crossing detection and anchor insertion (`crossings.rs`), dash subdivision (`dashes`), open-path extension/trimming (`extend`, `trim`), parametric shape generation/recognition (`shapes`), shared-edge merging (`shared_edge`), shape-preserving anchor sliding (`slide`), tangent circle solvers (`tangent_circle`, including `tangent_circle/on_segments.rs`), and common tangent solvers (`tangents.rs`).
+- `pathtools/*`: Pure geometric path-tooling modules covering circle bridging (`bridge.rs`), bounded Bézier crossing detection and anchor insertion (`crossings.rs`), dash subdivision (`dashes`), open-path extension/trimming (`extend`, `trim`), maximum inscribed-circle search (`inscribed`), parametric shape generation/slicing/recognition (`shapes`), shared-edge merging (`shared_edge`), shape-preserving anchor sliding (`slide`), tangent circle solvers (`tangent_circle`, including `tangent_circle/on_segments.rs`), and common tangent solvers (`tangents.rs`).
 
 All public APIs are pure geometry transformations/queries guarded by explicit non-finite checks, endpoint/minimum-anchor invariants, and segment/contour/work-budget limits, with no I/O or global runtime state outside test-only `thread_local!` work counters.
 
@@ -30,6 +30,7 @@ All public APIs are pure geometry transformations/queries guarded by explicit no
 - [pathtools.rs:crossings] Public re-exports from `crossings`: `MAX_CROSSED_BY_SEGMENTS`, `MAX_CROSSING_SEGMENTS`, `Place`, `Work`, `crossings`, `crossings_on`, `crossings_on_within`, `insert_at`.
 - [pathtools.rs:divide_dashes] Public re-exports from `dashes`: `DashSpec`, `Piece`, `divide_dashes`.
 - [pathtools.rs:extend_open] Public re-exports from `extend`: `ExtendMode`, `extend_length_to`, `extend_open`.
+- [pathtools.rs:inscribed] Public re-exports from `inscribed`: `INSCRIBED_PRECISION`, `Inscribed`, `InscribedError`, `MAX_INSCRIBED_CELLS`, `MAX_INSCRIBED_EDGES`, `MAX_INSCRIBED_WORK`, `inscribed_circle`, `inscribed_circle_within`.
 - [pathtools.rs:merge_preview] Public re-exports from `shared_edge`: `COINCIDENCE`, `EndSide`, `Follow`, `MAX_COINCIDENCE`, `MergePlan`, `MergePreview`, `Stretch`, `apply_merge`, `ends_at`, `merge_preview`, `stretches_at`.
 - [pathtools.rs:slide_anchor] Public re-exports from `slide`: `MAX_SLIDE`, `slide_anchor`, `slide_stops`, `slide_t_at`.
 - [pathtools.rs:tangent_circles] Public re-exports from `tangent_circle`: `Circle`, `MAX_TANGENT_CIRCLE_SEGMENTS`, `MAX_TANGENT_CIRCLES`, `TangentCircleError`, `tangent_circle_segments`, `tangent_circles`, `SegmentCircle`, `circles_of_radius`, `circles_through`.
@@ -92,7 +93,7 @@ All public APIs are pure geometry transformations/queries guarded by explicit no
 - [pathtools/crossings.rs:MAX_CROSSING_SEGMENTS] Public constant `usize = 10_000`.
 
 ### Subdirectories
-- [pathtools](./pathtools/README.md) — Pure geometric path-tooling modules in `crates/pathops/src/addons/pathtools` (`vectorcraft-pathops`) providing circle bridging, bounded Bézier crossing detection and anchor insertion, dash subdivision, open-path extension/trimming, parametric shape generation/recognition, shared-edge merging, shape-preserving anchor sliding, tangent circle solvers (including `tangent_circle/on_segments.rs`), common tangent solvers, and subpath stretch slicing/removal.
+- [pathtools](./pathtools/README.md) — Pure geometric path-tooling modules in `crates/pathops/src/addons/pathtools` (`vectorcraft-pathops`) providing circle bridging, bounded Bézier crossing detection and anchor insertion, dash subdivision, open-path extension/trimming, maximum inscribed-circle solving (`inscribed.rs`), parametric shape generation/slicing/recognition, shared-edge merging, shape-preserving anchor sliding, tangent circle solvers (including `tangent_circle/on_segments.rs`), common tangent solvers, and subpath stretch slicing/removal.
 
 ## Invariants
 - [cleanup.rs:remove_collinear_anchors] Preserves at least `min_anchors(sp)` (`3` when `sp.closed`, `2` when open), never removes open endpoints, and only removes anchors whose adjacent segment ends have no handles, `len > EPS`, `a.dot(b) > 0.0`, and `a.cross(b).abs() / len <= tolerance`.
@@ -135,6 +136,7 @@ All public APIs are pure geometry transformations/queries guarded by explicit no
 - [cleanup.rs:NEAR_WORK] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` updated by `near_point_groups`.
 - [cleanup.rs:REJOIN_WORK] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` updated by `Weld::link` during `rejoin`.
 - [pathtools/tangents.rs:EXTREMES] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` incremented in `each_extreme` to count segment evaluations during tests.
+- [pathtools/inscribed.rs:MEASURED] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` updated in `search_measuring` with cumulative work counts.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-pathops`

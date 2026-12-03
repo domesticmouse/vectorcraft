@@ -24,6 +24,7 @@
 - [doc.rs:FORMAT] pub(super) const FORMAT: fileio::Format — "doc" ("Word 97-2003", MIME "application/msword", read-only, non-raster) import format descriptor
 - [doc.rs:is_doc] pub(super) fn is_doc(name: &str, bytes: &[u8]) -> bool — returns whether bytes start with the MS-CFB signature and either name has a .doc extension or the compound file contains a /WordDocument stream
 - [doc.rs:import] pub(super) fn import(bytes: &[u8], cmd: &str) -> Result<(Story, Vec<String>)> — parses a Word 97-2003 compound file's WordDocument and 0Table/1Table streams into a Story and warning messages for omitted/adapted content
+- [doc.rs:PRLS_READ] #[cfg(test)] pub(crate) thread_local Cell<usize> counting Prls processed by `each_prl`
 - [document.rs:MAX_FILE] pub(crate) const MAX_FILE: usize = 256 << 20 — maximum placed document file size in bytes
 - [document.rs:POSTSCRIPT] pub(crate) const POSTSCRIPT: &str = "application/postscript"
 - [document.rs:is_postscript_ai_key] pub(crate) fn is_postscript_ai_key(key: &str) -> bool
@@ -36,6 +37,7 @@
 - [document.rs:document_art] pub(crate) fn document_art(name: &str, bytes: &[u8], path: Option<&str>, page: u32, bounding: bool, page_box: PageBox, cmd: &str) -> Result<DocumentArt>
 - [document.rs:Reading] pub(super) struct Reading — with enter(&[u8]) -> Option<Self> and Drop
 - [document.rs:read_document] pub(crate) fn read_document(p: &PlacedDocument, bytes: &[u8]) -> Option<(Document, Node, Rect)>
+- [document.rs:DOCUMENT_READS] #[cfg(test)] thread_local pub(crate) static Cell<usize> counting draw-time document reads
 - [document.rs:read_file_again] pub(crate) fn read_file_again(p: &PlacedDocument) -> Option<Vec<u8>>
 - [document.rs:Source] pub(crate) struct Source { blob, key, page_box, frame, warnings, color_mode, editing_data }
 - [document.rs:source] pub(crate) fn source(name: &str, bytes: &[u8], path: Option<&str>, page: u32, bounding: bool, page_box: PageBox, cmd: &str) -> Result<Source>
@@ -108,15 +110,16 @@
 - [text.rs:area_text] Constructs the area frame at Point::ORIGIN with frame.size(), resolves superscript/subscript and small_caps sizes from DocSetup, sets system_layout from setup, and calls crate::cmd::typecmd::refresh_bounds.
 
 ## Side Effects
-- [adopt.rs:adopt] Mutates placed nodes in-place (via each_mut and Arc::make_mut) and inserts copied images, symbols, patterns, swatches, and brushes (via vectorcraft_brush::store) into dst.
-- [dcs.rs:plate_file] Reads sibling plate file timestamps (fileio::file_stamp) and contents (fileio::read_file) from the filesystem when invoked by read or raster.
-- [dcs.rs:plate_files_changed] Queries filesystem timestamps (fileio::file_stamp) for each recorded PlateFile relative to main.
-- [dcs.rs:add_spot_swatches] Appends new spot Swatch entries to d.swatches.
-- [document.rs:READING] Mutates thread-local RefCell<Vec<String>> READING stack on [document.rs:Reading::enter] and [document.rs:Reading::drop].
-- [document.rs:read_file_again] Performs filesystem reads via fileio::document_path and fileio::read_file_head.
-- [document.rs:MEMO] Mutates static Mutex-protected cache [document.rs:MEMO] for non-confined callers and populates the document model cache via vectorcraft_doc::placed_document::prime in [document.rs:read_source].
-- [document.rs:preview] Instantiates vectorcraft_render::Renderer::new() and calls vectorcraft_render::placed_document::render_inside and craft_image_codecs::encode to render and encode JPEG/PNG previews.
-- [document.rs:opened_document_art] Resolves document links on loaded documents via super::super::links::resolve; [document.rs:store], [document.rs:node], [document.rs:full_documents], and [document.rs:expand] mutate Document blobs, nodes, IDs, or cloned document state.
+- [adopt.rs:adopt] Mutates placed nodes in-place (via `each_mut` and `Arc::make_mut`), inserts copied images, symbols, patterns, swatches, and brushes (via `vectorcraft_brush::store`) into `dst`, and transfers file-font Mutex leases.
+- [dcs.rs:plate_file] Reads sibling plate file timestamps (`fileio::file_stamp`) and contents (`fileio::read_file`) from the filesystem when invoked by `read` or `raster`.
+- [dcs.rs:plate_files_changed] Queries filesystem timestamps (`fileio::file_stamp`) for each recorded `PlateFile` relative to `main`.
+- [dcs.rs:add_spot_swatches] Appends new spot `Swatch` entries to `d.swatches`.
+- [doc.rs:PRLS_READ] Increments `#[cfg(test)]` thread-local `Cell<usize>` counter during `each_prl`.
+- [document.rs:READING] & [document.rs:DRAWING] Mutate thread-local `READING` `Vec<String>` and `DRAWING` `Cell<usize>` stacks (plus `#[cfg(test)]` `DOCUMENT_READS`).
+- [document.rs:read_file_again] Performs filesystem reads via `fileio::document_path` and `fileio::read_file_head`.
+- [document.rs:MEMO] Mutates static Mutex-protected cache `[document.rs:MEMO]` for non-confined callers and populates the document model cache via `vectorcraft_doc::placed_document::prime` in `[document.rs:read_source]`.
+- [document.rs:preview] Instantiates `vectorcraft_render::Renderer::new()` and calls `vectorcraft_render::placed_document::render_inside` and `craft_image_codecs::encode` to render and encode JPEG/PNG previews.
+- [document.rs:opened_document_art] Resolves document links on loaded documents via `super::super::links::resolve` and updates text bounds via `Session::refresh_text_bounds`; `[document.rs:store]`, `[document.rs:node]`, `[document.rs:full_documents]`, and `[document.rs:expand]` mutate `Document` blobs, nodes, IDs, or cloned document state (including disk reads via `links::full_linked_images` / `placed_document::full_bytes`).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

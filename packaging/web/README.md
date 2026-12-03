@@ -1,5 +1,7 @@
 # Hosting VectorCraft for the web
 
+## Overview
+
 `vectorcraft-web-<version>.zip` (from the GitHub release, or `packaging/web/package.sh`) holds a
 static site in `vectorcraft-web-<version>/`:
 
@@ -146,11 +148,12 @@ A browser with neither WebGPU nor WebGL2 gets a message in place of the app.
 - [package.sh:--skip-build] Skips running `trunk build --release` and packages existing files in `$ROOT/dist/web`.
 - [.htaccess:AddType] Apache MIME type mappings for `.wasm` (`application/wasm`), `.ttf` (`font/ttf`), and `.js` (`text/javascript`).
 - [.htaccess:mod_deflate.c] Optional Apache DEFLATE compression rules for `application/wasm`, `text/javascript`, `text/html`, and `font/ttf`.
-- [.htaccess:mod_headers.c] Optional Apache `Cache-Control` header rules (`max-age=31536000, immutable` for `.wasm`/`.js`/`.ttf`; `no-cache` for `index.html`).
+- [.htaccess:mod_headers.c] Optional Apache `Cache-Control` header rules (`public, max-age=31536000, immutable` for `^vectorcraft-web-.*\.(wasm|js)$|\.ttf$`; `no-cache` for `^(index\.html|vectorcraft-plugin-worker.*)$`).
 - [_headers:/*] Global header rule setting `X-Content-Type-Options: nosniff`.
-- [_headers:/*.wasm] Header rule setting `Content-Type: application/wasm` and `Cache-Control: public, max-age=31536000, immutable`.
-- [_headers:/*.js] Header rule setting `Cache-Control: public, max-age=31536000, immutable`.
+- [_headers:/*.wasm] Header rule setting `Content-Type: application/wasm`.
+- [_headers:/vectorcraft-web-*] Header rule setting `Cache-Control: public, max-age=31536000, immutable`.
 - [_headers:/index.html] Header rule setting `Cache-Control: no-cache`.
+- [_headers:/vectorcraft-plugin-worker*] Header rule setting `Cache-Control: no-cache`.
 - [_headers:/fonts/*] Header rule setting `Content-Type: font/ttf` and `Cache-Control: public, max-age=31536000, immutable`.
 - Bundle and build configuration: `vectorcraft-web-<version>/` (`index.html`, `vectorcraft-web-<hash>.js`, `vectorcraft-web-<hash>_bg.wasm`, `_headers`, `.htaccess`, optional `fonts/`), `apps/vectorcraft-web/Trunk.toml` (`public_url = "./"`), `.cargo/config.toml` (`-C target-feature=+simd128`), and `CRAFT_FONTS_DIR` (build-time env/option enabling `fonts/`).
 - URL query parameters: `?webgl` (force WebGL2 backend), `?cpu` (force CPU canvas path).

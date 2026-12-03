@@ -28,6 +28,8 @@
 - [palette.rs:kmeans_1d] pub(super) fn kmeans_1d(hist: &[u64; 256], k: usize) -> Vec<f64>
 - [palette.rs:nearest_lab] pub(super) fn nearest_lab(labs: &[[f64; 3]], c: [f64; 3]) -> usize
 - [palette.rs:nearest_library] pub(super) fn nearest_library(labs: &[[f64; 3]], c: [f64; 3]) -> usize
+- [palette.rs:LIBRARY_COMPARISONS] #[cfg(test)] pub(crate) thread_local static LIBRARY_COMPARISONS: std::cell::Cell<usize>
+- [palette.rs:SWATCH_LOOKUPS] #[cfg(test)] pub(crate) thread_local static SWATCH_LOOKUPS: std::cell::Cell<usize>
 - [palette.rs:labs] pub(super) fn labs(colors: &[[f64; 3]]) -> Vec<[f64; 3]>
 - [palette.rs:FULL_TONE_MAX] pub const FULL_TONE_MAX: usize = 256
 - [palette.rs:full_tone_least] pub(super) fn full_tone_least(detail: f64) -> usize
@@ -74,7 +76,8 @@
 - [rare.rs:refine_around] Runs 4 iterations and updates only `centers[..fixed]` where assigned bin weight `k > 0.0`, leaving `centers[fixed..]` unchanged; indexing across slices uses bounds-checked `.get`/`.get_mut` without panicking.
 
 ## Side Effects
-- None
+- [palette.rs:LIBRARY_COMPARISONS] / [palette.rs:SWATCH_LOOKUPS] Under `#[cfg(test)]`, thread-local `Cell<usize>` counters incremented in `[palette.rs:nearest_library]` and `[palette.rs:library_colors]`.
+- [cut_edge.rs:settle_cut_edges] / [denoise.rs:denoise_nearest] Mutate caller-owned `&mut Quantized` and `&mut [u16]` buffers in place (and dispatch via `crate::parallel_map` in `[cut_edge.rs:settled_wide_by]`); no file I/O, network, or non-test global state side effects exist.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-trace`

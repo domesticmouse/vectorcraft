@@ -3,7 +3,7 @@
 ## Overview
 `crates/text/src/fontdb` implements the font database (`FontDb`), font face representation (`FontFace`), discovery/cataloging, lookup/fallback, caching, composite fonts, and OpenType glyph/feature inspection for `vectorcraft-text`.
 
-- **Database lifecycle, discovery & scanning (`db.rs`, `dirs.rs`, `scan.rs`, `added.rs`, `wanted.rs`)**: Discovers system, user, confined, app, and platform-registered font directories (`dirs.rs`), parses SFNT/collection/macOS suitcase headers and variable-font `fvar` named instances under strict size/count budgets (`scan.rs`), manages global and directory-configured `FontDb` instances with background catalog scanning (`db.rs`), tracks recently added font families (`added.rs`), and matches missing document fonts against font files on disk (`wanted.rs`).
+- **Database lifecycle, discovery & scanning (`db.rs`, `dirs.rs`, `installed.rs`, `scan.rs`, `added.rs`, `wanted.rs`)**: Discovers system, user, confined, app, and platform-registered font directories via `craft::font_catalog` (`dirs.rs`), parses SFNT/collection/macOS suitcase headers and variable-font `fvar` named instances under strict size/count budgets (`scan.rs`), manages global and directory-configured `FontDb` instances with background catalog scanning (`db.rs`), enumerates and lazily reads unloaded installed font files within byte budgets (`installed.rs`), tracks recently added font families (`added.rs`), and matches missing document fonts against font files on disk (`wanted.rs`).
 - **Face construction, metrics & classification (`build.rs`, `face.rs`, `names.rs`, `traits.rs`)**: Builds `FontFace` instances and variable-font instances (`build.rs`, `face.rs`) exposing OpenType metrics, variation axes, charmaps, ligature carets, and HarfRust shaping plans. Normalizes font names and script/system fallback tables (`names.rs`) and extracts `FontClass`, `FontTraits`, `FontLikeness`, and `Alias` keys for family matching and menu filtering (`traits.rs`).
 - **Resolution, fallback, caching & composite fonts (`lookup.rs`, `cache.rs`, `composite.rs`)**: Resolves families, styles, PostScript names, versions, variable instances, generic/script/system fallbacks, and similarity rankings (`lookup.rs`) backed by bounded in-memory caches for catalog entries, canonical names, glyph outlines, images, and colours (`cache.rs`). Supports registered and RAII-scoped thread-local lent `CompositeFont` resolution, coverage reporting, and `TextObject` run splitting (`composite.rs`).
 - **OpenType features & glyph rendering (`gsub.rs`, `alternates.rs`, `stylistic_sets.rs`, `glyph_pen.rs`)**: Indexes GSUB substitutions, glyph categories, origins, and names (`gsub.rs`), resolves glyph alternates and unencoded glyphs (`alternates.rs`), discovers `ss01`–`ss20` stylistic sets across GSUB/GPOS and FeatureVariations (`stylistic_sets.rs`), and converts glyph outlines to y-down `BezPath`s with COLR/SVG colour precedence (`glyph_pen.rs`).
@@ -28,10 +28,6 @@
 - [build.rs:style_italic] pub(super) fn style_italic(style: &str) -> bool
 - [build.rs:style_distance] pub(super) fn style_distance(face: &FontFace, weight: f32, italic: bool) -> f32
 - [build.rs:weight_distance] pub(super) fn weight_distance(face_weight: f32, face_italic: bool, weight: f32, italic: bool) -> f32
-- [cache.rs:CatalogFamily] pub(super) struct CatalogFamily
-- [cache.rs:CatalogFace] pub(super) struct CatalogFace
-- [cache.rs:Catalog] pub(super) type Catalog = HashMap<String, CatalogFamily>
-- [cache.rs:PostScriptNames] pub(super) type PostScriptNames = HashMap<String, (String, String)>
 - [cache.rs:CanonicalNames] pub(super) type CanonicalNames = HashMap<(String, String), (String, String)>
 - [cache.rs:GlyphImages] pub(super) type GlyphImages = GlyphCache<(u32, u32), Arc<GlyphImage>>
 - [cache.rs:GlyphColours] pub(super) type GlyphColours = GlyphCache<(u32, u32, Option<TextColours>), ColourContent>
@@ -57,14 +53,17 @@
 - [composite.rs:FontDb::composite_base] pub(super) fn composite_base(&self, name: &str) -> Option<(String, String)>
 - [composite.rs:FontDb::composite_split] pub fn composite_split(&self, t: &TextObject) -> Option<(TextObject, Vec<usize>)>
 - [db.rs:FontDb::with_font_dirs] pub fn with_font_dirs(font_dirs: Vec<PathBuf>) -> Self
+- [db.rs:FontDb::with_font_dirs_and_lister] #[cfg(test)] pub(crate) fn with_font_dirs_and_lister(font_dirs: Vec<PathBuf>, lister: craft::font_catalog::Lister) -> Self
 - [db.rs:FontDb::for_system_scan_test] #[cfg(test)] pub(crate) fn for_system_scan_test() -> Self
 - [db.rs:FontDb::set_system_fallback] pub fn set_system_fallback(&self, on: bool)
-- [db.rs:FontDb::system_fallback_on] pub fn system_fallback_on(&self) -> bool
+- [db.rs:FontDb::system_fallback_on] pub(crate) fn system_fallback_on(&self) -> bool
 - [db.rs:FontDb::global] pub fn global() -> &'static FontDb
+- [db.rs:FontDb::global_if_made] #[cfg(not(target_arch = "wasm32"))] pub(super) fn global_if_made() -> Option<&'static FontDb>
+- [db.rs:FontDb::catalog] pub fn catalog(&self) -> &Arc<Catalog>
 - [db.rs:FontDb::read_faces] pub(super) fn read_faces(&self) -> RwLockReadGuard<'_, Vec<Arc<FontFace>>>
-- [db.rs:FontDb::read_catalog] pub(super) fn read_catalog(&self) -> RwLockReadGuard<'_, Catalog>
 - [db.rs:FontDb::changed] pub(super) fn changed(&self)
 - [db.rs:FontDb::generation] pub fn generation(&self) -> u64
+- [db.rs:FontDb::own_generation] pub fn own_generation(&self) -> u64
 - [db.rs:FontDb::id] pub fn id(&self) -> u64
 - [db.rs:FontDb::families] pub fn families(&self) -> Vec<String>
 - [db.rs:FontDb::family_list] pub fn family_list(&self) -> Arc<[String]>
@@ -77,21 +76,22 @@
 - [db.rs:FontDb::add_font] pub fn add_font(&self, bytes: Vec<u8>) -> usize
 - [db.rs:FontDb::add_font_from] pub(super) fn add_font_from(&self, bytes: Vec<u8>, path: Option<&Path>) -> usize
 - [db.rs:FontDb::add_fonts] pub(super) fn add_fonts(&self, files: impl IntoIterator<Item = (Vec<u8>, Option<PathBuf>)>) -> usize
-- [db.rs:FontDb::ensure_catalog] pub(crate) fn ensure_catalog(&self)
+- [db.rs:FontDb::ensure_catalog] #[cfg(any(test, feature = "test-fonts"))] pub(crate) fn ensure_catalog(&self)
 - [db.rs:FontDb::scan_in_background] pub fn scan_in_background(&'static self)
 - [db.rs:FontDb::load_system_fonts] #[cfg(not(target_arch = "wasm32"))] pub fn load_system_fonts(&self) -> usize
 - [db.rs:FontDb::installed_fonts_changed] pub fn installed_fonts_changed(&self) -> bool
-- [dirs.rs:sfnt_of] pub(crate) fn sfnt_of(tables: &[(&[u8; 4], &[u8])]) -> Option<Vec<u8>>
+- [dirs.rs:sfnt_of] #[cfg(any(test, not(target_arch = "wasm32")))] pub(crate) fn sfnt_of(tables: &[(&[u8; 4], &[u8])]) -> Option<Vec<u8>>
 - [dirs.rs:PlatformFontFiles] pub type PlatformFontFiles = fn() -> Vec<String>
 - [dirs.rs:set_platform_font_files] pub fn set_platform_font_files(list: PlatformFontFiles)
+- [dirs.rs:system_catalog] pub(super) fn system_catalog() -> Catalog
 - [dirs.rs:set_user_font_dirs] pub fn set_user_font_dirs(dirs: Vec<PathBuf>)
 - [dirs.rs:set_user_font_dirs_confined] pub fn set_user_font_dirs_confined(dirs: Vec<PathBuf>, confined: bool)
-- [dirs.rs:confined_font_dirs] pub(super) fn confined_font_dirs() -> Vec<PathBuf>
+- [dirs.rs:confined_font_dirs] #[cfg(not(target_arch = "wasm32"))] pub(super) fn confined_font_dirs() -> Vec<PathBuf>
 - [dirs.rs:user_font_dirs] pub fn user_font_dirs() -> Vec<PathBuf>
 - [dirs.rs:set_app_font_dir] pub fn set_app_font_dir(dir: PathBuf)
 - [dirs.rs:app_font_dir] pub fn app_font_dir() -> Option<&'static Path>
 - [dirs.rs:system_font_dirs] pub fn system_font_dirs() -> Vec<PathBuf>
-- [dirs.rs:fonts_outside] pub(crate) fn fonts_outside(registered: impl IntoIterator<Item = String>, font_dirs: &[PathBuf]) -> Vec<PathBuf>
+- [face.rs:MAX_OUTLINE_VISITS] pub(crate) const MAX_OUTLINE_VISITS: usize = 65_536
 - [face.rs:FALLBACK_FAMILY] pub const FALLBACK_FAMILY: &str = "Source Sans 3"
 - [face.rs:BUNDLED] pub(super) static BUNDLED: &[&[u8]]
 - [face.rs:Variation] pub type Variation = ([u8; 4], f32)
@@ -102,21 +102,21 @@
 - [face.rs:InstanceKey] pub(super) type InstanceKey = (u32, Vec<([u8; 4], u32)>)
 - [face.rs:MAX_LIVE_INSTANCES] pub(crate) const MAX_LIVE_INSTANCES: usize = 256
 - [face.rs:FontBytes] pub(super) enum FontBytes
-- [face.rs:FontFace] pub struct FontFace (with public methods variations, axes, axis_value, id, covers, units_per_em, vertical_metrics, x_height, cap_height, line_gap, win_cell_height, win_ascent_descent, average_char_width, chars, mapped_chars, advance, ligature_carets, vertical_ligature_carets, vertical_glyph, ideographic_centre, icf_margins, font_height, glyph_for, path, file_data, fs_type, embeddable, face_index, postscript_name, is_truetype, outline_format, and crate/super methods data, skrifa, hb, shape_plan, index, location, path_align_heights, em_box_top, icf_from_base, icf_from_glyphs)
+- [face.rs:FontFace] pub struct FontFace (with public methods variations, axes, axis_value, id, covers, units_per_em, vertical_metrics, x_height, cap_height, line_gap, win_cell_height, win_ascent_descent, average_char_width, chars, mapped_chars, advance, ligature_carets, vertical_ligature_carets, vertical_glyph, ideographic_centre, icf_margins, font_height, glyph_for, path, file_data, fs_type, embeddable, face_index, postscript_name, is_truetype, outline_format, and crate/super methods data, skrifa, hb, shape_plan, index, location, path_align_heights, em_box_top, icf_from_base, icf_from_glyphs; implements vectorcraft_doc::FileFontFace)
 - [face.rs:IcfMargins] pub struct IcfMargins
 - [face.rs:PathAlignHeights] pub(crate) struct PathAlignHeights
 - [face.rs:OutlineFormat] pub enum OutlineFormat
 - [face.rs:outline_format_of] pub(crate) fn outline_format_of(font: &skrifa::FontRef<'_>) -> Option<OutlineFormat>
 - [glyph_pen.rs:svg_drawn] pub(super) fn svg_drawn(face: &FontFace, font: &skrifa::FontRef<'_>, gid: u32) -> bool
 - [glyph_pen.rs:MAX_OUTLINE_ELEMENTS] pub(crate) const MAX_OUTLINE_ELEMENTS: usize = 1 << 20
-- [glyph_pen.rs:FlipPen] pub(crate) struct FlipPen(pub(crate) BezPath) (implements OutlinePen and craft_font_catalog::GlyphPen)
+- [glyph_pen.rs:FlipPen] pub(crate) struct FlipPen(pub(crate) BezPath) (with pub(crate) fn finish(self) -> BezPath; implements OutlinePen and craft_font_catalog::GlyphPen)
 - [gsub.rs:MAX_FEATURES]
 - [gsub.rs:MAX_SET]
 - [gsub.rs:SubstitutionKind]
 - [gsub.rs:Substitution]
 - [gsub.rs:Substitution::value_for]
 - [gsub.rs:GsubIndex]
-- [gsub.rs:GlyphCategoryKind]
+- [gsub.rs:GlyphCategoryKind] pub enum GlyphCategoryKind (with public methods all, features, id, from_id)
 - [gsub.rs:GlyphCategory]
 - [gsub.rs:GlyphOrigin]
 - [gsub.rs:GlyphOrigin::position]
@@ -129,6 +129,11 @@
 - [gsub.rs:FontFace::glyph_origin]
 - [gsub.rs:FontFace::glyph_name]
 - [gsub.rs:FontFace::glyph_categories]
+- [installed.rs:InstalledFace] pub struct InstalledFace { pub family: String, pub style: String, pub path: PathBuf, pub len: u64 }
+- [installed.rs:UnloadedFile] pub struct UnloadedFile { pub faces: Vec<Arc<FontFace>>, pub bytes: u64, pub too_long: bool }
+- [installed.rs:FontDb::unloaded_installed_faces] pub fn unloaded_installed_faces(&self) -> Vec<InstalledFace>
+- [installed.rs:FontDb::read_unloaded_file] pub fn read_unloaded_file(&self, path: &Path, max_len: u64) -> UnloadedFile
+- [installed.rs:FontDb::load_read_face] pub fn load_read_face(&self, face: Arc<FontFace>) -> Arc<FontFace>
 - [lookup.rs:FontDb::canonical]
 - [lookup.rs:FontDb::family_traits]
 - [lookup.rs:FontDb::similar_families]
@@ -159,6 +164,13 @@
 - [lookup.rs:FontDb::glyph_image]
 - [lookup.rs:FontDb::is_svg_glyph]
 - [lookup.rs:FontDb::glyph_colour]
+- [lookup.rs:FontDb::keep_file_font]
+- [lookup.rs:FontDb::bind_file_fonts]
+- [lookup.rs:FontDb::bind_node_file_fonts]
+- [lookup.rs:FontDb::bind_document_file_fonts]
+- [lookup.rs:FontDb::is_file_font]
+- [lookup.rs:FontDb::read_file_faces]
+- [lookup.rs:FontDb::file_faces]
 - [names.rs:THAI_FAMILIES] Public constant slice of Thai fallback font family names
 - [names.rs:SysFallback] Crate-submodule struct tracking system fallback enabled state, missed chars, scan count, and file search count (non-wasm32)
 - [names.rs:MAX_FILE_SEARCHES] Module-internal constant (1024) capping catalog file searches per scan (non-wasm32)
@@ -220,13 +232,15 @@
 - [db.rs:FontDb::menu_family_list] Places composite font names first and filters out hidden families starting with `.` (`menu_family_list_now` applies the same rule without blocking on catalog scan).
 - [db.rs:FontDb::styles] Orders upright styles before italics, then by weight (`total_cmp`), then by style string, deduplicated by style name.
 - [db.rs:FontDb::add_fonts] Publishes all faces from an input batch atomically under one `faces` write lock and deduplicates by ASCII-case-insensitive `(family, style)` plus exact `version`.
-- [db.rs:FontDb::ensure_catalog] Uses `OnceLock::get_or_init` on non-wasm targets so the initial scan runs once while concurrent callers wait for completion.
-- [db.rs:FontDb::scan_font_dirs] Tracks canonicalized visited directories to avoid symlink loops, restricts symlinks inside `confined_font_dirs` to remain within confined roots, and drops loaded file-backed faces (and their outlines) absent from the scan while keeping bundled and byte-loaded (`path == None`) faces.
+- [db.rs:FontDb::ensure_catalog] Uses `OnceLock` / catalog scan synchronization (`self.catalog.families()`) on non-wasm targets (gated `#[cfg(any(test, feature = "test-fonts"))]`).
+- [db.rs:FontDb::load_system_fonts] Rescans `self.catalog`, retains bundled and byte-loaded (`path == None`) faces plus faces whose path remains in the catalog, and drops stale file-backed faces and their cached outlines.
 - [dirs.rs:sfnt_of] Sorts SFNT table records by 4-byte tag, pads each table to 4-byte boundaries, and returns None if table count exceeds u16::MAX or offsets/lengths overflow u32.
 - [dirs.rs:set_platform_font_files] / [dirs.rs:set_app_font_dir] Use OnceLock::set so only the first registration succeeds (no-op on wasm32).
+- [dirs.rs:platform_font_files] Caps registered paths at MAX_PLATFORM_FILES (65,536), filters to absolute paths, and returns sorted, deduplicated entries.
 - [dirs.rs:set_user_font_dirs_confined] / [dirs.rs:user_font_dirs] Recover from poisoned RwLock via PoisonError::into_inner; return empty or no-op on wasm32.
-- [dirs.rs:system_font_dirs] Ignores relative paths in XDG_DATA_HOME, XDG_DATA_DIRS, and XDG_CONFIG_HOME.
-- [dirs.rs:fonts_outside] Caps input at MAX_REGISTERED (1 << 16), excludes relative paths and paths under font_dirs (case-insensitively), and returns sorted, deduplicated paths.
+- [installed.rs:FontDb::unloaded_installed_faces] Excludes `Source::Bundled` entries and already-loaded faces (ASCII case-insensitive `(family, style)`), sorting by `(family.to_lowercase(), style.to_lowercase(), path)` (returns empty on wasm32).
+- [installed.rs:FontDb::read_unloaded_file] Bounds reads to `max_len.saturating_add(1)` bytes (`too_long: true` if exceeded) without inserting faces into `FontDb` (returns default on wasm32).
+- [installed.rs:FontDb::load_read_face] Deduplicates against `self.faces` by ASCII case-insensitive `(family, style)` and exact `version`, returning the existing `Arc<FontFace>` if present.
 - [face.rs:outline_points] Bounds TrueType outline recursion to depth < 16, total glyph visits <= MAX_OUTLINE_VISITS (65_536), and point count <= 65_536.
 - [face.rs:FontFace::shape_plan] Caps cached plans per face at MAX_PLANS (32) with FIFO eviction (remove(0)), recovers from poisoned Mutex, and creates new ShapePlans without holding the lock.
 - [face.rs:FontFace::axes] Caps returned variation axes at MAX_AXES (64).
@@ -236,7 +250,7 @@
 - [face.rs:FontFace::icf_from_base] / [face.rs:FontFace::icf_from_glyphs] / [face.rs:FontFace::font_height] Accept ICF margins only in 0.0..0.5 per side and font heights only in 0.1..=2.0 ems.
 - [face.rs:FontFace::win_ascent_descent] / [face.rs:FontFace::em_box_top] Reject non-finite or out-of-range metrics (win sum <= 0; em_box_top >= 4.0; BASE romn < ideo).
 - [glyph_pen.rs:svg_drawn] Gives COLR colour glyphs precedence over OpenType SVG glyphs.
-- [glyph_pen.rs:FlipPen] Converts outlines to y-down space (-y) and drops elements once self.0.elements().len() >= MAX_OUTLINE_ELEMENTS (1 << 20).
+- [glyph_pen.rs:FlipPen] Converts outlines to y-down space (-y), drops elements once self.0.elements().len() >= MAX_OUTLINE_ELEMENTS (1 << 20), and `FlipPen::finish` returns an empty `BezPath::new()` when `self.0.elements().len() >= MAX_OUTLINE_ELEMENTS`.
 - [gsub.rs:GsubIndex::read] Bounds GSUB parsing with MAX_FEATURES (4096), MAX_FEATURE_LOOKUPS (256), MAX_LOOKUPS (4096), MAX_SUBTABLES (256), MAX_SUBTABLE_READS (16384), MAX_SET (512), and MAX_ENTRIES (1 << 18), filters out glyph IDs >= maxp.num_glyphs, and applies only the first subtable covering an input glyph within each lookup (enforced via `seen` / `covered` HashSets).
 - [gsub.rs:read_categories] Bounds category extraction by the same GSUB read/entry caps, excludes glyph ID 0 (.notdef) and IDs >= num_glyphs, and deduplicates sorted glyph IDs per category.
 - [gsub.rs:feature_rank] Orders listed substitution features by rank (aalt, salt, ss01..ss20, swsh, cv01..cv99, hist, jalt, nalt, ornm, titl) then lookup index, prioritizing listed features over unlisted ones in `reached`.
@@ -248,6 +262,8 @@
 - [lookup.rs:FontDb::system_fallback] Ignores control and whitespace characters, caps catalog file searches at MAX_FILE_SEARCHES, skips files larger than 40 << 20 bytes (40 MB), and records misses in `sys.misses` only if `sys.scans` did not advance during the search.
 - [lookup.rs:FontDb::outline] Clears the `outlines` cache when its length reaches OUTLINE_CACHE_MAX.
 - [lookup.rs:FontDb::glyph_colour] Prioritizes COLR layers over SVG documents (`svg_drawn`) and keys cached entries by text colours only when the glyph actually used them.
+- [lookup.rs:FontDb::admit_file_font] Reaps dropped `Weak` entries before checking `limit`, admits only the first face from `enumerate_faces(&blob.bytes)`, and rejects blobs whose MIME is not `FILE_FONT_MIME`.
+- [lookup.rs:FontDb::file_faces] Supplies embedded file faces only when `self.resolve(family, style)` is not `FontMatch::Exact`.
 - [names.rs:MAX_NAME_RECORDS] Caps localized name table iteration at 1024 records and [names.rs:MAX_NAME_BYTES] caps decoded bytes at 1 MiB via saturating_add, filtering empty strings in [names.rs:localized].
 - [names.rs:MAX_FILE_SEARCHES] Caps catalog-rereading character searches per scan at 1024.
 - [names.rs:MAX_LEGACY_NAMES] Caps distinct legacy family/style entries per face at 64.
@@ -274,13 +290,13 @@
 - [composite.rs:FontDb::set_composite_font] Mutates `self.composites` `RwLock`, calls `self.changed()` (clearing `family_cache`/`canonical_cache` and incrementing `self.generation`), and calls `test_fonts::font_change()` under test/feature builds (same for `remove_composite_font`).
 - [composite.rs:FontDb::custom_lookup] Mutates `self.custom_classes` `Mutex` cache.
 - [db.rs:FontDb::global] Initializes the process-wide `OnceLock<FontDb>`, and `FontDb::new` increments global `NEXT_ID`.
-- [db.rs:FontDb::scan_in_background] Spawns an OS thread named `"font-scan"` to run `ensure_catalog()` on non-wasm targets.
-- [db.rs:FontDb::scan_font_dirs] Reads the filesystem (`read_dir`, `canonicalize`, `metadata`, `file_face_names`), emits `log::debug!` logs, replaces `stamp`, `catalog`, `aliases`, `postscript`, prunes `faces` and `outlines`, clears `version_scanned` and `sys` misses/counters, and calls `self.changed()`.
+- [db.rs:FontDb::scan_in_background] Delegates background catalog scanning to `self.catalog.scan_in_background()` on non-wasm targets.
+- [db.rs:FontDb::load_system_fonts] On non-wasm targets, rescans `self.catalog`, clears `self.version_scanned`, prunes stale file-backed `self.faces` and `self.outlines`, resets `self.sys` counters, and calls `self.changed()`.
 - [db.rs:FontDb::add_fonts] Appends faces to `self.faces`, calls `self.changed()`, and triggers `faces_published()` in `#[cfg(test)]` / `test_fonts::font_change()` under `#[cfg(any(test, feature = "test-fonts"))]`.
-- [dirs.rs:PLATFORM_FONT_FILES] / [dirs.rs:USER_FONT_DIRS] / [dirs.rs:USER_FONT_DIRS_CONFINED] / [dirs.rs:APP_FONT_DIR] Mutate process-global OnceLock, RwLock, and AtomicBool state.
-- [dirs.rs:system_font_dirs] Reads environment variables (HOME, WINDIR, LOCALAPPDATA, XDG_DATA_HOME, XDG_DATA_DIRS, XDG_CONFIG_HOME), reads /System/Library/AssetsV2 on macOS, and invokes the PLATFORM_FONT_FILES callback.
+- [dirs.rs:PLATFORM_FONT_FILES] / [dirs.rs:USER_FONT_DIRS] / [dirs.rs:USER_FONT_DIRS_CONFINED] / [dirs.rs:APP_FONT_DIR] Mutate process-global OnceLock, RwLock, and AtomicBool state, propagating directory updates to `FontDb::global_if_made().catalog`.
+- [dirs.rs:system_font_dirs] / [dirs.rs:system_catalog] Read process environment via `FontEnv::from_process()` and invoke the `PLATFORM_FONT_FILES` callback.
 - [dirs.rs:confined_font_dirs] Calls std::fs::canonicalize on configured user font directories.
-- [dirs.rs:registered_font_files] Queries Windows registry keys under LOCAL_MACHINE and CURRENT_USER for Software\Microsoft\Windows NT\CurrentVersion\Fonts.
+- [installed.rs:FontDb::unloaded_installed_faces] / [installed.rs:FontDb::read_unloaded_file] Query filesystem metadata and read font/suitcase files on non-wasm32 targets; `load_read_face` acquires `self.faces` write lock and calls `self.changed()`.
 - [face.rs:FontFace::shape_plan] Mutates the interior Mutex cache FontFace::plans.
 - [face.rs:FontFace::mapped_chars] / [face.rs:FontFace::ideographic_centre] / [face.rs:FontFace::icf_margins] / [face.rs:FontFace::path_align_heights] Lazily populate OnceLock caches on FontFace.
 - [gsub.rs:FontFace::gsub_index] Lazily initializes the `OnceLock` GSUB index on `FontFace` (`self.gsub`) and `GsubIndex::categories` on first query.
@@ -292,6 +308,7 @@
 - [lookup.rs:FontDb::outline] Mutates `self.outlines` cache.
 - [lookup.rs:FontDb::glyph_image] Mutates `self.images` cache.
 - [lookup.rs:FontDb::glyph_colour] Mutates `self.colours` cache.
+- [lookup.rs:FontDb::admit_file_font] / [lookup.rs:FontDb::bind_file_fonts] / [lookup.rs:FontDb::bind_node_file_fonts] / [lookup.rs:FontDb::bind_document_file_fonts] Mutate `self.file_faces`, `blob.file_font`, `TextObject`/`Node`/`Document` file-font bindings, and increment `self.generation`.
 - [scan.rs:font_files] Reads font bytes from disk via std::fs::read or macOS resource forks via crate::suitcase::read_fonts.
 - [scan.rs:file_face_names_reading] Opens and seeks/reads font files via std::fs::File::open and queries/reads suitcases via crate::suitcase::{is_suitcase, fork_len, read_fonts}.
 - [traits.rs:ALIAS_LISTS] Test-only thread_local Cell<u64> incremented in [traits.rs:Alias::of] and read in [traits.rs:alias_lists].

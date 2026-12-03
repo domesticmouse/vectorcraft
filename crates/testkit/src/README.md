@@ -35,6 +35,7 @@ crates/testkit/src implements the vectorcraft-testkit crate, organizing test sup
 - [ai.rs:ai_with_content] pub fn ai_with_content(private: &[u8], page: &str, content: &str) -> Vec<u8>
 - [ai.rs:ai_with_entries_and_content] pub fn ai_with_entries_and_content(private: &[u8], page: &str, entries: &str, content: &str) -> Vec<u8>
 - [ai.rs:ai_with_private_streams] pub fn ai_with_private_streams(private: &[u8], page: &str, content: &str, streams: &str) -> Vec<u8>
+- [ai.rs:ai_with_parts] pub fn ai_with_parts(parts: &[&[u8]], page: &str, content: &str, streams: &str) -> Vec<u8>
 - [ai.rs:pdf] pub fn pdf(private: &[u8], page: &str) -> Vec<u8>
 - [ai.rs:pdf_with_content] pub fn pdf_with_content(private: &[u8], page: &str, content: &str) -> Vec<u8>
 - [ase.rs:Block] pub enum Block<'a> { GroupStart(&'a str), GroupEnd, Color(&'a str, &'a [u8; 4], &'a [f32], u16) }

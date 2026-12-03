@@ -12,39 +12,48 @@ The `crates/three-d/src/solid` directory implements 3D solid geometry generation
 All modules enforce strict point, segment, curve, face, and grid-work budgets to reject overly complex geometry without panicking.
 
 ## Interface
-- [build.rs:extrude]
-- [build.rs:extrude_faces]
-- [build.rs:extrude_surfaces]
-- [build.rs:extrude_side_size]
-- [build.rs:plane]
-- [build.rs:plane_faces]
-- [build.rs:Keep]
-- [build.rs:Face3]
-- [build.rs:Built]
-- [build.rs:Camera]
-- [build.rs:Builder]
-- [build.rs:BandCells]
-- [build.rs:Order]
-- [build.rs:WallCurves]
-- [build.rs:SideBand]
-- [build.rs:Placing]
-- [build.rs:Turn]
-- [build.rs:cuts]
-- [build.rs:fit]
-- [build.rs:newell]
-- [build.rs:check_bounds]
-- [build.rs:outward]
-- [build.rs:section]
-- [build.rs:segment_distance]
-- [build.rs:edge_distance]
-- [build.rs:EXTRUDED]
-- [build.rs:PLANES]
-- [face_map.rs:FaceMap]
-- [face_map.rs:MeshFace]
-- [face_map.rs:extrude_face_map]
-- [face_map.rs:plane_face_map]
-- [face_map.rs:extrude_mesh_face]
-- [face_map.rs:plane_mesh_face]
+- [build.rs:extrude] pub fn extrude(path: &PathData, rule: FillRule, bounds: Rect, options: Extrude, view: View) -> Result<Vec<Facet>, String>
+- [build.rs:extrude_faces] pub(crate) fn extrude_faces(path: &PathData, rule: FillRule, bounds: Rect, options: Extrude, view: View, keep: Keep) -> Result<Built, String>
+- [build.rs:extrude_surfaces] pub fn extrude_surfaces(path: &PathData, rule: FillRule, bounds: Rect, options: Extrude) -> Result<Vec<SolidSurface>, String>
+- [build.rs:extrude_side_size] pub fn extrude_side_size(path: &PathData, rule: FillRule, bounds: Rect, options: Extrude) -> Option<(f64, f64, f64)>
+- [build.rs:plane] pub fn plane(path: &PathData, rule: FillRule, bounds: Rect, view: View) -> Result<Vec<Facet>, String>
+- [build.rs:plane_faces] pub(crate) fn plane_faces(path: &PathData, rule: FillRule, bounds: Rect, view: View, keep: Keep) -> Result<Built, String>
+- [build.rs:Keep] pub(crate) enum Keep { Facets, Faces, Both }
+- [build.rs:Face3] pub(crate) struct Face3 { contours, normal, part, attrs } with corner(&self, v: V3)
+- [build.rs:Attrs] pub(crate) enum Attrs { Planar(PlaneUv), Corners(Vec<Vec<([f64; 2], Option<V3>)>>) }
+- [build.rs:PlaneUv] pub(crate) struct PlaneUv { origin, x, y, area } with at(&self, p: V3) -> [f64; 2]
+- [build.rs:Built] pub(crate) type Built = (Vec<Facet>, Result<Vec<Face3>, String>, Option<Projection>)
+- [build.rs:BandMesh] pub(super) struct BandMesh<'a> { part, u, v, normals }
+- [build.rs:RowNormals] pub(super) type RowNormals<'a>
+- [build.rs:BEVEL_CREASE] pub(crate) const BEVEL_CREASE: f64 = 60.0
+- [build.rs:share] pub(crate) fn share(v: f64, lo: f64, hi: f64) -> f64
+- [build.rs:rings_bounds] pub(crate) fn rings_bounds<'a>(rings: impl IntoIterator<Item = &'a [Point]>) -> Rect
+- [build.rs:along_ring] pub(crate) fn along_ring(ring: &[Point]) -> Vec<f64>
+- [build.rs:Camera] pub(super) struct Camera with new, rotate, place, project, unproject, facing, brightness, center_and_eye, projection
+- [build.rs:Builder] pub(super) struct Builder<'a> with new, keeps_mesh, face, lose_mesh, faces_kept, smooth_triangle, curved_band, outline, end, len, finish
+- [build.rs:BandCells] pub(super) struct BandCells { edges, across }
+- [build.rs:Order] pub(super) enum Order { Depth, Twisted, Last }
+- [build.rs:WallCurves] pub(super) struct WallCurves<'a> { spans, near, far, places, budget }
+- [build.rs:Place] pub(super) type Place<'a> = dyn Fn(&Span, f64) -> V3 + 'a
+- [build.rs:SideBand] pub(super) struct SideBand<'a> { x, y }
+- [build.rs:Placing] pub(super) struct Placing with new, place, frame
+- [build.rs:Turn] pub(super) struct Turn with new, apply
+- [build.rs:cuts] pub(super) fn cuts(a: &[V3], b: &[V3]) -> Vec<usize>
+- [build.rs:fit] pub(super) fn fit(cuts: &mut [Vec<usize>], bands: usize, room: usize)
+- [build.rs:newell] pub(super) fn newell(contours: &[Vec<V3>]) -> V3
+- [build.rs:check_bounds] pub(super) fn check_bounds(b: Rect) -> Result<(), String>
+- [build.rs:outward] pub(super) fn outward(ring: &[Point], i: usize, z: f64) -> V3
+- [build.rs:section] pub(super) fn section(ring: &[Point], bounds: Rect, o: &Extrude, t: f64) -> Vec<Point>
+- [build.rs:segment_distance] pub(super) fn segment_distance(p: Point, a: Point, b: Point) -> f64
+- [build.rs:edge_distance] #[cfg(test)] pub(super) fn edge_distance(rings: &[Vec<Point>], p: Point) -> f64
+- [build.rs:EXTRUDED] #[cfg(test)] pub(crate) thread_local static EXTRUDED: Cell<usize>
+- [build.rs:PLANES] #[cfg(test)] pub(crate) thread_local static PLANES: Cell<usize>
+- [face_map.rs:FaceMap] pub struct FaceMap { pub visible: bool, .. } with to_page, to_art, maps_curve, mapped_part, is_affine, local_affine
+- [face_map.rs:MeshFace] pub struct MeshFace with art_point
+- [face_map.rs:extrude_face_map] pub fn extrude_face_map(bounds: Rect, options: Extrude, view: View, face: PlanarFace) -> Option<FaceMap>
+- [face_map.rs:plane_face_map] pub fn plane_face_map(bounds: Rect, view: View) -> Option<FaceMap>
+- [face_map.rs:extrude_mesh_face] pub fn extrude_mesh_face(bounds: Rect, options: Extrude, view: View, face: PlanarFace) -> Option<MeshFace>
+- [face_map.rs:plane_mesh_face] pub fn plane_mesh_face(bounds: Rect, view: View) -> Option<MeshFace>
 - [inflate.rs:inflate] Public function inflating a single path into projected 3D facets.
 - [inflate.rs:inflate_together] Public function inflating multiple shapes together under a shared camera reach.
 - [inflate.rs:inflate_each] Public function returning a lazy iterator of inflated facet results per shape.
@@ -52,6 +61,7 @@ All modules enforce strict point, segment, curve, face, and grid-work budgets to
 - [inflate.rs:Solids] Crate-internal iterator over `Result<Built, String>` with `pass(&mut self)` to skip shapes without solving/building.
 - [inflate.rs:might_fit] Module-internal helper estimating whether a path's contour and anchor counts fit within solid point limits.
 - [inflate.rs:MAX_FLAT_WORK] Module-internal constant (`1 << 26`) capping work spent triangulating holed cells for mapped surfaces.
+- [inflate.rs:MAX_RIM_WORK] Module-internal constant (`1 << 22`) capping edge-holding work along rim curves.
 - [inflate.rs:MAX_FLAT_CORNERS] Module-internal constant (`4096`) capping total corners in a holed cell triangulated for mapped surfaces.
 - [inflate.rs:PUFFED] Test-only crate-internal thread-local counter of solved puffs.
 - [inflate.rs:SOLVE_FIRST] Test-only crate-internal thread-local flag forcing eager puff solving even when volume is zero.
@@ -63,7 +73,7 @@ All modules enforce strict point, segment, curve, face, and grid-work budgets to
 - [membrane.rs:MAX_GRID_WORK] Module-internal constant (`1 << 28`) capping total edge/grid query work.
 - [membrane.rs:MAX_MATERIAL_SEGMENTS] Module-internal constant (`4_000_000`) capping total outline segments processed by `material` booleans.
 - [membrane.rs:GRID_BUDGET] Test-only module-internal thread-local overriding `MAX_GRID_WORK`.
-- [membrane.rs:Edges] Module-internal 64x64 spatial edge grid with `new`, `spent`, `work` (test-only), `charge`, `near`, `touch`, `distance`, and `closest`.
+- [membrane.rs:Edges] Module-internal 64x64 spatial edge grid with `new`, `spent`, `work` (test-only), `charge`, `near`, `holding`, `touch`, `distance`, and `closest`.
 - [membrane.rs:Membrane] Module-internal Poisson/Shortley-Weller membrane solver (`solve`, `at`, `gradient`, and `pub(super) peak`).
 - [membrane.rs:crossings] Module-internal function computing sorted horizontal scanline edge crossings.
 - [membrane.rs:filled] Module-internal function testing nonzero odd-parity fill from sorted `crossings`.
@@ -74,8 +84,11 @@ All modules enforce strict point, segment, curve, face, and grid-work budgets to
 - [outline.rs:MAX_OUTLINE_CURVES] Module-internal constant (`1 << 20`) capping total fitted cubics per solid.
 - [outline.rs:Budget] Module-internal `Default` counter tracking fitted cubics against `MAX_OUTLINE_CURVES`.
 - [outline.rs:Along] Module-internal descriptor holding outline evaluation/mapping callbacks (`at`, `map`, `affine`, `tolerance`).
+- [outline.rs:fade] Module-internal cubic smoothstep helper (`pub(super) fn fade(x: f64) -> f64`) returning `1.0` at `0.0` and `0.0` at `1.0`.
 - [outline.rs:face] Module-internal function building curved `PathData` outlines for a face's rings, or `None` if no edge is curved.
 - [outline.rs:wall] Module-internal function building curved `PathData` outlines for a 4-point wall quad, or `None` if neither profile edge is curved.
+- [outline.rs:EdgeCurve] Module-internal type alias `(Span, f64, f64)` describing a curved edge span and parameter interval.
+- [outline.rs:edges] Module-internal function building curved `PathData` outlines for contours with per-edge `EdgeCurve` descriptors.
 - [rings.rs:TOO_COMPLEX_SURFACE] pub const TOO_COMPLEX_SURFACE: &str
 - [rings.rs:MAX_SOLID_POINTS] pub(super) const MAX_SOLID_POINTS: usize = 65536
 - [rings.rs:MAX_PLANE_POINTS] pub(super) const MAX_PLANE_POINTS: usize = 65536
@@ -87,7 +100,8 @@ All modules enforce strict point, segment, curve, face, and grid-work budgets to
 - [rings.rs:Ring] pub(super) struct Ring { points: Vec<Point>, spans: Vec<Option<Span>> }
 - [rings.rs:Turnable] pub(super) trait Turnable { fn points(&self) -> &[Point]; fn turn_around(&mut self); } (impls for Vec<Point>, Ring)
 - [rings.rs:curve_pieces] pub(super) fn curve_pieces(path: &PathData, size: f64, per_edge: usize, fixed: usize) -> Result<u32, String>
-- [rings.rs:solid_rings] pub(super) fn solid_rings(path: &PathData, rule: FillRule, size: f64, limit: usize, most: u32) -> Result<Vec<Vec<Point>>, String>
+- [rings.rs:solid_rings] #[cfg(test)] pub(super) fn solid_rings(path: &PathData, rule: FillRule, size: f64, limit: usize, most: u32) -> Result<Vec<Vec<Point>>, String>
+- [rings.rs:collapse_width] pub(super) fn collapse_width(ring: &Ring) -> Option<f64>
 - [rings.rs:solid_rings_traced] pub(super) fn solid_rings_traced(path: &PathData, rule: FillRule, size: f64, limit: usize, most: u32) -> Result<Vec<Ring>, String>
 - [rings.rs:meets] pub(super) fn meets(sampled: &[Vec<Point>], closed: &PathData) -> bool
 - [rings.rs:closed_straight] pub(super) fn closed_straight(path: &PathData) -> Cow<'_, PathData>

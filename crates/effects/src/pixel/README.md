@@ -181,7 +181,7 @@ The `crates/effects/src/pixel` module provides document- and pixel-space raster 
 - [loaded.rs:DECODED] Reads and mutates the global Mutex<Vec<(Vec<u8>, Arc<LoadedTexture>)>> cache DECODED inside texture().
 - [distort.rs:GlassTexture::parse_with] Invokes loaded::texture when value matches LOADED and stored is Some, which may decode a PNG and update DECODED/LIVE.
 - [pixelate.rs:dot_radius] Lazily initializes a process-wide static OnceLock<[f64; 257]> lookup table on first invocation.
-- [pixelate.rs:crystallize] Mutates the caller-provided px: &mut [[u8; 4]] buffer in place (as do [pixelate.rs:pointillize], [pixelate.rs:color_halftone], [pixelate.rs:mezzotint], [sharpen.rs:unsharp], [sketch.rs:halftone_pattern], [sketch.rs:note_paper], [sketch.rs:chalk_charcoal], [sketch.rs:chrome], [sketch.rs:plaster], [sketch.rs:reticulation], [sketch.rs:conte_crayon], [sketch.rs:torn_edges], [sketch.rs:water_paper], [sketch_ink.rs:bas_relief], [sketch_ink.rs:charcoal], [sketch_ink.rs:photocopy], and [sketch_ink.rs:stamp]); no file I/O, network, env var, or GPU/process side effects exist.
+- [pixelate.rs:crystallize] Mutates the caller-provided `px: &mut [[u8; 4]]` buffer in place (as do the other pixel filters in `[artistic.rs]`, `[blur.rs]`, `[brushstrokes.rs]`, `[distort.rs]`, `[edges.rs]`, `[paint.rs]`, `[pixelate.rs]`, `[sharpen.rs]`, `[sketch.rs]`, `[sketch_ink.rs]`, `[texture.rs]`, and `[video.rs]`); no file I/O, network, env var, or GPU/process side effects exist.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-effects`

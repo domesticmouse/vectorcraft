@@ -51,12 +51,13 @@
 - [psd_type.rs:type_block] pub(super) fn type_block(t: &TextObject, origin: Point, px: f64, ink: Rect, aa: TypeAntiAlias) -> Vec<u8> (builds the PSD TySh type tool descriptor and EngineData block)
 - [quantize.rs:Reduction] enum (Perceptual, Selective, Adaptive, Web, BlackWhite, Gray) with ALL, id, label, from_id
 - [quantize.rs:Dither] enum (None, Diffusion, Pattern, Noise) with ALL, id, label, from_id
-- [quantize.rs:PaletteOptions] struct (colors, reduction, dither, dither_amount, transparency, matte) and Default impl
+- [quantize.rs:PaletteOptions] struct (colors, reduction, dither, dither_amount, transparency, matte, transparency_dither, transparency_dither_amount) and Default impl
 - [quantize.rs:Indexed] struct (width, height, palette, transparent, indices)
 - [quantize.rs:quantize] fn(rgba, width, height, o) -> Indexed
 - [quantize.rs:quantize_locked] fn(rgba, width, height, o, locked) -> Indexed
 - [quantize.rs:quantize_to] fn(rgba, width, height, o, palette) -> Indexed
-- [quantize.rs:nearest_entries] fn(rgba, o, palette) -> Vec<Option<usize>>
+- [quantize.rs:nearest_entries] pub fn nearest_entries(rgba: &[u8], width: u32, o: &PaletteOptions, palette: &[[u8; 3]], mut f: impl FnMut(Option<usize>))
+- [quantize.rs:clear_mask] pub fn clear_mask(rgba: &[u8], width: u32, o: &PaletteOptions) -> Vec<bool>
 - [quantize.rs:luma] pub(super) fn([r, g, b]) -> u8
 - [quantize.rs:web_safe] fn([u8; 3]) -> [u8; 3]
 - [tga.rs:DEPTHS] pub const [u8; 3] = [16, 24, 32]
@@ -108,8 +109,10 @@
 - [psd_type.rs:type_block] Falls back to [0.0; 4] bounds if xf.determinant().abs() <= 1e-12 or ink coordinates are non-finite.
 - [quantize.rs:quantize_locked] clamps palette size to 2..=256, reserves 1 entry for transparency when o.transparency is enabled and any pixel has alpha < 128, keeps at least 1 non-locked reduction slot (lock.len() + 1 < k), and forces Dither::None when distinct() produces an exact palette
 - [quantize.rs:quantize_to] truncates the fixed palette to at most 256 (or 255 when transparent pixels exist) and inserts the matte color if the palette is empty
-- [quantize.rs:finish] prunes unused palette entries, maps all transparent pixels to index 0 (transparent: Some(0) when any pixel is transparent), clamps dither_amount to 0..=100, and bounds error-diffusion row width by (width as usize).min(colors.len())
-- [quantize.rs:PaletteIndex::search] breaks equal-distance ties deterministically in favor of the smallest palette index (d == best.0 && n.index < best.1)
+- [quantize.rs:finish] prunes unused palette entries, maps all transparent pixels to index 0 (transparent: Some(0) and palette[0] = o.matte.unwrap_or([255; 3]) when any pixel is transparent), clamps dither_amount to 0..=100, and bounds error-diffusion row width by (width as usize).min(px.len()).max(1)
+- [quantize.rs:clear_mask] returns all false when !o.transparency; marks alpha == 0 transparent and alpha == 255 opaque; clamps transparency_dither_amount to 100 (falling back to Dither::None when 0 with Diffusion) using deterministic Bayer/noise thresholds
+- [quantize.rs:nearest_entries] emits None when palette is empty or clear_mask marks the pixel transparent, and Some(index) via PaletteIndex without dithering
+- [quantize.rs:PaletteIndex::search] uses linear scan for <= 12 entries (SCAN_CUTOFF) and a median-split k-d tree otherwise, breaking equal-distance ties deterministically in favor of the smallest palette index (d == best.0 && n.index < best.1)
 - [tga.rs:TgaOptions::check] restricts Targa depth to DEPTHS ([16, 24, 32])
 - [tga.rs:encode] rejects width or height > u16::MAX, zero dimensions, or buffer length != width * height * 4 via checked arithmetic, returning Err
 - [tiff.rs:write] rejects zero width/height, bits not in {1, 8}, samples == 0, buffer length != row_bytes * height, or total TIFF size/counts exceeding u32::MAX (4 GB)
@@ -130,6 +133,8 @@
 - [psd_type.rs:face] Reads the global font database via vectorcraft_text::FontDb::global().face_version to resolve font faces and glyph coverage.
 - [psd.rs:export] [psd.rs:Parts::draw] Mutates the passed Renderer via render_region_with and render_region_inks to rasterize merged and per-layer images.
 - [psd.rs:icc] Queries vectorcraft_color::cms::icc_bytes when embed_icc is enabled.
+- [quantize.rs:nearest_entries] Invokes caller-provided callback `mut f: impl FnMut(Option<usize>)` once per pixel.
+- [web.rs:to_transparent] [web.rs:lossy] [web.rs:sort] Mutate `ix: &mut Indexed` in place (`to_transparent` also invokes `mapped: impl Fn(usize) -> bool`).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-render`

@@ -1,14 +1,16 @@
 # crates/engine/src/cmd/draw2
 
 ## Overview
-`crates/engine/src/cmd/draw2` implements the 15 `path.*` interactive path-drawing and path-editing commands for `vectorcraft-engine`. `[commands.rs:specs]` registers the command specifications. `[common.rs:points_param]`, `[common.rs:samples_param]`, `[common.rs:size_pressure]`, `[common.rs:target_paths]`, `[common.rs:fill_targets]`, and `[common.rs:replace_with_pieces]` provide shared JSON parameter/bounds validation, pen-input extraction (`[common.rs:Sample]`, `[common.rs:PenRecord]`), target resolution, and document geometry helpers. `[anchors.rs:curvature]`, `[anchors.rs:curvature_edit]`, `[anchors.rs:remove_anchor]`, `[anchors.rs:remove_anchors]`, `[anchors.rs:convert_anchor]`, and `[anchors.rs:reshape_segment]` handle curvature and anchor/segment editing. `[cut.rs:split]`, `[cut.rs:knife]`, `[cut.rs:erase_region]`, and `[cut.rs:erase_segments]` implement path cutting and erasing while respecting clipping masks and stacking constraints. `[freehand.rs:freehand]`, `[freehand.rs:freehand_brushed]`, `[freehand.rs:blob]`, and `[quickpen.rs:quick_pen]` implement freehand/brush drawing, blob brush merging, and quick pen drawing. `[smooth.rs:smooth_region]` and `[smooth.rs:join_scrub]` provide path smoothing and scrub-based trim/join operations on in-memory `Session` paths and selections.
+`crates/engine/src/cmd/draw2` implements the 16 `path.*` interactive path-drawing and path-editing commands for `vectorcraft-engine`. `[commands.rs:specs]` registers the command specifications. `[common.rs:points_param]`, `[common.rs:samples_param]`, `[common.rs:size_profile]`, `[common.rs:target_paths]`, `[common.rs:fill_targets]`, and `[common.rs:replace_with_pieces]` provide shared JSON parameter/bounds validation, pen-input extraction (`[common.rs:Sample]`, `[common.rs:PenRecord]`), target resolution, and document geometry helpers. `[anchors.rs:curvature]`, `[anchors.rs:curvature_edit]`, `[anchors.rs:remove_anchor]`, `[anchors.rs:remove_anchors]`, `[anchors.rs:convert_anchor]`, and `[anchors.rs:reshape_segment]` handle curvature and anchor/segment editing. `[cut.rs:split]`, `[cut.rs:knife]`, `[cut.rs:erase_region]`, and `[cut.rs:erase_segments]` implement path cutting and erasing while respecting clipping masks and stacking constraints. `[freehand.rs:freehand]`, `[freehand.rs:freehand_brushed]`, `[freehand.rs:blob]`, `[quickpen.rs:quick_pen]`, and `[quickpen.rs:quick_pen_length]` implement freehand/brush drawing, blob brush merging, and quick pen drawing. `[smooth.rs:smooth_region]` and `[smooth.rs:join_scrub]` provide path smoothing and scrub-based trim/join operations on in-memory `Session` paths and selections.
 
 ## Interface
-- [commands.rs:specs] pub fn specs() -> Vec<CommandSpec> returning CommandSpec definitions for path.freehand, path.curvature, path.curvatureEdit, path.quickPen, path.removeAnchor, path.removeAnchors, path.convertAnchor, path.reshapeSegment, path.split, path.knife, path.eraseRegion, path.eraseSegments, path.smoothRegion, path.joinScrub, and path.blob
+- [commands.rs:specs] pub fn specs() -> Vec<CommandSpec> returning CommandSpec definitions for path.freehand, path.curvature, path.curvatureEdit, path.quickPen, path.quickPenLength, path.removeAnchor, path.removeAnchors, path.convertAnchor, path.reshapeSegment, path.split, path.knife, path.eraseRegion, path.eraseSegments, path.smoothRegion, path.joinScrub, and path.blob
 - [anchors.rs:curvature] pub(super) fn curvature(s: &mut Session, p: &Value) -> Result<Value>
 - [anchors.rs:curvature_edit] pub(super) fn curvature_edit(s: &mut Session, p: &Value) -> Result<Value>
 - [anchors.rs:remove_anchor] pub(super) fn remove_anchor(s: &mut Session, p: &Value) -> Result<Value>
 - [anchors.rs:remove_anchors] pub(super) fn remove_anchors(s: &mut Session, _: &Value) -> Result<Value>
+- [anchors.rs:following_anchors] pub(in crate::cmd) fn following_anchors(shape: &[(usize, bool)], removed: &[(usize, usize)]) -> BTreeSet<(usize, usize)>
+- [anchors.rs:remove_anchors_of] pub(in crate::cmd) fn remove_anchors_of(d: &mut Document, sel: &mut Selection, emptied: &mut Beside, id: NodeId, anchors: Vec<(usize, usize)>, curvature: bool) -> Result<bool>
 - [anchors.rs:convert_anchor] pub(super) fn convert_anchor(s: &mut Session, p: &Value) -> Result<Value>
 - [anchors.rs:reshape_segment] pub(super) fn reshape_segment(s: &mut Session, p: &Value) -> Result<Value>
 - [common.rs:Sample] pub(super) struct Sample with pub(super) pt: Point and private pen fields (pressure, tilt, rotation, wheel)
@@ -20,7 +22,7 @@
 - [common.rs:samples_param] pub(super) fn samples_param(p: &Value, key: &str, cmd: &str) -> Result<Vec<Sample>>
 - [common.rs:point_entry] pub(super) fn point_entry(v: &Value, cmd: &str) -> Result<Point>
 - [common.rs:ranged] pub(super) fn ranged(p: &Value, key: &str, default: f64, range: (f64, f64), cmd: &str) -> Result<f64>
-- [common.rs:size_pressure] pub(super) fn size_pressure(p: &Value, samples: &[Sample], cmd: &str) -> Result<Option<(PressureProfile, f64)>>
+- [common.rs:size_profile] pub(super) fn size_profile(p: &Value, samples: &[Sample], cmd: &str) -> Result<Option<(PressureProfile, f64)>>
 - [common.rs:pressure_region] pub(super) fn pressure_region(spine: &PathData, size: f64, variation: f64, prof: &PressureProfile) -> Result<PathData>
 - [common.rs:subpath_len] pub(super) fn subpath_len(sp: &SubPath) -> f64
 - [common.rs:within_input_bound] pub(super) fn within_input_bound(q: Point) -> bool
@@ -53,6 +55,7 @@
 - [freehand.rs:freehand_brushed] pub(crate) fn freehand_brushed(s: &mut Session, p: &Value, brush_name: Option<&str>) -> Result<Value> — freehand stroke creation, extension, connection, and section redrawing with optional brush application
 - [freehand.rs:blob] pub(super) fn blob(s: &mut Session, p: &Value) -> Result<Value> — command handler for "path.blob" (Blob Brush)
 - [quickpen.rs:quick_pen] pub(super) fn quick_pen(s: &mut Session, p: &Value) -> Result<Value> — command handler for "path.quickPen"
+- [quickpen.rs:quick_pen_length] pub(super) fn quick_pen_length(s: &mut Session, p: &Value) -> Result<Value> — command handler for "path.quickPenLength"
 - [smooth.rs:smooth_region] pub(super) fn smooth_region(s: &mut Session, p: &Value) -> Result<Value> (command "path.smoothRegion")
 - [smooth.rs:join_scrub] pub(super) fn join_scrub(s: &mut Session, p: &Value) -> Result<Value> (command "path.joinScrub")
 
@@ -98,12 +101,11 @@
 - [smooth.rs:join_scrub] Clamps `tolerance` to >= 0.0, returns `{"id": null}` when fewer than 2 qualifying open endpoints exist, and removes the second node from `Document` (`d.remove(idb)?`) when `ida != idb` and its `PathData` becomes empty.
 
 ## Side Effects
-- [cut.rs:split] Mutates Session document geometry, sibling nodes, stroke alignment, and anchor/node selection via `s.edit`
-- [cut.rs:knife] Mutates Session document nodes and selection via `s.edit` and `Beside` replacement
-- [cut.rs:apply_plan] Mutates Session ancestor node appearances (gradient pinning), path geometry or replacement nodes, and selection via `s.edit`
-- [freehand.rs:freehand_brushed] Mutates Session document paths, stroke pen records/brushes, and selection via `s.edit`, `insert_look`, and `s.select`
-- [freehand.rs:blob] Mutates Session document by inserting a new path (`insert_look`) or uniting into the topmost matching path and removing merged siblings (`s.edit`, `remove_each`)
-- [quickpen.rs:quick_pen] Mutates Session document and selection by adding a new path (`add_look`) or updating an existing subpath (`s.edit`)
+- [anchors.rs:curvature], [anchors.rs:curvature_edit], [anchors.rs:remove_anchor], [anchors.rs:remove_anchors], [anchors.rs:remove_anchors_of], [anchors.rs:convert_anchor], & [anchors.rs:reshape_segment] Mutate `Document` path geometry (`PathData`, clearing `live`), remove emptied paths via `Beside`, and update node/anchor/segment selections via `s.edit` / `add_look`.
+- [cut.rs:split], [cut.rs:knife], & [cut.rs:apply_plan] Mutate `Session` document geometry, ancestor unplaced-gradient appearances, sibling nodes (`Beside`), stroke alignment, and anchor/node selection via `s.edit`.
+- [freehand.rs:freehand_brushed] & [freehand.rs:blob] Mutate `Session` document paths, stroke pen records/brushes, and selection via `s.edit`, `insert_look`, `remove_each`, and `s.select` (temporarily overriding `s.draw_mode` for preview strokes).
+- [quickpen.rs:quick_pen] & [quickpen.rs:quick_pen_length] Mutate `Session` document and selection by adding a new path (`add_look`) or updating an existing subpath (`s.edit`).
+- [smooth.rs:smooth_region] & [smooth.rs:join_scrub] Mutate `Document` path geometry, remove emptied nodes (`d.remove`), and update `Selection` (`sel.anchors`, `sel.segments`, `sel.set`) via `s.edit`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

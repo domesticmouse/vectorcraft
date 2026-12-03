@@ -3,14 +3,14 @@
 ## Overview
 `crates/text/src` organizes the `vectorcraft-text` crate around `#![forbid(unsafe_code)]` (`lib.rs`) and three major subsystems plus supporting utilities:
 
-- **Font database, discovery, and glyph resources (`fontdb.rs`, `fontdb/`, `fontconfig.rs`, `suitcase.rs`, `craft_fonts.rs`, `embed.rs`, `bitmap.rs`, `colr.rs`, `svg_glyph.rs`)**: `FontDb` manages system/user font scanning (including Unix fontconfig XML directory discovery in `fontconfig.rs` and macOS resource-fork SFNT extraction in `suitcase.rs`), SFNT parsing, variable-font instancing, OpenType GSUB/alternate inspection (`alternates.rs`), recently-added tracking (`added.rs`), composite font lending/splitting (`composite.rs`), bundled/on-demand `craft-fonts` selection (`craft_fonts.rs`), license-aware font subsetting and `cmap`/SFNT serialization (`embed.rs`), and bounded caches for outlines, PNG bitmap strikes (`sbix`/`CBDT`), COLR v0/v1 colour glyphs with fallback rasterization (`colr.rs`), and registered OpenType SVG glyph readers (`svg_glyph.rs`).
+- **Font database, discovery, and glyph resources (`fontdb.rs`, `fontdb/`, `suitcase.rs`, `craft_fonts.rs`, `file_font.rs`, `embed.rs`, `bitmap.rs`, `colr.rs`, `svg_glyph.rs`)**: `FontDb` manages system/user font cataloging and on-demand loading (via `craft::font_catalog` and `fontdb/installed.rs`) plus macOS resource-fork SFNT extraction (`suitcase.rs`), SFNT parsing, variable-font instancing, OpenType GSUB/alternate inspection (`alternates.rs`), recently-added tracking (`added.rs`), composite font lending/splitting (`composite.rs`), bundled/on-demand `craft-fonts` selection (`craft_fonts.rs`), TrueType synthesis for missing-font file glyphs (`file_font.rs`), license-aware font subsetting and `cmap`/SFNT serialization (`embed.rs`), and bounded caches for outlines, PNG bitmap strikes (`sbix`/`CBDT`), COLR v0/v1 colour glyphs with fallback rasterization (`colr.rs`), and registered OpenType SVG glyph readers (`svg_glyph.rs`).
 - **Shaping, OpenType features, and script rules (`shape.rs`, `features.rs`, `context_alternates.rs`, `harakat.rs`, `hyphen.rs`, `hyphen/`, `justify.rs`, `kashida.rs`)**: Resolves OpenType features and contextual alternate candidates (`features.rs`, `context_alternates.rs`), coalesces/splits style runs while preserving diacritic/GDEF mark cluster ownership (`harakat.rs`), shapes runs with optical kerning, vertical/Kinsoku/repeat-mark/unspaced-script handling, and `tsume`/ink-box adjustment (`shape.rs`), plans hyphenation across English, 11 bundled Indic pattern sets (`indic.rs`), 7 `craft-proof` languages (`proof.rs`), and user exceptions (`hyphen.rs`), and computes word/letter/glyph justification (`justify.rs`) and Arabic cursive kashida insertion (`kashida.rs`).
 - **Layout, composition, caching, and threading (`lib.rs`, `layout.rs`, `layout/`, `composer.rs`, `kept.rs`, `thread.rs`)**: Provides Knuth-Plass total-fit line composition (`composer.rs`), UAX #9 bidi resolution (`bidi.rs`), line breaking (`breaking.rs`), multi-region/area/path/vertical/CJK/warichu/ruby/fitted text layout (`layout/`, `layout.rs`), `TextLayout` caret/selection/hit-testing geometry and pixel snapping (`lib.rs`), a frame- and memory-bounded layout cache (`kept.rs`), and multi-frame threaded story merging and distribution (`thread.rs`).
 - **Editing and outline matching (`edit.rs`, `retype.rs`)**: Implements rich-text `TextRun` normalization, splicing, styling, and cluster/word navigation (`edit.rs`), as well as `RetypeIndex` glyph outline indexing, contour clustering, exact similarity-transform matching, budgeted tolerance-based near matching, and fill-equivalence verification (`retype.rs`).
 
 ## Interface
 - [lib.rs:mod] Public modules: craft_fonts, edit, embed, hyphen, retype, thread, and test_fonts (under #[cfg(any(test, feature = "test-fonts"))]).
-- [lib.rs:GlyphImage] Re-exports crate-root API from bitmap (GlyphImage), context_alternates, craft_fonts, features, fontdb, hyphen, kept, layout, shape, svg_glyph, and vectorcraft_doc (TextObject, AreaFit, FirstBaseline, TextFlow, VerticalAlign, Composer).
+- [lib.rs:GlyphImage] Re-exports crate-root API from bitmap (GlyphImage), context_alternates, craft_fonts, features, file_font, fontdb, hyphen, kept, layout, shape, svg_glyph, and vectorcraft_doc (TextObject, AreaFit, FirstBaseline, TextFlow, VerticalAlign, Composer).
 - [lib.rs:LayoutOptions] pub struct LayoutOptions (with Default): rows, columns, gutter, row_gutter, inset, first_baseline, first_baseline_min, vertical_align, flow, fit, composer, features.
 - [lib.rs:PositionedGlyph] pub struct PositionedGlyph with methods caret_offset, placed_image, placed_image_node, and placed_colour.
 - [lib.rs:GlyphBend] pub struct GlyphBend { pub s: f64, pub step: f64, pub advance: f64, pub rise: f64 }.
@@ -40,8 +40,8 @@
 - [svg_glyph.rs:has_svg_glyphs] pub(crate) fn has_svg_glyphs(font: &skrifa::FontRef<'_>) -> bool.
 - [svg_glyph.rs:has_document] pub(crate) fn has_document(font: &skrifa::FontRef<'_>, gid: u32) -> bool.
 - [svg_glyph.rs:svg_glyph] pub(crate) fn svg_glyph(font: &skrifa::FontRef<'_>, gid: u32, upem: f64, fill: Color, stroke: Option<Color>) -> (Option<Arc<Node>>, bool).
-- [fontdb.rs:FontDb] pub struct FontDb.
-- [fontdb.rs:RecentlyAdded] Re-exports public/crate types and functions from added, alternates, build, composite, dirs, face, glyph_pen, gsub, names, scan, stylistic_sets, traits, and wanted submodules.
+- [fontdb.rs:MAX_FILE_FACES] pub const MAX_FILE_FACES: usize = 4096; [fontdb.rs:FileFaces] pub(super) struct FileFaces; [fontdb.rs:FontDb] pub struct FontDb.
+- [fontdb.rs:RecentlyAdded] Re-exports public/crate types and functions from added, alternates, build, composite, dirs, face, glyph_pen, gsub, installed, names, scan, stylistic_sets, traits, and wanted submodules.
 - [fontdb/added.rs:RECENTLY_ADDED_WITHIN] pub const RECENTLY_ADDED_WITHIN: Duration = 30 days.
 - [fontdb/added.rs:RecentlyAdded] pub struct RecentlyAdded { pub families: Vec<String>, pub recheck_at: Option<SystemTime> }.
 - [fontdb/added.rs:FontDb::recently_added] pub fn recently_added(&self, now: SystemTime) -> RecentlyAdded.
@@ -54,22 +54,20 @@
 - [fontdb/alternates.rs:FontFace::glyph_count] pub fn glyph_count(&self) -> u32.
 - [fontdb/alternates.rs:FontFace::draws] pub fn draws(&self, choice: &GlyphChoice, c: char) -> bool.
 - [fontdb/alternates.rs:FontFace::choice] pub fn choice(&self, c: char, gid: u32) -> GlyphChoice.
-- [fontconfig.rs:Places] pub(crate) struct Places { pub home: Option<PathBuf>, pub data_home: Option<PathBuf>, pub config_home: Option<PathBuf> }.
-- [fontconfig.rs:font_dirs] pub(crate) fn font_dirs(root: &Path, places: &Places) -> Vec<PathBuf>.
-- [fontconfig.rs:root] pub(crate) fn root() -> PathBuf.
 - [suitcase.rs:sfnt_resources] pub(crate) fn sfnt_resources(fork: &[u8]) -> Vec<&[u8]>.
 - [suitcase.rs:read_fonts] pub(crate) fn read_fonts(path: &Path) -> Vec<Vec<u8>>.
+- [suitcase.rs:read_fonts_within] #[cfg(not(target_arch = "wasm32"))] pub(crate) fn read_fonts_within(path: &Path, max_len: u64) -> (Vec<Vec<u8>>, u64, bool).
 - [suitcase.rs:is_suitcase] pub(crate) fn is_suitcase(path: &Path) -> bool.
 - [suitcase.rs:fork_len] pub(crate) fn fork_len(path: &Path) -> u64.
 - [suitcase.rs:fork_of] #[cfg(test)] pub(crate) fn fork_of(fonts: &[Vec<u8>]) -> Vec<u8>.
-- [craft_fonts.rs:CraftFont] pub struct CraftFont { pub family: &'static str, pub style: &'static str, pub scripts: &'static [&'static str], pub bytes: &'static [u8] } (with pub fn is_japanese, is_arabic, is_thai, is_georgian, is_mincho, is_gothic, is_bold).
-- [craft_fonts.rs:WebFont] pub struct WebFont { pub family: &'static str, pub style: &'static str, pub startup: bool, pub demand: bool, pub scripts: &'static [&'static str], pub url: &'static str, pub integrity: &'static str }.
-- [craft_fonts.rs:japanese_document_fonts] pub fn japanese_document_fonts() -> Vec<&'static CraftFont>.
-- [craft_fonts.rs:document_fonts] pub fn document_fonts() -> Vec<&'static CraftFont>.
-- [craft_fonts.rs:georgian_ui_fonts] pub fn georgian_ui_fonts() -> Vec<&'static CraftFont>.
-- [craft_fonts.rs:japanese_ui_fonts] pub fn japanese_ui_fonts(bold: bool) -> Vec<&'static CraftFont>.
-- [craft_fonts.rs:demand_script] pub fn demand_script(c: char) -> Option<&'static str>.
-- [craft_fonts.rs:demand_fonts] pub fn demand_fonts(fonts: &[WebFont], chars: impl IntoIterator<Item = char>) -> Vec<usize>.
+- [craft_fonts.rs:EmbeddedFace] Re-exports craft_fonts_build::EmbeddedFace (and craft_fonts_build::ServedFace on wasm32); [craft_fonts.rs:CRAFT_FONTS] pub static CRAFT_FONTS: &[EmbeddedFace]; [craft_fonts.rs:SERVED_FONTS] #[cfg(target_arch = "wasm32")] pub static SERVED_FONTS: &[ServedFace].
+- [craft_fonts.rs:WebFont] pub struct WebFont { pub family: &'static str, pub style: &'static str, pub startup: bool, pub demand: bool, pub scripts: &'static [&'static str], pub url: &'static str, pub integrity: &'static str }; [craft_fonts.rs:WEB_FONTS] pub static WEB_FONTS: &[WebFont].
+- [craft_fonts.rs:japanese_document_fonts] pub fn japanese_document_fonts() -> Vec<&'static EmbeddedFace>.
+- [craft_fonts.rs:document_fonts] pub fn document_fonts() -> Vec<&'static EmbeddedFace>.
+- [craft_fonts.rs:japanese_ui_fonts] pub fn japanese_ui_fonts(bold: bool) -> Vec<&'static EmbeddedFace>.
+- [file_font.rs:FILE_FONT_UPEM] pub const FILE_FONT_UPEM: u16 = 2000; [file_font.rs:MAX_FILE_GLYPHS] pub const MAX_FILE_GLYPHS: usize = 65_534.
+- [file_font.rs:FileGlyph] pub struct FileGlyph { pub ch: char, pub outline: BezPath, pub advance: f64 }; [file_font.rs:FileFontInfo] pub struct FileFontInfo { pub family: String, pub style: String, pub postscript: String, pub ascent: f64, pub descent: f64, pub fs_type: Option<u16> }.
+- [file_font.rs:build_file_font] pub fn build_file_font(info: &FileFontInfo, glyphs: &[FileGlyph]) -> Option<Vec<u8>>; [file_font.rs:name_table] pub(crate) fn name_table(records: &[(u16, &str)]) -> Option<Vec<u8>>.
 - [embed.rs:Embedding] pub enum Embedding { Subset, Whole, Forbidden } with pub fn from_fs_type(fs: u16) -> Self.
 - [embed.rs:EmbeddedFont] pub struct EmbeddedFont { pub data: Vec<u8>, pub cff: bool, pub subset: bool }.
 - [embed.rs:FontFace::embedding] pub fn embedding(&self) -> Embedding.
@@ -173,9 +171,9 @@
 - [retype.rs:MAX_FACES] pub const MAX_FACES: usize = 96; [retype.rs:MAX_GLYPHS_PER_FACE] pub const MAX_GLYPHS_PER_FACE: usize = 65_536; [retype.rs:MAX_GLYPHS] pub const MAX_GLYPHS: usize = 262_144; [retype.rs:MAX_ELEMENTS] pub const MAX_ELEMENTS: usize = 4096; [retype.rs:MAX_CANDIDATES] pub const MAX_CANDIDATES: usize = 16; [retype.rs:MAX_TOLERANCE] pub const MAX_TOLERANCE: f64 = 0.05; [retype.rs:MAX_NEAR_KEYS] pub const MAX_NEAR_KEYS: usize = 1024.
 - [retype.rs:GlyphMatch] pub struct GlyphMatch (with face, gid, ch, scale, angle, origin, residual, exact, contours, alts, alt_residuals, pose_residual, score, poses).
 - [retype.rs:Pose] pub struct Pose (with scale, angle, origin).
-- [retype.rs:RetypeIndex] pub struct RetypeIndex (with build, build_near, painted_agrees, faces, len, is_empty, matches, all_matches, matches_either_way, near_matches).
+- [retype.rs:RetypeIndex] pub struct RetypeIndex (with build, build_near, build_unloaded, build_unloaded_near, painted_agrees, faces, len, is_empty, matches, all_matches, matches_either_way, near_matches, near_matches_in).
 - [retype.rs:NearKey] pub struct NearKey (with contours, compact); [retype.rs:near_key] pub fn near_key(path: &BezPath) -> Option<NearKey>.
-- [retype.rs:clusters] pub fn clusters(path: &BezPath) -> Vec<BezPath>; [retype.rs:parts_paint_alike] pub fn parts_paint_alike(shape: &BezPath, parts: &[BezPath], nonzero: bool, tolerance: f64) -> bool; [retype.rs:shape_key] pub fn shape_key(path: &BezPath) -> Option<u64>.
+- [retype.rs:clusters] pub fn clusters(path: &BezPath) -> Vec<BezPath>; [retype.rs:encoded_glyphs] pub fn encoded_glyphs(face: &FontFace) -> usize; [retype.rs:is_combining_mark] pub fn is_combining_mark(c: char) -> bool; [retype.rs:parts_paint_alike] pub fn parts_paint_alike(shape: &BezPath, parts: &[BezPath], nonzero: bool, tolerance: f64) -> bool; [retype.rs:shape_key] pub fn shape_key(path: &BezPath) -> Option<u64>; [retype.rs:is_plain] pub fn is_plain(path: &BezPath) -> bool.
 
 ### Subdirectories
 - [fontdb](./fontdb/README.md) — `crates/text/src/fontdb` implements `vectorcraft-text`'s font database, system/user font scanning and SFNT/suitcase header parsing, `FontFace` metrics and OpenType GSUB/stylistic-set/alternate inspection, variable-font instancing, composite font lending and run splitting, glyph outline/image/colour caching, and missing-font candidate matching.
@@ -208,16 +206,12 @@
 - [fontdb/alternates.rs:FontFace::draws] Validates choice.ch == c && choice.version == self.version && choice.gid < self.glyph_count() && choice.font == self.postscript_name().
 - [fontdb/build.rs:make_face] Clamps upem to at least 1, falls back cap_height (0.72 * ascent) and x_height (0.5 * ascent) when missing or non-positive, and rejects non-finite or non-positive decoration metrics.
 - [fontdb/build.rs:style_weight] Clamps W0–W9 style weights to >= 100.0 and defaults unrecognized style names to 400.0.
-- [fontconfig.rs:Reader::file] Enforces MAX_DEPTH (8), MAX_FILES (512, deduplicated via HashSet to prevent include cycles), MAX_FILE_BYTES (1 MiB, regular files only), and MAX_DIRS (256, deduplicated in order); in directories only reads sorted entries starting with an ASCII digit and ending with .conf.
-- [fontconfig.rs:Places::resolve] Resolves ~ only for current user (~ or ~/...), rejects relative <dir> paths without prefix="xdg" or prefix="relative", and filters out non-absolute results.
-- [fontconfig.rs:root] Accepts FONTCONFIG_FILE or FONTCONFIG_PATH only when absolute, defaulting to /etc/fonts/fonts.conf.
 - [suitcase.rs:collect] Caps resource fork parsing at MAX_TYPES (1 << 12), MAX_FONTS (256), and MAX_FORK (256 << 20 bytes) using checked arithmetic and slice .get, stopping cleanly on malformed headers or cap limits without panicking.
 - [suitcase.rs:is_suitcase] Returns true only on macOS (cfg!(target_os = "macos")) when path is a regular file with an empty data fork (len() == 0) and fork_len(path) > 0; returns false on other platforms.
-- [craft_fonts.rs:CraftFont::is_bold] Treats a style as bold iff crate::style_weight(self.style) >= 600.0.
-- [craft_fonts.rs:document_fonts_from] Returns craft-fonts faces in non-overlapping group order: Japanese (Mincho before non-Mincho, regular before bold via japanese_document_fonts_from), then Arabic, then Thai, then Georgian, then remaining faces in manifest order.
-- [craft_fonts.rs:japanese_ui_fonts] Filters for "Jpan" script and orders Gothic families first, then faces whose is_bold() matches bold.
-- [craft_fonts.rs:demand_script] Maps only Hangul blocks (U+1100..=U+11FF, U+3130..=U+318F, U+A960..=U+A97F, U+AC00..=U+D7FF, U+FFA0..=U+FFDC) to "Hang" and Devanagari/Vedic blocks (U+0900..=U+097F, U+1CD0..=U+1CFF, U+A8E0..=U+A8FF, U+11B00..=U+11B5F) to "Deva".
-- [craft_fonts.rs:demand_fonts] Returns unique indices in fonts slice order where f.demand is true and f.scripts matches any script returned by demand_script for chars.
+- [craft_fonts.rs:is_bold] Treats an `EmbeddedFace` as bold iff `f.weight() >= 600`.
+- [craft_fonts.rs:document_fonts_from] Returns `CRAFT_FONTS` faces in non-overlapping group order: Japanese (Mincho before non-Mincho, regular before bold via `japanese_document_fonts_from`), then Arabic, Thai, Georgian, then remaining faces in manifest order, excluding `role == Some(craft_fonts_build::TAB_ROLE)`.
+- [craft_fonts.rs:japanese_ui_fonts] Filters for `"Jpan"` script and orders Gothic families first, then faces whose `is_bold()` matches `bold`.
+- [file_font.rs:build_file_font] Keeps only the first glyph per `ch`, caps total glyphs at `MAX_FILE_GLYPHS` (65_534), drops outlines exceeding `MAX_COORD` (30_000.0 font units) or failing conversion, returns `None` if no glyph can be written, and uses `FILE_FONT_UPEM` (2000) with `ACCURACY` (0.5 font units) for cubic-to-quadratic curve conversion.
 - [embed.rs:Embedding::from_fs_type] Maps OS/2 fsType bit 9 (0x0200) or restricted bit 1 (0x0002) without preview/editable bits (0x000c == 0) to Forbidden, bit 8 (0x0100) to Whole, and otherwise Subset.
 - [embed.rs:FontFace::embed] Returns None for Forbidden fonts or when subsetting fails on a variable-font named instance; falls back to whole-face sfnt only for non-instanced fonts.
 - [embed.rs:subset] Excludes glyph 0 (.notdef), sorts and deduplicates codepoints, and updates OS/2 first/last char range (bytes 64..68, clamped to u16::MAX).
@@ -316,18 +310,14 @@
 
 ## Side Effects
 - [fontdb.rs:NEXT_ID] Defines global atomic counter static NEXT_ID: AtomicU32.
-- [fontdb.rs:modified] Queries filesystem metadata (std::fs::metadata) for font directory/file modification timestamps on non-wasm32 targets.
 - [fontdb/added.rs:FontDb::recently_added] Calls read_catalog(), triggering system font cataloging via ensure_catalog() if not yet initialized.
 - [fontdb/alternates.rs:FontFace::unencoded_glyphs] Lazily initializes FontFace::unencoded (and FontFace::name_owner initializes FontFace::named_chars) OnceLock caches.
 - [fontdb/build.rs:make_face] Atomically increments the global NEXT_ID counter (AtomicU64::fetch_add).
 - [fontdb/composite.rs:LENT] Thread-local RefCell<Vec<Loan>> mutated by FontDb::lend and LentCompositeFonts::drop, paired with global atomic NEXT_LOAN increments.
 - [fontdb/composite.rs:FontDb::set_composite_font] Mutates self.composites RwLock, calls self.changed() (clearing family_cache/canonical_cache and incrementing self.generation), and calls test_fonts::font_change() under test/feature builds (same for remove_composite_font).
 - [fontdb/composite.rs:FontDb::custom_lookup] Mutates self.custom_classes Mutex cache.
-- [fontconfig.rs:Reader::file] Performs filesystem reads via std::fs::read_dir, std::fs::metadata, and std::fs::read_to_string.
-- [fontconfig.rs:root] Reads FONTCONFIG_FILE and FONTCONFIG_PATH environment variables via std::env::var_os.
-- [suitcase.rs:is_suitcase] Reads filesystem metadata for path and (on macOS via [suitcase.rs:fork_len]) path.join("..namedfork/rsrc").
 - [suitcase.rs:read_fonts] On macOS, opens and reads path.join("..namedfork/rsrc") from the filesystem up to MAX_FORK bytes.
-- [craft_fonts.rs:include!] Reads compile-time OUT_DIR env var and embeds generated static CRAFT_FONTS / font metadata from OUT_DIR/craft_fonts.rs into the binary.
+- [craft_fonts.rs:include!] Reads compile-time OUT_DIR env var and embeds generated static `CRAFT_FONTS` (`$OUT_DIR/craft_fonts.rs`), `WEB_FONTS` (`$OUT_DIR/web_fonts.rs`), and on `wasm32` `SERVED_FONTS` (`$OUT_DIR/craft_fonts_served.rs`).
 - [svg_glyph.rs:set_svg_glyph_reader] Mutates process-global static READER: OnceLock<SvgGlyphReader> (read by [svg_glyph.rs:svg_glyph]).
 - [shape.rs:unspaced_word_breaks] Lazily initializes a function-local static LazyLock<icu_segmenter::LineSegmenterBorrowed<'static>> when text contains Thai, Lao, Khmer, or Myanmar characters.
 - [shape.rs:run_face] Populates OnceCell entries in faces: &RunFaces via db.style_face(st).

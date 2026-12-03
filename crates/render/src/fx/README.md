@@ -27,6 +27,8 @@
 - [bounds.rs:path_cull_bounds] pub(crate) fn path_cull_bounds(symbols: &SymbolBoxes, n: &Node, visual: impl FnOnce() -> Option<Rect>) -> Option<Option<Rect>>: fast-path cull bounds for plain Path/Compound nodes without fx.
 - [bounds.rs:three_d_art_bounds] pub(crate) fn three_d_art_bounds(symbols: &SymbolBoxes, art: &Node) -> Option<Rect>: bounds of 3D-effect art without outer raster effects.
 - [bounds.rs:with_own_raster_reach] pub(crate) fn with_own_raster_reach(symbols: &SymbolBoxes, n: &Node, b: Rect) -> Rect: expands bounds by outer_effects raster spread.
+- [bounds.rs:drawn_box] pub(super) fn drawn_box(g: &BezPath, dots: bool) -> Option<Rect>
+- [bounds.rs:dotted] pub(super) fn dotted(s: &vectorcraft_doc::StrokeLayer) -> bool
 - [bounds.rs:node_bezpath] pub(super) fn node_bezpath(n: &Node) -> Option<BezPath>: extracts BezPath for Path or Compound nodes.
 - [bounds.rs:apply] pub(super) fn apply(effects: &[Effect], bp: &BezPath, ctx: &GeomContext) -> BezPath: applies geometry effects to a BezPath.
 - [bounds.rs:apply_carrying] pub(super) fn apply_carrying(effects: &[Effect], bp: &BezPath, ctx: &GeomContext) -> (BezPath, effects::Carry): applies geometry effects while tracking gradient carry.
@@ -53,7 +55,8 @@
 - [pixels.rs:Renderer::raster_inputs] pub(crate) fn raster_inputs(&mut self, f: &Frame, n: &Node, reads: Reads) -> Inputs
 - [pixels.rs:Renderer::doc_inputs] pub(super) fn doc_inputs(&mut self, doc: &Document) -> Arc<DocInputs>
 - [pixels.rs:Renderer::trim_fx_rasters] pub(super) fn trim_fx_rasters(&mut self, budget: usize)
-- [pixels.rs:Renderer::with_filters] pub(super) fn with_filters(&mut self, ctx: &mut RenderContext, f: &Frame, reach: Rect, blur: f64, composite: Option<(vectorcraft_doc::color::BlendMode, f32)>, draw: impl FnOnce(&mut Self, &mut RenderContext, &Frame, Option<(vectorcraft_doc::color::BlendMode, f32)>))
+- [pixels.rs:FilterReach] pub(super) enum FilterReach { Clipped(Rect), Spreads(Rect) }
+- [pixels.rs:Renderer::with_filters] pub(super) fn with_filters(&mut self, ctx: &mut RenderContext, f: &Frame, reach: FilterReach, blur: f64, composite: Option<(vectorcraft_doc::color::BlendMode, f32)>, draw: impl FnOnce(&mut Self, &mut RenderContext, &Frame, Option<(vectorcraft_doc::color::BlendMode, f32)>))
 - [pixels.rs:Renderer::paint_items] pub(super) fn paint_items(&mut self, ctx: &mut RenderContext, f: &Frame, n: &Node, g: &BezPath, rule: FillRule, gctx: &GeomContext, mut cache: Option<&mut Vec<Option<ItemGeom>>>)
 - [placement.rs:pinned_appearance_for_geometry_edit] pub fn pinned_appearance_for_geometry_edit(doc: &Document, n: &Node) -> Option<Appearance>
 - [predicates.rs:has_fx] pub(crate) fn has_fx(n: &Node) -> bool
@@ -134,7 +137,8 @@
 - [renderer.rs:Renderer::charge_fx_instance] Symbol instances with object-level effects are charged against self.symbol_nodes via vectorcraft_doc::charge_symbol_art to prevent unbounded nested symbol expansion.
 - [renderer.rs:Renderer::measured_fx_art] Measured evaluated art is only inserted into self.measured when self.measured_bytes + bytes <= self.measured_budget.
 - [renderer.rs:Renderer::make_fx_art] Strips mask, resets opacity to 1.0, blend to Default, and isolate to false, forces Knockout::Off on non-containers, drops 3D item effects when 3D art construction produced nothing on a non-container (preventing recursive re-evaluation), retains only geometry effects on Path/Compound nodes, and sweeps dead weak entries from self.three_d_bounds when len >= (2 * self.three_d_kept).max(1024).
-- [renderer.rs:Renderer::raster_fx] Caps Rasterize effects to the last MAX_RASTERIZE occurrences, resolves ppi: None against doc_raster_ppi(f.doc), splits the effect stack around the last Rasterize effect, and disables outer caching when an inner Rasterize exceeds image_size limits.
+- [renderer.rs:Renderer::draw_object_fx_art] Evaluates `PlacedDocument` nodes via `draw_crossed_placed` when `crosses_placed(f)` holds without geometry/revolve/solid/pathfinder/crop-marks/halftone effects; returns early if `charge_fx_instance` fails; suppresses outer raster effects for crop marks or halftone.
+- [renderer.rs:Renderer::raster_fx] Returns early without painting when `!rfx.is_empty() && f.reject_patch()`; caps Rasterize effects to the last MAX_RASTERIZE occurrences, resolves ppi: None against doc_raster_ppi(f.doc), splits the effect stack around the last Rasterize effect, and disables outer caching when an inner Rasterize exceeds image_size limits.
 - [renderer.rs:Renderer::raster_fx] Builds below-content shadows/outer glows first-to-last (accumulating stacked reach and crop intersection over), draws them in reverse order (last lowest), renders blurred/feathered/pixel-filtered content via pixel_content, and clips InnerGlow layers to content.outline with blend layers pushed outside clip layers.
 
 ## Side Effects
@@ -143,7 +147,7 @@
 - [pixels.rs:doc_inputs] Reads vectorcraft_color::cms::active() and caches DocInputs in self.doc_inputs.
 - [pixels.rs:raster_inputs] Reads vectorcraft_text::layout_inputs(), effects::plugin_revision(), and crate::images::store().added() (when reads.images && f.opts.kept_images_only).
 - [pixels.rs:rasterize_image] Increments test-only thread-local RASTERIZED under #[cfg(test)].
-- [pixels.rs:with_filters] Mutates self.stats and pushes/pops layers and draws pixmaps onto ctx.
+- [pixels.rs:with_filters] Mutates self.stats (`view_sized`, `moved`, `previewed`) or calls `self.note_view_sized_clip`, and pushes/pops layers and draws pixmaps onto ctx.
 - [raster.rs:RASTERIZED] Test-only thread_local! Cell<u64> counter mutated during rasterization tests.
 - [raster.rs:draw_scaled] Mutates RenderContext transform, paint transform, paint, and fills rect.
 - [raster.rs:draw_placed] Mutates RenderContext transform, paint transform, paint, and fills rect.

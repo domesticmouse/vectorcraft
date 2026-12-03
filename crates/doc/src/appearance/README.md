@@ -6,7 +6,7 @@ The `crates/doc/src/appearance` module defines the serializable data model and g
 `stroke_style.rs` and `profile.rs` model stroke styling attributes and along-path parameterizations. `stroke_style.rs` defines caps, joins, alignments, dash patterns (`Dash`), and built-in/custom `Arrowhead` definitions with bounded geometry validation for user-defined outlines (`CustomArrowhead`). `profile.rs` provides variable-width curves (`WidthProfile` using Fritsch–Carlson monotone cubic Hermite interpolation with step discontinuities and built-in `ProfilePreset`s) as well as tablet input curves (`PressureProfile` for pressure/tilt/wheel and `AngleProfile` for unwrapped bearing/rotation) with bounded Douglas–Peucker simplification, reversal, and path-extension operations.
 
 ## Interface
-- [layers.rs:Effect] Serializable live effect entry (`id`, `params`, `visible`) in an appearance stack
+- [layers.rs:Effect] Serializable live effect entry (`id`, `params`, `visible`) in an appearance stack with `gives_image_shape`
 - [layers.rs:FillLayer] Fill appearance layer struct with `FillLayer::new(paint: Paint) -> Self`
 - [layers.rs:StrokeLayer] Stroke appearance layer struct with `LEAST_ARROW_WEIGHT`, `new`, `arrow_weight`, `head_reach`, `arrow_reach`, `profile_max`, `body`, `side_reach`, `reach`, `paint_bounds`, and `path_gradient`
 - [layers.rs:StrokeGradientMode] Stroke gradient layout enum (`Within`, `Along`, `Across`) with `ALL`, `name`, and `parse`
@@ -21,10 +21,11 @@ The `crates/doc/src/appearance` module defines the serializable data model and g
 - [stroke_style.rs:StrokeAlign] Stroke alignment enum (`Center`, `Inside`, `Outside`)
 - [stroke_style.rs:Dash] Dash pattern struct (`pattern`, `offset`, `align_corners`) with `is_dashed` and `scale`
 - [stroke_style.rs:CustomArrowhead] Custom arrowhead outline (`name`, `path`, `stop`) with `MAX_ANCHORS`, `MAX_UNITS`, `new`, `with_stop`, `fits`, `reach`, `half_width`, and `stop`
-- [stroke_style.rs:Arrowhead] Built-in (41 variants in `ALL`) and `Custom(Arc<CustomArrowhead>)` arrowhead enum with `reach`, `half_width`, `length`, `name`, and `label`
+- [stroke_style.rs:Arrowhead] Built-in (42 variants in `ALL`) and `Custom(Arc<CustomArrowhead>)` arrowhead enum with `reach`, `half_width`, `length`, `name`, and `label`
 - [stroke_style.rs:ArrowAlign] Arrowhead end-placement enum (`Extend`, `Tip`)
 
 ## Invariants
+- [layers.rs:Effect::gives_image_shape] Returns `true` only when `visible` is `true` and `id` is `convertToShape.rectangle`, `convertToShape.roundedRectangle`, `convertToShape.ellipse`, or `path.outlineObject`
 - [layers.rs:StrokeLayer::arrow_weight] Arrowhead weight is clamped to at least `StrokeLayer::LEAST_ARROW_WEIGHT` (`0.25` pt)
 - [layers.rs:StrokeLayer::body] `StrokeAlign::Inside` and `StrokeAlign::Outside` only shift the stroke to one side when `closed == true`; open paths fall back to centered `(width / 2.0, None)`
 - [layers.rs:StrokeLayer::profile_max] Falls back to `1.0` when `profile` is absent or empty and clamps the factor to `>= 0.0`

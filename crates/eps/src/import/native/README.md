@@ -21,6 +21,7 @@ The `crates/eps/src/import/native` component implements the native Illustrator/E
 - [build.rs:READ_AFRESH] #[cfg(test)] pub(crate) thread-local Cell<bool> disabling ReadText caching on the current thread
 - [build.rs:build_from] pub(super) fn building a Document and notes from an already-parsed Structure
 - [build.rs:build_weighing] pub(super) fn performing slot filling, unread-object replacement, wrap resolution, envelope settling, page comparison, variable binding, and placed-document conversion
+- [build.rs:placed_documents] pub(in crate::import) fn placed_documents(doc: &mut Document, pages: &[ai::PlacedPage], eps: &[ai::PlacedEps]) -> bool
 - [build.rs:MAX_WRAP_WORK] pub(crate) const usize = 2_000_000 bounding total text-wrap anchor work
 - [build.rs:reid_page_art] pub(super) fn reid_page_art(doc: &mut Document, source: &Node) -> Node
 - [build.rs:scale_document] pub(crate) fn scale_document(doc: &mut Document, k: f64, styles: bool)
@@ -49,13 +50,22 @@ The `crates/eps/src/import/native` component implements the native Illustrator/E
 - [layers.rs:layered] pub(in super::super) fn layered(ps: &[u8], visible: Imported, trust: bool, illustrator: bool, ai_file: bool, names: ai::NameEncoding) -> Imported
 - [layers.rs:layered_ai] pub fn layered_ai(private: &[u8], visible: Document, warnings: Vec<String>, outlined: bool, trust: bool, unit: f64) -> (Document, Vec<String>, bool)
 - [layers.rs:layered_ai_from] pub fn layered_ai_from(layers: AiLayers, visible: Document, warnings: Vec<String>, outlined: bool, trust: bool, unit: f64, names: ai::NameEncoding) -> (Document, Vec<String>, bool)
-- [layers.rs:ai_layers_alone] pub fn ai_layers_alone(private: &[u8], pages: &[(f64, f64)], unit: f64, names: ai::NameEncoding) -> Result<(Document, Vec<String>), AiLayers>
+- [layers.rs:LockTree] pub(crate) struct LockTree { pub name: Option<String>, pub locked: bool, pub children: Vec<LockTree> } with pub fn from_node(node: &Node) -> Self
+- [layers.rs:apply_private_layer_locks] pub(crate) fn apply_private_layer_locks(visible_layers: &mut [Arc<Node>], private_layers: &[LockTree])
+- [layers.rs:ai_layers_alone] pub fn ai_layers_alone(private: &[u8], pages: &[(f64, f64)], unit: f64, names: ai::NameEncoding, page_widths: vectorcraft_pdf::PageWidths) -> Result<(Document, Vec<String>), AiLayers>
+- [layers.rs:ai_layers_alone_decoded] pub fn ai_layers_alone_decoded(decoded: Result<Vec<u8>, String>, pages: &[(f64, f64)], unit: f64, names: ai::NameEncoding, page_widths: vectorcraft_pdf::PageWidths) -> Result<(Document, Vec<String>), AiLayers>
 - [layers.rs:AiLayers] pub struct AiLayers
 - [layers.rs:AiLayers::decode] pub fn AiLayers::decode(private: &[u8]) -> Self
+- [layers.rs:AiLayers::decoded] pub fn AiLayers::decoded(decoded: Result<Vec<u8>, String>) -> Self
+- [layers.rs:AiLayers::with_page_widths] pub fn AiLayers::with_page_widths(mut self, page_widths: vectorcraft_pdf::PageWidths) -> Self
+- [layers.rs:decode_ai_private] pub fn decode_ai_private(private: impl std::io::Read) -> Result<Vec<u8>, String>
 - [layers.rs:ai_opened_artboard] pub fn ai_opened_artboard(private: &[u8], doc: &Document) -> Option<u32>
+- [layers.rs:ai_opened_artboard_decoded] pub fn ai_opened_artboard_decoded(data: &[u8], doc: &Document) -> Option<u32>
 - [layers.rs:ai_alone] pub fn ai_alone(private: &[u8]) -> Result<(Document, Vec<String>), String>
-- [layers.rs:ai_alone_with] pub fn ai_alone_with(private: &[u8], names: ai::NameEncoding) -> Result<(Document, Vec<String>), String>
+- [layers.rs:ai_alone_with] pub fn ai_alone_with(private: &[u8], names: ai::NameEncoding, page_widths: vectorcraft_pdf::PageWidths) -> Result<(Document, Vec<String>), String>
+- [layers.rs:ai_alone_decoded] pub fn ai_alone_decoded(data: &[u8], names: ai::NameEncoding, page_widths: vectorcraft_pdf::PageWidths) -> Result<(Document, Vec<String>), String>
 - [layers.rs:ai_alone_on_page] pub fn ai_alone_on_page(private: &[u8], page: (f64, f64), unit: f64, names: ai::NameEncoding) -> Result<(Document, Vec<String>), String>
+- [layers.rs:ai_alone_on_page_decoded] pub fn ai_alone_on_page_decoded(data: &[u8], page: (f64, f64), unit: f64, names: ai::NameEncoding) -> Result<(Document, Vec<String>), String>
 - [layers.rs:program_alone] pub(in super::super) fn program_alone(ps: &[u8], illustrator: bool, ai_file: bool, names: ai::NameEncoding) -> Option<Result<(Document, Vec<String>), String>>
 - [layers.rs:closed_where_ends_meet] pub(super) fn closed_where_ends_meet(path: PathData) -> PathData
 - [plan.rs:Made] pub(super) type Made = (Box<Node>, Option<Rect>)
@@ -75,6 +85,7 @@ The `crates/eps/src/import/native` component implements the native Illustrator/E
 - [slots.rs:MAX_SLOTS] pub(super) const MAX_SLOTS: usize = 5000
 - [slots.rs:MAX_TEXT] pub(crate) const MAX_TEXT: usize = 16 << 20
 - [slots.rs:MAX_PAIRS] pub(super) const MAX_PAIRS: usize = 4_000_000
+- [slots.rs:MAX_PLACE_PAIRS] pub(super) const MAX_PLACE_PAIRS: usize = 4 * MAX_PAIRS
 - [slots.rs:few] pub(super) fn few(names: BTreeSet<String>) -> String
 - [slots.rs:SlotInfo] pub(super) struct SlotInfo { story, frame, shown, art_path, look, group }
 - [slots.rs:collect_slots] pub(super) fn collect_slots(nodes: &[Arc<Node>], shown: bool, out: &mut Vec<SlotInfo>)
@@ -92,24 +103,25 @@ The `crates/eps/src/import/native` component implements the native Illustrator/E
 - [slots.rs:join_pieces] pub(super) fn join_pieces(parts: &mut Vec<Arc<Node>>, lines: &[(String, Point)])
 - [slots.rs:covered] pub(super) fn covered(object: &[Arc<Node>], content: &[Content], keep: impl Fn(usize) -> bool) -> bool
 - [slots.rs:extent] pub(super) fn extent(parts: &[Arc<Node>]) -> Option<Rect>
+- [slots.rs:drawn_box] pub(super) fn drawn_box(node: &Node) -> Option<Rect>
 
 ## Invariants
 - [build.rs:resolve_text_wrap] Refuses with Err when has_wraps(doc) and vectorcraft_doc::text::wrap_work(doc) > MAX_WRAP_WORK (2_000_000); relayout_wrapped is a no-op above the same budget
-- [build.rs:build_weighing] Rejects text exceeding MAX_TEXT bytes total story length, rejects outlined import when any text slot is shown, and rejects when page size differs from target rect by more than 0.5 pt (except trusted Page::Artboard with unit == 1.0 capped at 14_400.0 pt in capped_pdf_page)
+- [build.rs:build_weighing] Rejects text exceeding MAX_TEXT bytes total story length, rejects outlined import when any text slot is shown, and rejects when page size differs from target rect by more than 0.5 pt (except trusted Page::Artboard with unit == 1.0 capped at 14_400.0 pt in capped_pdf_page); truncates doc.artboards to 1 and drops off-board guides when whole && Page::Art, and enforces doc.limit_depth_noting
 - [build.rs:type_all_made] Requires at least one shown slot, no look-drawn slots, every slot's story present, total story length <= MAX_TEXT, and all slots successfully made by make_slots
 - [build.rs:page_scale_alone] Succeeds only when artboards are non-empty, match pages count, canvas_scale == 1.0, and each artboard matches its page within 0.5 at scale 1.0 or finite unit >= 1.0
 - [build.rs:nothing_waits_on_page] Requires placeholders, unread, unread_elsewhere, placed_elsewhere, and envelopes_drawn to all be empty before skipping page comparison
 - [build.rs:replace_unread] Rejects unread objects lacking finite positive-area bounds, containing live art, spanning multiple pages or an unpaged artboard, having stateful ancestors, missing editing state in page_carries_state, overlapping claimed page-art indices, or holding a threaded frame
 - [build.rs:copy_page_resources] Returns Err if referenced pattern, image, or swatch is missing from page or conflicts with existing doc resources
-- [build.rs:to_placed_documents] Converts Image nodes to PlacedDocument only when scaled transform xf has all finite coefficients and |determinant| > 1e-12
-- [build.rs:keep_differing] Bounded by MAX_PATCH_PAIRS (4_000_000) region-object pairs and at most min(MAX_DIFFERING = 64, objects.len() / 2) replaced objects; forbids replacing objects containing Text or nested wrap, or copying nodes belonging to shown text objects
+- [build.rs:placed_documents] [build.rs:to_placed_documents] Excludes nodes bound to VariableKind::Image and converts linked Image nodes (`im.link.is_some()`); for `ai::PlacedPage`, requires scaled transform xf to have finite coefficients and |determinant| > 1e-12
+- [build.rs:keep_differing] Requires `diff.solid > MAX_SOLID_DIFFERENCE` and `regions.len() * objects.len() <= MAX_PATCH_PAIRS` (4_000_000); replaces at most `min(MAX_DIFFERING = 64, objects.len() / 2)` objects, forbidding targets containing Text or nested wrap or copying shown text objects, and requires `resolve_text_wrap` and `compare` to succeed
 - [build.rs:bind_variables] Binds variables only to surviving doc nodes matching VariableKind (Visibility: any; Text: NodeKind::Text; Image: linked NodeKind::Image), counting non-matching or missing targets in skipped
-- [build.rs:slot_content] Returns Err("it has too many text objects") when readable_all(infos, &made) is false and open > MAX_SLOTS or infos.len().saturating_mul(pages[0].len()) > MAX_PAIRS.
+- [build.rs:slot_content] When `own.is_none()` or `readable_all(infos, &made)` is false, returns `Err("it has too many text objects")` if `open > MAX_SLOTS`, `open.saturating_mul(shown) > MAX_PAIRS`, or `infos.len().saturating_mul(shown) > MAX_PLACE_PAIRS` (where `shown = pages[0].len()`)
 - [build.rs:add_threads] Only adds text threads with more than 1 surviving frame id to doc.text_threads.
-- [build.rs:held_back] Holds all live type envelopes if more than MAX_WEIGHED (12) touch pages or if view evaluation fails; otherwise keeps live envelopes only while differing pixels stay within ai::ENVELOPE_MAX_ANY, ai::ENVELOPE_MAX_SOLID, MAX_DIFFERENCE / 2.0, and MAX_SOLID_DIFFERENCE / 2.0, and holds envelopes not drawn in place or extending past frame.rect.inflate(PAST_THE_PAGE, PAST_THE_PAGE) when frame.whole is true.
+- [build.rs:held_back] Holds all live type envelopes if `seen.len() > MAX_WEIGHED` (12, touching pages or lacking union bounds) or if view evaluation fails; otherwise keeps live envelopes only while differing pixels stay within ai::ENVELOPE_MAX_ANY, ai::ENVELOPE_MAX_SOLID, MAX_DIFFERENCE / 2.0, and MAX_SOLID_DIFFERENCE / 2.0, and holds envelopes not drawn in place or extending past frame.rect.inflate(PAST_THE_PAGE, PAST_THE_PAGE) when frame.whole is true.
 - [build.rs:page_type_elsewhere] Returns Err if none_shown is true, shown is non-empty, own_text is empty, and page text does not lie inside visible placed files (at either placement).
 - [build.rs:in_units] Requires unit.is_finite() && unit > 1.0, board dimensions matching page / unit within 0.5 points, and not matching page at 1.0 within 0.5 points.
-- [build.rs:last_boards] Artboard-to-page assignment requires strictly increasing artboard indices in page order with board_fits tolerance of 0.5 points.
+- [build.rs:last_boards] Artboard-to-page assignment requires strictly increasing artboard indices in page order with `board_fits` tolerance of 0.5 points on `pages[1..]` (index 0 checked by callers `shown_artboard` and `page_boards`).
 - [build.rs:shown_artboard] Caps weighed candidate artboards at MAX_BOARDS_WEIGHED (16); page_boards applies the same MAX_BOARDS_WEIGHED (16) budget across all subsequent pages combined.
 - [build.rs:more_pages] Stops adding (page, board.rect) pairs once cumulative pixels_compared(*page, samples) exceeds MAX_PIXELS_COMPARED or after MAX_PAGES_COMPARED pages.
 - [build.rs:scale_symbols] scale_symbols and scale_symbol_art return early without scaling unless k.is_finite() && k > 0.0 and k != 1.0.
@@ -119,32 +131,33 @@ The `crates/eps/src/import/native` component implements the native Illustrator/E
 - [compare.rs:comparison_samples] Supersampling factor is 4 only when the document contains at least one NodeKind::Image and no non-container/non-clipping/non-guide vector nodes; otherwise 1.
 - [compare.rs:MAX_PIXELS_COMPARED] Page comparison pixel budget is capped at 1 << 23 pixels and MAX_PAGES_COMPARED at 128 pages; pixels_compared returns u64::MAX if vectorcraft_render::raster_size fails.
 - [compare.rs:Sheet::room] Packed render sheets require finite dimensions, longest side <= MAX_SHEET_SIDE (8192.0), area <= SHEET_SPREAD (2.0) * page pixel sum, samples == 1, and scale within 1e-9 relative tolerance.
-- [compare.rs:PageView::layered] Caches at most KEPT_DOCUMENTS (2) documents, matching entries by exact page count and Arc::ptr_eq on every layer; PageView::restyled clears the cache and PageView::adopt invalidates laid/reflowed metrics across cached pages.
+- [compare.rs:PageView::layered] Caches at most KEPT_DOCUMENTS (2) documents, matching entries by exact page count and Arc::ptr_eq on every layer; PageView::restyled clears the cache and PageView::adopt updates the most recently cached document (`self.drawn.last_mut()`), clearing laid/reflowed metrics across its cached pages.
 - [compare.rs:as_printed] Non-printable layers (NodeKind::Layer { printable: false, .. }) are hidden before rendering layered documents for page comparison.
-- [compare.rs:differing_pixels] Zero-sized or mismatched-dimension rasters cannot be compared (differing_pixels returns None, colour_share returns 1.0, compared_with_solid returns Difference::ALL with all shares 1.0 except typed 0.0).
+- [compare.rs:differing_pixels] Zero-sized or mismatched-dimension rasters cannot be compared (`differing_pixels` returns `None`, `compared_with_solid` returns `Difference::ALL`); `colour_share` returns `1.0` on mismatched dimensions and `0.0` on matching `0x0` rasters.
 - [compare.rs:cut] Sheet sub-extraction requires coordinates within 0.01 px of non-negative integers and completely inside the source raster bounds.
 - [compare.rs:patches] Connected-component bounding extraction returns None if solid.len() != w * h; PageView::differing_in returns None if marks.len() != differs.len().
 - [compare.rs:Page::counted_type] Under reflow, layered text regions count as type only if >= MARKED (0.05) of their pixels are marked on the page, and page text regions count only if >= 0.5 of their pixels overlap all_type_areas (including placed linked images and hidden text).
-- [compare.rs:compare] Fails with Err if weighed difference > MAX_DIFFERENCE (0.05) or solid difference > MAX_SOLID_DIFFERENCE (0.001), checks out-of-page art beyond frame.rect.inflate(PAST_THE_PAGE, PAST_THE_PAGE) when frame.whole is true, and suppresses warning notes when diff.any <= NOTABLE_DIFFERENCE (0.002).
+- [compare.rs:compare] Fails with Err if weighed difference > MAX_DIFFERENCE (0.05) or solid difference > MAX_SOLID_DIFFERENCE (0.001), checks out-of-page art beyond frame.rect.inflate(PAST_THE_PAGE, PAST_THE_PAGE) when frame.whole is true, suppresses warning notes when `diff.any <= NOTABLE_DIFFERENCE` (0.002), and emits `typed` when `diff.any > NOTABLE_DIFFERENCE && diff.art <= NOTABLE_DIFFERENCE`.
 - [layers.rs:layered] Private EPS editing data is always built against Page::Art, while legacy programs use Page::Program when ai_file is true and Page::Art otherwise; on build failure with a non-empty layer_tree, empty re-IDed layers are placed below doc.layers and colliding page layer names are replaced via doc.next_layer_name().
-- [layers.rs:layered_ai_from] Returns (visible, warnings, false) when !has_layers(&data) after importing palette, brushes, styles, symbols, and variables; when layer-built documents succeed, done.setup.bleed is copied from visible.setup.bleed.
-- [layers.rs:ai_layers_alone] Defers to Err(AiLayers) if decoding fails, !has_layers(&data), parsing fails, or structure.warped_type.has_envelopes() && alone_scale(...).is_some() so envelopes can be compared against the PDF part.
+- [layers.rs:layered_ai_from] When !has_layers(&data), imports palette/brushes/styles/symbols/variables, sets `visible.opened_artboard` if `board_scale` succeeds, and returns `(visible, warnings, false)`; if live type envelopes fall back to `alone`, returns `(done, notes, true)` with `done.setup.bleed` copied from `visible.setup.bleed` (without merging PDF `warnings`).
+- [layers.rs:LockTree] [layers.rs:apply_private_layer_locks] Matches visible and private LockTree nodes only by names unique (`count == 1`) on both sides and sets `vis.locked = true` when `priv_.locked` is true.
+- [layers.rs:ai_layers_alone] Defers to Err(AiLayers) if decoding fails, !has_layers(&data), parsing fails, `structure.warped_type.has_envelopes() && alone_scale(...).is_some()`, or `build_without_page` fails/defers.
 - [layers.rs:board_scale] Returns None unless boards is non-empty, boards.len() == doc.artboards.len(), and every artboard width and height differs by <= 0.5 points at scale 1.0 or at finite unit > 1.0.
 - [layers.rs:active_page] Excludes index 0 (active.filter(|i| *i > 0)) and returns None if the index is absent from doc.artboards.
 - [layers.rs:use_symbols] No-ops if !doc.symbols.is_empty(); replaces colliding default swatches only when !own_palette, allocates free swatch names for other collisions while updating solid paint links, and prunes self-referential symbol instances via doc.limit_depth_noting(warnings).
 - [layers.rs:one_layer] Returns None if no line begins with b"%%EndSetup", wrapping lines up to b"%%PageTrailer", b"%%Trailer", or EOF in a single %AI5_BeginLayer/%AI5_EndLayer-- block.
 - [layers.rs:closed_where_ends_meet] Closes an open subpath only when sp.anchors.len() >= 3 and first.p.distance(last.p) < 1e-3, copying last.h_in to first.h_in.
 - [plan.rs:readable_all] Returns true only when at least one slot satisfies i.shown && i.look.is_none() and all such slots have Some in made.
-- [plan.rs:made_only] Skips look-slot matching if infos.len().saturating_mul(shown.len()) > MAX_PAIRS; see_page_type returns None (emitting PAGE_TYPE_UNCHECKED) when content.len().saturating_mul(pieces) > MAX_PAIRS.
+- [plan.rs:made_only] Skips look-slot matching if infos.len().saturating_mul(shown.len()) > MAX_PAIRS; see_page_type returns None (emitting PAGE_TYPE_UNCHECKED) when content.len().saturating_mul(pieces) > MAX_PAIRS or `WordChecks(MAX_PAIRS)` / `joined_by_two` budget is exhausted.
 - [plan.rs:fill_look_slots] Assigns spare page text objects to a look box only if copy.inflate(OUTLINE_REACH, OUTLINE_REACH).intersect(r).area() / r.area().max(1e-9) >= 0.5.
 - [plan.rs:see_page_type] Considers a text piece held by made type only when drawn.inflate(OUTLINE_REACH, OUTLINE_REACH).intersect(*r).area() >= 0.5 * r.area().max(1e-9).
 - [plan.rs:plan] Prevents a slot whose i.story is in made_stories from claiming page objects; readable_first skips blank stories unless all open slots are blank; fill_hidden skips word-matching against hidden made type when made.len().saturating_mul(hidden.len()) > MAX_PAIRS.
 - [slots.rs:limit_look_slots] Look-drawn slots (i.look.is_some()) are removed from both layers and infos when looks > 0 and (outlined || looks > MAX_SLOTS (5000) || infos.len().saturating_mul(pieces) > MAX_PAIRS (4_000_000)).
-- [slots.rs:MAX_TEXT] Maximum text byte constant is 16 << 20 (16 MiB).
+- [slots.rs:MAX_TEXT] Maximum text byte constant is 16 << 20 (16 MiB); [slots.rs:MAX_PLACE_PAIRS] is `4 * MAX_PAIRS`.
 - [slots.rs:OUTLINE_REACH] [slots.rs:outlines] A path or compound node with a visible stroke (s.visible && s.width > 0.0) is grouped with a text object only if its visual bounds lie within around.inflate(OUTLINE_REACH, OUTLINE_REACH) (6.0 pt).
-- [slots.rs:SAME_LINE] [slots.rs:baseline] [slots.rs:text_objects] Adjacent text nodes are grouped onto one line only when their transform baseline length a.hypot(b) > 1e-9 and their baselines differ by at most SAME_LINE (0.5 pt).
+- [slots.rs:SAME_LINE] [slots.rs:baseline] [slots.rs:text_objects] Adjacent text nodes are grouped onto one line only when their transform baseline length a.hypot(b) > 1e-9, their bounds intersect within `OUTLINE_REACH` with non-zero area, and their baselines differ by at most SAME_LINE (0.5 pt).
 - [slots.rs:slots_in] [slots.rs:text_objects] [slots.rs:fill_slots] Recursive child traversal skips children of NodeKind::Compound nodes.
-- [slots.rs:fill_slots] Slots are matched in pre-order against content; Content::Page preserves per-part transparency unless all parts have no transparency or match the slot/ancestor opacity within 1e-3 and compatible blend modes, Content::Made prefixes MADE to text.name unless seen || styled.is_some(), and Content::Merged/Empty/None remove the slot node (incrementing empty for non-Merged drops).
+- [slots.rs:fill_slots] Slots are matched in pre-order against content; Content::Page preserves per-part transparency unless all parts have no transparency or (`!p.isolate` && compatible blend mode && opacity matches slot/ancestor opacity within 1e-3), wraps multi-part replacements in a group when transparent or `wrap.is_some()`, Content::Made prefixes MADE to text.name unless seen || styled.is_some(), and Content::Merged/Empty/None remove the slot node (incrementing empty for non-Merged drops).
 - [slots.rs:SAME_PLACE] [slots.rs:same_type] Line matching requires non-empty ASCII alphanumeric letters, a.hypot(b) >= 1e-9, distance <= SAME_PLACE (0.75 pt) at line start (skipped == 0), or across <= SAME_PLACE, along >= -SAME_PLACE, and along <= line.len() as f64 * advance * 2.0 + 4.0 (with have.len() > 1 || skipped + 1 == line.len()) for mid-line pieces.
 - [slots.rs:MAX_PIECES] [slots.rs:join_pieces] Joining text pieces returns early if texts.len() > MAX_PIECES (2000); pieces on the same baseline are merged only if group.len() >= 2, all positions differ by > 0.01, joined letters match a line in lines, and at <= line_chars.len(), clearing cached_bounds and cached_baselines on the merged node before pruning consumed indices.
 - [slots.rs:covered] An object is covered only if the intersecting area of matching Content::Made(_, Some(region), ..) entries is >= 0.5 * r.area().max(1e-9).
@@ -152,7 +165,8 @@ The `crates/eps/src/import/native` component implements the native Illustrator/E
 - [slots.rs:few] Truncates BTreeSet names at SHOWN (5) entries and appends "{more} more" when longer.
 
 ## Side Effects
-- [build.rs:READ_AFRESH] #[cfg(test)] thread-local Cell<bool> mutated/read per thread to force ReadText::forget_in_tests to reset cached text frames and stories
+- [build.rs:READ_AFRESH] #[cfg(test)] thread-local Cell<bool> mutated/read per thread to force ReadText::forget_in_tests to reset cached text frames and stories.
+- [compare.rs:comparison_render] / [compare.rs:PageView] Mutate `&mut vectorcraft_render::Renderer` and `PageView` internal caches; [slots.rs:drawn_box] reads `vectorcraft_text::FontDb::global()` when computing uncached Point text bounds; [layers.rs] / [slots.rs:fill_slots] mutate passed `&mut Document` / `&mut Vec` parameters in memory.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-eps`

@@ -16,6 +16,8 @@ Architecturally, `proof_file.rs` bridges `Session` state and `vectorcraft_render
 - [proof_file.rs:parse] pub fn parse(bytes: &[u8]) -> std::result::Result<ProofSetup, String> — Parses JSON bytes into a ProofSetup.
 - [proof_file.rs:encode] pub fn encode(setup: &ProofSetup) -> Vec<u8> — Serializes a ProofSetup into pretty-printed JSON bytes with a trailing newline.
 - [proof_file.rs:save] pub(super) fn save(s: &mut Session, p: &Value) -> Result<Value> — Engine command handler for `view.proofSetup.save`.
+- [proof_file.rs:draft_bytes] pub fn draft_bytes(p: &Value) -> Result<Vec<u8>> — Serializes the Customize dialog's draft proof setup options without committing them to view state or writing to disk.
+- [proof_file.rs:draft_fields] pub fn draft_fields(bytes: &[u8], name: &str) -> Result<Value> — Parses and validates a picked proof setup file's bytes into UI fields without applying them to view state.
 - [proof_file.rs:read] pub(super) fn read(s: &mut Session, p: &Value) -> Result<Value> — Engine command handler for `view.proofSetup.read` (reads without applying).
 - [proof_file.rs:load] pub(super) fn load(s: &mut Session, p: &Value) -> Result<Value> — Engine command handler for `view.proofSetup.load` (reads and applies to view state).
 - [proof_file.rs:list] pub(super) fn list(s: &mut Session, _: &Value) -> Result<Value> — Engine command handler for `view.proofSetup.list`.

@@ -4,9 +4,10 @@
 The `crates/tools/src/builder` module provides planar region discovery, Live Paint inspection/traversal, map caching, and interactive tool state machines within `vectorcraft-tools`:
 - `cache.rs`: `[cache.rs:RegionCache]` caches planar `[map.rs:BuilderMap]` instances by `[cache.rs:CacheKey]` (document identity, revision, selection, and open-path handling) and optionally builds maps on a background thread when segment counts exceed `[cache.rs:BACKGROUND_SEGMENTS]`.
 - `fill_area.rs`: `[fill_area.rs:AreaFinder]` performs windowed incremental region discovery with segment-budget and cut checks alongside root/scope resolution (`[fill_area.rs:fill_area_roots]`, `[fill_area.rs:every_layer]`) and `[fill_area.rs:FillAreaTool]` (`"fillArea"`) for hover outlining and click-to-copy enclosed regions.
-- `live_paint.rs`: `[live_paint.rs:LivePaintBucketTool]` (`"livePaintBucket"`) and `[live_paint.rs:LivePaintSelectionTool]` (`"livePaintSelection"`) implement Live Paint face, edge, and non-live region hover/drag/multi-click interactions plus `[live_paint.rs:check_live_paint_options]` validation; both tools delegate map caching to `[cache.rs:RegionCache]` and emit `Action` commands rather than mutating document state or performing direct I/O.
+- `live_paint.rs`: `[live_paint.rs:LivePaintBucketTool]` (`"livePaintBucket"`) and `[live_paint.rs:LivePaintSelectionTool]` (`"livePaintSelection"`) implement Live Paint face and edge hover/drag/multi-click interactions plus `[live_paint.rs:check_live_paint_options]` validation; `LivePaintBucketTool` also delegates non-live region-map caching to `[cache.rs:RegionCache]`, whereas `LivePaintSelectionTool` inspects Live Paint groups directly without building a selection map, and both tools emit `Action` commands rather than mutating document state or performing direct I/O.
 - `lookup.rs`: Provides Live Paint group inspection, face/edge hit testing, flood/connectivity traversal, and Shape Builder leaf/outline extraction from document nodes.
 - `map.rs`: Builds `[map.rs:BuilderMap]` planar arrangements from shapes and implements hit/marquee/gesture probing, `[map.rs:merge_geometry]` boolean region/rest calculations, and scanline `[map.rs:hatch]` path generation.
+- `testing.rs`: Gated by `#[cfg(all(feature = "testing", not(target_arch = "wasm32")))]` (`pub mod testing` in `builder.rs`), provides thread-local worker-gate synchronization (`MergeGate`, `WorkerGate`, `pause_next_merge`) for deterministic Shape Builder merge tests.
 
 ## Interface
 - [cache.rs:CacheKey] pub(super) type alias `(usize, (u64, u64), Vec<NodeId>, bool)`
@@ -15,10 +16,10 @@ The `crates/tools/src/builder` module provides planar region discovery, Live Pai
 - [cache.rs:RegionCache] pub(super) struct caching `Arc<BuilderMap>` by `CacheKey` with `live_paint`, `key_for`, `inputs`, `clear`, `waiting`, `get`, `rekey`, `settle`, `ready`, and `at`
 - [fill_area.rs:EnclosedArea] pub struct with `path: PathData` and `above: NodeId`
 - [fill_area.rs:AreaFinder] pub struct with `new(doc, roots, scope, gap, open_filled_as_closed)` and `find(&mut self, p) -> Option<EnclosedArea>`
+- [fill_area.rs:clip_to] pub(super) fn `clip_to(shape, filled, mask, rule, unresolved) -> Option<po::Shape>`
 - [fill_area.rs:fill_area_roots] pub fn returning `Option<(Vec<NodeId>, Option<NodeId>)>` for Fill Area and `shapeBuilder.copyRegion` roots/isolation scope
 - [fill_area.rs:every_layer] pub fn returning all layer `NodeId`s in a `Document`
 - [fill_area.rs:FillAreaTool] pub struct implementing `Tool` (`id` = `"fillArea"`) with `new`, `pointer`, `key`, `busy`, `overlays`, `cursor`, `hover_ended`, `wants_rehover`, `waiting`, `poll`, `options`, `set_option`, and `check_option`
-- [fill_area.rs:hover_searches_started] `#[cfg(all(test, not(target_arch = "wasm32")))]` pub(super) fn returning count of started hover searches on the current thread
 - [live_paint.rs:LpHover] pub(super) enum `LpHover { None, Part(BezPath), Edge(BezPath), Region(usize) }`
 - [live_paint.rs:LP_BUCKET_WIDTH] pub const `f64 = 4.0`
 - [live_paint.rs:LP_BUCKET_WIDTH_RANGE] pub const `(f64, f64) = (1.0, 20.0)`
@@ -63,6 +64,8 @@ The `crates/tools/src/builder` module provides planar region discovery, Live Pai
 - [lookup.rs:shapes_for] `fn<'a>(&'a Document, &[NodeId]) -> (Vec<po::Shape>, Vec<&'a Node>)`
 - [lookup.rs:shape_builder_shapes] `fn<'a>(&'a Document, &[NodeId], bool) -> (Vec<po::Shape>, Vec<&'a Node>)`
 - [lookup.rs:faces_of] `pub(super) fn(Vec<po::Region>) -> Vec<Face>`
+- [lookup.rs:MAPS_BUILT] `pub(super) thread_local Cell<usize>`
+- [lookup.rs:MERGES_COMPUTED] `pub(super) thread_local Cell<usize>`
 - [map.rs:HATCH] constant (`[u8; 3]`)
 - [map.rs:HIGHLIGHT_RED] constant (`[u8; 3]`)
 - [map.rs:maps_built] `fn() -> usize`
@@ -80,16 +83,20 @@ The `crates/tools/src/builder` module provides planar region discovery, Live Pai
 - [map.rs:sample_polyline] `fn(&[Point], f64) -> Vec<Point>`
 - [map.rs:EdgeSweep] pub(super) struct with methods `new`, `crossings`
 - [map.rs:hatch] `fn(&BezPath, f64) -> BezPath`
+- [testing.rs:MergeGate] pub struct (`wait_started(&self) -> Result<(), RecvError>`, `release(&mut self)`, `impl Drop`) gated by `#[cfg(all(feature = "testing", not(target_arch = "wasm32")))]`
+- [testing.rs:WorkerGate] `pub(super) struct` with `pub(super) fn wait(self)`
+- [testing.rs:take] `pub(super) fn take() -> Option<WorkerGate>`
+- [testing.rs:pause_next_merge] `pub fn pause_next_merge() -> Result<MergeGate, &'static str>`
 
 ## Invariants
 - [cache.rs:RegionCache::ready] Only spawns a background build when input segment count exceeds `BACKGROUND_SEGMENTS` (128), target is not `wasm32`, no build is pending, and the key has not failed; falls back to synchronous `RegionCache::get` if thread spawning returns `None`.
 - [cache.rs:RegionCache::rekey] Compares inputs at most once per `CacheKey` (`self.compared`) and reuses an existing or pending map without rebuilding when selection IDs, `open_filled_as_closed`, computed `shapes`, and `outlines` match.
 - [cache.rs:RegionCache::settle] Records `self.failed = Some(p.key)` if the background receiver disconnects so hovering will not repeatedly spawn failed builds for that key.
 - [fill_area.rs:AreaFinder::new] Clamps finite `gap` to `[0.0, SHAPE_BUILDER_MAX_GAP]` (non-finite becomes `0.0`) and records `fits = segments <= po::SHAPE_BUILDER_MAX_SEGMENTS`.
-- [fill_area.rs:AreaFinder::find] Expands search windows up to `WINDOW_ROUNDS` (24) rounds and `NEAR_ROUNDS` (4) expansion steps from `FIRST_WINDOW` (32.0); returns `None` on the final round if `!self.fits`, trims high-segment inputs first via `over_limit` to stay within `po::SHAPE_BUILDER_MAX_SEGMENTS`, and validates candidate windowed regions against left-out paths via `cuts`/`segment_cuts` bounded by `CUT_BUDGET` (`1 << 24`), `REACH_SPLITS` (24), and `REACH_TOLERANCE` (0.01).
+- [fill_area.rs:AreaFinder::find] Expands search windows up to `WINDOW_ROUNDS` (24) rounds and `NEAR_ROUNDS` (4) expansion steps from `FIRST_WINDOW` (32.0); returns `None` whenever `(every_path || round == WINDOW_ROUNDS) && !self.fits`, trims high-segment inputs first via `over_limit` to stay within `po::SHAPE_BUILDER_MAX_SEGMENTS`, and validates candidate windowed regions against left-out paths via `cuts`/`segment_cuts` bounded by `CUT_BUDGET` (`1 << 24`), `REACH_SPLITS` (24), and `REACH_TOLERANCE` (0.01).
 - [fill_area.rs:fill_area_roots] Returns `None` if an existing isolated node or any of its ancestors is not a layer or plain unmanaged group without visible effects, or if any ancestor has `Node::clips` true.
 - [fill_area.rs:FillAreaTool::set_option] Clamps finite `gapLength` to `[0.0, SHAPE_BUILDER_MAX_GAP]` (ignoring non-finite values) and clears `self.hover` on any option update; `check_option` delegates validation to `check_builder_options` returning `Result<(), String>`.
-- [fill_area.rs:FillAreaTool::pointer] Only emits `Action::Commit` on `PointerKind::Up` or `Action::Cancel` on `ToolKey::Escape` when `pressing` is true (`busy()` equals `pressing`); clicks wait for any active hover thread via `settle(cx, true, false)` before running synchronously.
+- [fill_area.rs:FillAreaTool::pointer] Only emits `Action::Commit` on `PointerKind::Up` when `pressing` is true (`busy()` equals `pressing`), and `[fill_area.rs:FillAreaTool::key]` emits `Action::Cancel` on `ToolKey::Escape` when `pressing` is true; clicks wait for any active hover thread via `settle(cx, true, false)` before running synchronously.
 - [fill_area.rs:FillAreaTool::settle] Records `self.failed = Some(job.key)` if the hover worker channel disconnects so hover does not retry the failed key.
 - [live_paint.rs:LivePaintBucketTool::set_option] Highlight width updates only on finite `f64` values and is clamped to `LP_BUCKET_WIDTH_RANGE` (`1.0..=20.0`).
 - [live_paint.rs:LivePaintSelectionTool::set_option] Highlight width updates only on finite `f64` values and is clamped to `LP_SELECT_WIDTH_RANGE` (`1.0..=20.0`).
@@ -97,7 +104,7 @@ The `crates/tools/src/builder` module provides planar region discovery, Live Pai
 - [live_paint.rs:LivePaintBucketTool::drag_fill] Skips consecutive identical drag points (`last == p`) and splits fill/stroke drag paths into chunks of at most `LP_FILL_CHUNK_POINTS` (4096) points, repeating the boundary point into the next chunk so no segment is lost.
 - [live_paint.rs:LivePaintBucketTool::note_press] Caps recent press history at `LP_PRESSES` (3) entries by evicting the oldest entry when full.
 - [live_paint.rs:LivePaintBucketTool::multi_click] Double-click and triple-click actions emit no commands when `mods.alt`, `mods.space`, or `mods.cmd` is held; double-click edge chaining (`through` parameter for `livePaint.strokeEdge`) is capped at 4096 unique group edge IDs.
-- [live_paint.rs:lp_selectable] `LivePaintSelectionTool` only targets Live Paint groups where `cx.doc.is_editable(id)` and `crate::direct::in_scope(cx.doc, cx.isolation, id)` hold, whereas `[live_paint.rs:lp_visible]` `LivePaintBucketTool` filters by `cx.doc.is_visible(id)`.
+- [live_paint.rs:lp_selectable] `LivePaintSelectionTool` only targets Live Paint groups where `cx.doc.is_editable(id)` and `crate::direct::in_scope(cx.doc, cx.isolation, id)` hold, whereas `[live_paint.rs:lp_visible]` filters `LivePaintBucketTool`'s edge/hover lookups by `cx.doc.is_visible(id)` (while face-fill press/multi-click paths call `live_paint_at(cx.doc, ...)` directly).
 - [live_paint.rs:LpDrag::marquee] Treats a drag as a click (returns `None`) while both marquee width and height are strictly less than `cx.tol(CLICK_TOL_PX)`.
 - [live_paint.rs:toggle_ids] Preserves uniqueness in `a` while toggling each ID in `b` according to odd occurrence count parity.
 - [live_paint.rs:LivePaintBucketTool::overlays] Suppresses cursor swatch preview chips while `busy()` or `mods.alt` is active, and `[live_paint.rs:LivePaintBucketTool::hover_at]` suppresses hover highlights when `mods.alt`, `mods.space`, or `!self.highlight` holds.
@@ -105,29 +112,31 @@ The `crates/tools/src/builder` module provides planar region discovery, Live Pai
 - [lookup.rs:live_paint_takes] Accepts only Live Paint groups, `Path`, `Compound`, or `Group` nodes whose descendants all satisfy `live_paint_takes`.
 - [lookup.rs:front_face] Evaluates faces in reverse paint order using `FillRule::NonZero` so `face_at` and `visible_face_at` return the front-most matching face.
 - [lookup.rs:lp_stroke_paint] Returns `Paint::None` when `edge.opacity <= 0.0` and otherwise selects the topmost visible stroke item with non-none paint, `width > 0.0`, and `opacity > 0.0`.
-- [lookup.rs:flood_faces] Returns an empty `Vec` when `start` is not a visible face of `group`, and propagates across hidden or unstroked edges only between visible faces whose shared edge overlap exceeds `LP_FACE_EDGE_TOL` (`0.01/DEFAULT_PRECISION`) or exceeds half of the shorter part when both outlines lie within `LP_JOIN_TOL` (`1e-4`).
+- [lookup.rs:flood_faces] Returns an empty `Vec` when `start` is not a visible face of `group`, and propagates across hidden or unstroked edges only between visible faces whose shared edge overlap exceeds `LP_FACE_EDGE_TOL` (`vectorcraft_pathops::DEFAULT_PRECISION`) or exceeds half of the shorter part when both outlines lie within `LP_JOIN_TOL` (`1e-4`).
 - [lookup.rs:LpEdgeGrid] Clamps grid cell coordinates to `[-LP_GRID_LIMIT, LP_GRID_LIMIT]` (`-/+1_048_576.0`) and places segments spanning more than `LP_GRID_SPAN` (1024) cells in `wide`; `near_box` returns sorted, deduplicated indices.
 - [lookup.rs:connected_edges_through] Returns an empty `Vec` when `start` is not a visible edge of `group` and joins subpath endpoints within `LP_JOIN_TOL` (`1e-4`).
-- [lookup.rs:shapes_of] Excludes empty paths and paths with non-finite anchor coordinates; when builder mode is active, skips non-editable roots (`!doc.is_editable`), hidden/locked nodes, guides, and clipping paths.
+- [lookup.rs:shapes_of] Unconditionally excludes hidden nodes, guides, clipping paths, empty paths, and paths with non-finite anchor coordinates; when builder mode is active, additionally skips non-editable roots (`!doc.is_editable`), locked nodes, and Live Paint faces/edges without drawn fill/stroke or with `opacity <= 0.0`.
 - [lookup.rs:outline_snap] Guarantees a snap tolerance of at least `0.05` pt.
 - [lookup.rs:shape_builder_shapes] Opens Live Paint `Edge` nodes at anchor 0 so closed edges become open cuts, and closes other open subpaths only when `open_filled_as_closed && has_drawn_fill() && encloses_area()`.
 - [map.rs:BuilderMap::of_shapes] Returns `BuilderMap::default()` on empty input and orders `arr.lines` before `arr.lines_under` so front pieces precede underlying ones.
 - [map.rs:BuilderMap::piece_hit] Resolves ties within `1e-6 * tol` in favor of the piece with the greater input key (front-most).
 - [map.rs:BuilderMap::stroke_at] Returns `None` if no line/edge is within `tol`, if the run has 0 segments or deviates beyond `outline_snap`, or if `po::cut_out` leaves length `<= outline_snap`; reverses the run if drawn path parameter decreases along it.
-- [map.rs:BuilderMap::probes] Caps uniform per-segment probe subdivisions at 4000 points.
+- [map.rs:BuilderMap::probes] Caps uniform per-segment subdivision count `n` at `4000` (yielding up to `3999` interior uniform points per segment in addition to crossing points).
 - [map.rs:BuilderMap::erased_edges] Keeps only touched edges that do not bound any touched region.
 - [map.rs:Touched::add] Deduplicates indices within each vector (`regions`, `lines`, `edges`) while preserving insertion order.
 - [map.rs:sorted_roots] Orders `NodeId`s back-to-front by document `index_path` and deduplicates `NodeId`s.
 - [map.rs:sample_polyline] Clamps `step >= 1e-3` and caps per-segment subdivisions at 4000.
-- [map.rs:EdgeSweep::crossings] Assumes non-NaN, non-decreasing `y` across calls and filters out horizontal edges (`a.y == c.y`) during `EdgeSweep::new`.
+- [map.rs:EdgeSweep::crossings] Assumes non-NaN, non-decreasing `y` across calls; `EdgeSweep::new` filters out finite horizontal edges (`finite && a.y != c.y`) while placing non-finite edges into `loose`.
 - [map.rs:hatch] Clamps `gap >= max((y1 - y0) / 400.0, 1e-6)` and bounds scanline iteration to at most 402 steps.
+- [testing.rs:pause_next_merge] Allows at most one waiting `WorkerGate` in thread-local `NEXT` per thread (returning `Err` if one is already waiting); `MergeGate::drop` clears `NEXT` only if `Arc::ptr_eq(&gate.id, &self.id)` matches and calls `release()` so workers cannot deadlock when a gate is dropped.
 
 ## Side Effects
 - [cache.rs:spawn_build] On non-`wasm32` targets, spawns an OS thread named `"vectorcraft-region-map"` via `std::thread::Builder`.
 - [fill_area.rs:spawn_find] On non-`wasm32` targets, increments thread-local `HOVER_SEARCHES` (`Cell<usize>`) and spawns an OS thread named `"vectorcraft-fill-area"` via `std::thread::Builder`.
-- [lookup.rs:MAPS_BUILT] and [map.rs:BuilderMap::of_shapes], [map.rs:maps_built] Mutate and read the thread-local `Cell<usize>` counter `MAPS_BUILT`.
+- [lookup.rs:MAPS_BUILT] and [map.rs:BuilderMap::of_shapes], [map.rs:maps_built] Mutate (only when `!shapes.is_empty()`) and read the thread-local `Cell<usize>` counter `MAPS_BUILT`.
 - [lookup.rs:MERGES_COMPUTED] and [map.rs:merge_geometry], [map.rs:merges_computed] Mutate and read the thread-local `Cell<usize>` counter `MERGES_COMPUTED`.
 - [map.rs:HATCH_EDGE_TESTS] and [map.rs:EdgeSweep::crossings] Mutate and read the thread-local `Cell<usize>` counter `HATCH_EDGE_TESTS` under `#[cfg(test)]`.
+- [testing.rs:NEXT] Thread-local `RefCell<Option<WorkerGate>>` (gated by `#[cfg(all(feature = "testing", not(target_arch = "wasm32")))]`) mutated by `pause_next_merge`, `take`, and `MergeGate::drop`, synchronizing threads via `std::sync::mpsc` channels (`WorkerGate::wait`, `MergeGate::wait_started`, `MergeGate::release`).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-tools`

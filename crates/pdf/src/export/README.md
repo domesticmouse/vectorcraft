@@ -43,8 +43,9 @@
 - [exporter.rs:constant_mask] pub(super) fn constant_mask(s: &mut Surface, page: Rect, alpha: f32) -> krilla::mask::Mask
 - [exporter.rs:address] pub(super) fn address(n: &Node) -> usize
 - [exporter.rs:rects_overlap] pub(super) fn rects_overlap(a: Rect, b: Rect) -> bool
-- [images.rs:Exporter::colorized_image] pub(super) fn colorized_image(&mut self, im: &vectorcraft_doc::ImageObject, paint: &Paint, interpolate: bool) -> Option<Image>
-- [images.rs:Exporter::masked_image] pub(super) fn masked_image(&mut self, im: &vectorcraft_doc::ImageObject, m: &vectorcraft_doc::OpacityMask, interpolate: bool) -> Option<Image>
+- [images.rs:Exporter::colorized_image] pub(super) fn colorized_image(&mut self, im: &vectorcraft_doc::ImageObject, paint: &Paint, interpolate: bool, overprint: bool) -> Option<Image>
+- [images.rs:Exporter::masked_image] pub(super) fn masked_image(&mut self, im: &vectorcraft_doc::ImageObject, shown: &vectorcraft_doc::ImageObject, m: &vectorcraft_doc::OpacityMask, interpolate: bool) -> Option<Image>
+- [images.rs:Exporter::node_masked_image] pub(super) fn node_masked_image(&mut self, n: &Node, im: &vectorcraft_doc::ImageObject, m: &vectorcraft_doc::OpacityMask, expanded: &mut Option<Node>) -> Option<Image>
 - [images.rs:Exporter::image] pub(super) fn image(&mut self, s: &mut Surface, im: &vectorcraft_doc::ImageObject, img: Option<Image>, pixelated: bool)
 - [images.rs:Exporter::warp_image_size] pub(super) fn warp_image_size(&self, children: &[Arc<Node>]) -> Option<SharedSize>
 - [images.rs:SharedSize] pub(super) struct SharedSize

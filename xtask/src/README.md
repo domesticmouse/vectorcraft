@@ -1,10 +1,10 @@
 # xtask/src
 
 ## Overview
-The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation and verification CLI (`cargo xtask`), depending only on `serde_json` and standard-library tooling. `main.rs` dispatches subcommands for CI workflows, sharded testing, WASM builds, and repository metadata queries. Static and architectural checks enforce asset attribution (`assets.rs`), brand-name scanning (`brands.rs`), cursor enum/manifest alignment (`cursors.rs`), crate dependency layering (`layers.rs`), pinned PDF crate provenance (`pdf_deps.rs`), CI shard feature parity (`shards.rs`), and synchronization of the MCP UI command catalog (`ui_commands.rs`). Corpus and benchmark modules provide std-only SHA-256 hashing (`sha256.rs`) plus bounded HTTPS downloading, digest verification, and execution harnesses for the Affinity (`affinity_corpus.rs`), PngSuite (`pngsuite.rs`), public script (`script_corpus.rs`), and test262/json2 (`test262.rs`) corpora. Packaging, release, and inspection utilities assemble the macOS `.app` bundle (`bundle.rs`), pack Windows `.ico` icons (`ico.rs`), stage web fonts for Trunk (`web_fonts.rs`), manage the workspace semver (`version.rs`), and report per-crate code/test counts (`stats.rs`).
+The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation and verification CLI (`cargo xtask`), depending only on `serde_json` and standard-library tooling. `main.rs` dispatches subcommands for CI workflows, sharded testing, WASM builds, and repository metadata queries, while `cache_units.rs` routes Cargo JSON build-unit diagnostics when `CRAFT_CACHE_UNITS` is configured. Static and architectural checks enforce asset attribution (`assets.rs`), brand-name scanning (`brands.rs`), cursor enum/manifest alignment (`cursors.rs`), plug-in grant-site invariants (`grant_sites.rs`), crate dependency layering (`layers.rs`), pinned PDF crate provenance (`pdf_deps.rs`), CI shard feature parity (`shards.rs`), test-quality linting (`test_lint.rs`), and synchronization of the MCP UI command catalog (`ui_commands.rs`). Corpus and benchmark modules provide std-only SHA-256 hashing (`sha256.rs`) plus bounded HTTPS downloading, digest verification, and execution harnesses for the Affinity (`affinity_corpus.rs`), PngSuite (`pngsuite.rs`), public script (`script_corpus.rs`), and test262/json2 (`test262.rs`) corpora. Packaging, release, and inspection utilities assemble the macOS `.app` bundle (`bundle.rs`), pack Windows `.ico` icons (`ico.rs`), stage web fonts for Trunk (`web_fonts.rs`), manage the workspace semver (`version.rs`), and report per-crate code/test counts (`stats.rs`).
 
 ## Interface
-- [main.rs:main] CLI entry point supporting subcommands: assets, brands, cursors, i18n-report, ui-commands (--check), layers, pdf-deps, wasm, test, ci, ci shard, ci warm, shards, corpus (--download | --affinity | --scripts), scripts, bundle, ico, version, stats (--exact), test262, web-fonts, and -h/--help/help
+- [main.rs:main] CLI entry point supporting subcommands: assets, brands, cursors, grant-sites, test-lint (`--base <rev>`, `--all`), i18n-report, ui-commands (--check), layers, pdf-deps, wasm, test, ci, ci shard, ci warm, shards, corpus (--download | --affinity | --scripts), scripts (--pass-rate, --report <path>), bundle, ico, version, stats (--exact), test262, web-fonts, and -h/--help/help
 - [main.rs:root] pub fn root() -> PathBuf
 - [main.rs:repo_files] pub fn repo_files(root: &Path) -> Result<Vec<String>, String>
 - [main.rs:cargo] pub fn cargo() -> Command
@@ -17,6 +17,8 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [brands.rs:run] pub fn run(root: &Path) -> Result<(), String>
 - [brands.rs:scan] pub fn scan(root: &Path, files: &[String]) -> Vec<Hit>
 - [bundle.rs:run] pub fn run(root: &Path) -> Result<(), String>
+- [cache_units.rs:run] pub fn run(cmd: Command, what: &str) -> Result<(), String> (routes Cargo `--message-format json-render-diagnostics` lines when `CRAFT_CACHE_UNITS` is set)
+- [cache_units.rs:record_xtask] pub fn record_xtask() -> Result<(), String>
 - [cursors.rs:ENUM_FILE] pub const ENUM_FILE: &str = "crates/tools/src/cursor.rs"
 - [cursors.rs:MANIFEST] pub const MANIFEST: &str = "crates/tools/src/cursors.toml"
 - [cursors.rs:run] pub fn run(root: &Path) -> Result<(), String>
@@ -25,6 +27,7 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [cursors.rs:variants] pub fn variants(src: &str) -> Vec<Variant>
 - [cursors.rs:Entry] pub struct Entry { pub id: Option<String>, pub designer: bool }
 - [cursors.rs:entries] pub fn entries(manifest: &str) -> Vec<Entry>
+- [grant_sites.rs:run] pub fn run(root: &Path) -> Result<(), String> (verifies exact shipped call-site paths and counts for plug-in grant/install primitives)
 - [ico.rs:pack] pub fn pack(pngs: &[Vec<u8>]) -> Result<Vec<u8>, String>
 - [ico.rs:run] pub fn run(args: &[&str]) -> Result<(), String>
 - [layers.rs:Class] Public enum classifying workspace crates as Layer(u8), Standalone, Testkit, or Exempt
@@ -63,11 +66,14 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [script_corpus.rs:rate] Public function formatting pass rates or "0/0; rate unavailable" when total is zero
 - [script_corpus.rs:build_report] Public function assembling the sorted JSON pass-rate report from metadata, sources, and rows
 - [sha256.rs:hex] Public pure-Rust SHA-256 function returning a 64-character lowercase hex digest
-- [shards.rs:Group] enum (Crates, Rest, Checks) representing CI test/check shard definitions
+- [shards.rs:Group] enum (Part, Targets, Rest, Checks) representing CI test/check shard definitions
+- [shards.rs:Targets] enum (All, Units, Integration) with args() and shown()
+- [shards.rs:Split] / [shards.rs:Split::parts] / [shards.rs:UI_EGUI] / [shards.rs:Run] / [shards.rs:Run::all] / [shards.rs:Part] / [shards.rs:Part::runs] / [shards.rs:Part::missing_pins] / [shards.rs:Part::is_first] Split-crate test partitioning (`UI_EGUI` split with pinned tests, `Split::parts`, `Part::runs`, `Part::missing_pins`, `Part::is_first`) and shard run descriptors (`Run::all`)
 - [shards.rs:GROUPS] constant slice defining the ordered workspace test and check shards
-- [shards.rs:Member] struct (name, id, version) representing a cargo metadata workspace member
-- [shards.rs:Shard] enum (Tests(Vec<Member>), Checks) representing a resolved shard
+- [shards.rs:Member] struct (name, id, version, doctests) representing a cargo metadata workspace member
+- [shards.rs:Shard] enum (Tests(Vec<Run>, Option<Part>), Checks) representing a resolved shard
 - [shards.rs:members] fn(&Value) -> Result<Vec<Member>, String> extracting workspace members from cargo metadata JSON
+- [shards.rs:with_doctests] / [shards.rs:unit_crates] / [shards.rs:describe] / [shards.rs:warm_only] / [shards.rs:warm_plan] Doctest filtering, unit-crate extraction, and warm-cache shard planning helpers
 - [shards.rs:assign] fn(&[Group], &[Member]) -> Result<Vec<Shard>, String> mapping groups to workspace members
 - [shards.rs:tree_features] fn(&str, &[Member]) -> BTreeMap<String, BTreeSet<String>> parsing cargo tree feature output
 - [shards.rs:feature_differences] fn(usize, &[Member], &BTreeMap<String, BTreeSet<String>>, &BTreeMap<String, BTreeSet<String>>) -> Vec<String> reporting per-crate feature mismatches between a shard and the full workspace
@@ -77,6 +83,12 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [shards.rs:run] fn() -> Result<Vec<Shard>, String> running check() and printing shard summaries
 - [stats.rs:run] fn(&Path, bool) -> Result<(), String> printing per-crate Rust file, line, #[test], proptest!, and optional --exact harness counts
 - [test262.rs:run_suite] fn() -> Result<(), String> fetching pinned test262 and json2.js corpora and running vectorcraft-js test262 and json2 integration tests
+- [test_lint.rs:SOURCE_AUDITS] pub const SOURCE_AUDITS: &[&str] — allowlist of test/source-audit file paths exempt from `reads-source`
+- [test_lint.rs:Rule] pub enum Rule — 16 test-quality lint rules (`AllUnguarded`, `OnlyWeak`, `SelfCompare`, `ExitStatusOnly`, `NoAssertion`, `EarlyReturn`, `IgnoreWithoutReason`, `EnvGateUnset`, `Sleep`, `ReadsSource`, `Census`, `Mirror`, `ConstantEcho`, `FixtureOnly`, `NeverRun`, `ExactPixel`) with [test_lint.rs:Rule::ALL] and [test_lint.rs:Rule::id]
+- [test_lint.rs:Hit] / [test_lint.rs:Ctx] Public lint finding record and context (`helpers`, `ci_env`, `module_cfgs`)
+- [test_lint.rs:run] pub fn run(root: &Path, args: &[&str]) -> Result<(), String> (`--all`, `--base <rev>`)
+- [test_lint.rs:asserting_helpers] pub fn asserting_helpers(files: &[(String, String)]) -> HashMap<String, HashSet<String>>
+- [test_lint.rs:lint_file] pub fn lint_file(path: &str, src: &str, ctx: &Ctx) -> Vec<Hit>
 - [ui_commands.rs:SOURCE] constant path to crates/ui-egui/src/menus/ui_commands.rs
 - [ui_commands.rs:MIRROR] constant path to crates/mcp/src/ui_catalog.rs
 - [ui_commands.rs:run] fn(&Path, bool) -> Result<(), String> regenerating or checking (--check mode) the MCP UI_COMMANDS mirror
@@ -92,7 +104,10 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [main.rs:cmd_ci_shard] Requires GATE_SHARD and GATE_SHARDS env vars to parse as numbers with GATE_SHARDS == shards::GROUPS.len() and 1 <= GATE_SHARD <= GATE_SHARDS
 - [main.rs:run_steps] Executes CI steps sequentially and aborts at the first Err step
 - [main.rs:cmd_corpus_args] Accepts at most one of --download, --affinity, or --scripts for `corpus`
-- [main.rs:wasm_set] Selects L0–L5, Standalone, `ui-egui`, and `web` crates by cargo metadata package ID rather than bare crate name to avoid ambiguity with git dependency copies
+- [main.rs:wasm_set] Selects L0–L5, Standalone, `ui-egui`, `web`, and `plugin-worker` crates by cargo metadata package ID rather than bare crate name to avoid ambiguity with git dependency copies
+- [cache_units.rs:run_recorded] When `CRAFT_CACHE_UNITS` is set and non-empty, requires `cmd` to omit `--` so `--message-format json-render-diagnostics` reaches cargo, routing `{"reason":` lines to the record file and forwarding remaining stdout lines
+- [grant_sites.rs:run] Requires > 100 `.rs` files across `crates/`, `apps/`, and `xtask/`, and enforces exact shipped file paths and whole-path counts matching `EXPECTED` for `GrantToken::after_engine_approval`, `GrantToken::from_engine_grants_file`, `registry::grant`, `registry::install_checked`, and `registry::install_for_load`
+- [test_lint.rs:run] Scans `.rs` files under `crates/`, `apps/`, and `xtask/` (<= `MAX_FILE` = 16 MiB), enforcing all 16 `Rule` variants (with `SOURCE_AUDITS` exempt from `reads-source` and `test-lint: allow <rule> <reason>` comment exemptions); incremental mode filters to changed lines/gates or newly disabled `Rule::NeverRun` routes against `--base`/`TEST_LINT_BASE`/`HEAD^1`/merge-base
 - [affinity_corpus.rs:fetch] Requires every file in SOURCES to appear in `xtask/affinity-corpus.sha256` and match its expected SHA-256 digest; deletes mismatched downloads and returns Err
 - [assets.rs:run] Fails with Err if any file under `assets/`, `docs/images/`, `examples/`, or with an extension in ASSET_EXT (case-insensitive) is not backtick-quoted in `ASSETS.md`
 - [brands.rs:scan] Matches DENY terms case-insensitively as whole words across non-test Rust string literals (skipping comments, test files/dirs, and `#[cfg(test)]` items), Cargo.toml `description` lines, `crates/tools/src/cursors.toml`, `packaging/`, and non-`.md` files under `docs/`, unless suppressed by `brand-ok` (or a `#` line above for MARK_ABOVE)
@@ -120,8 +135,8 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [script_corpus.rs:classify] Precedence order: ok==true -> Passed; missingAnswer==true or NO_PICKER -> Headless; DENIED substrings -> Denied; started!=true -> Syntax; kind dispatch -> Syntax/Thrown/Limit/Internal
 - [sha256.rs:hex] Pure FIPS 180-4 SHA-256 digest using wrapping 32-bit arithmetic without panics on arbitrary byte slices
 - [shards.rs:members] rejects cargo metadata output with missing name/id/version fields or zero workspace members
-- [shards.rs:assign] enforces non-empty Group::Crates, every named crate is a workspace member assigned to at most one shard, exactly one Group::Rest exists, and the Rest shard is non-empty
-- [shards.rs:check] fails if any crate's resolved features in its shard's cargo tree differ from its features in cargo tree --workspace
+- [shards.rs:assign] validates `Group::Targets` (at least one non-empty crate list per shard), consecutive `Group::Part` shards (`1..=n` with `n >= 2` and no duplicate pinned test names), `Group::Rest` (exactly one, non-empty), and `Group::Checks`; requires every named crate to be a workspace member assigned to at most one shard, except allowing a crate in two distinct shards when split across `Targets::Units` and `Targets::Integration` (requiring both halves)
+- [shards.rs:check] embeds and validates `.github/workflows/ci.yml`'s `shard-members: |` block against `GROUPS` via `workflow_members`, and fails if any crate's resolved features in its shard's `cargo tree` differ from its features in `cargo tree --workspace`
 - [shards.rs:tree] passes --color never so CARGO_TERM_COLOR=always does not corrupt (*) markers during parsing
 - [stats.rs:walk] excludes target, fuzz, and dot-prefixed directories and counts only .rs files
 - [stats.rs:count_tests] ignores lines starting with // when counting #[test] and proptest! occurrences
@@ -143,6 +158,9 @@ The `xtask` crate (`xtask/src`) implements VectorCraft's workspace automation an
 - [main.rs:metadata] Spawns `cargo metadata --format-version 1 --no-deps`
 - [main.rs:run] Spawns configured `cargo` subprocesses (`fmt`, `clippy`, `test`, `nextest`, `check`, `tree`) and prints command lines/summaries to stdout/stderr
 - [main.rs:cmd_ci_shard] Reads `GATE_SHARD` and `GATE_SHARDS` env vars
+- [cache_units.rs:run_recorded] / [cache_units.rs:record_xtask] Read `CRAFT_CACHE_UNITS`, append Cargo JSON diagnostic lines to the configured file, print `$ <what> ...` to stderr, and pass non-JSON lines to stdout
+- [grant_sites.rs:run] Recursively traverses and reads `.rs` files under `crates/`, `apps/`, and `xtask/` and prints confirmation to stdout
+- [test_lint.rs:run] / [test_lint.rs:resolve_base] / [test_lint.rs:discover_path_overrides] Read `TEST_LINT_BASE` and `GITHUB_ACTIONS`, read `.rs` and `.github/workflows/*.y*ml` files, spawn `git` subprocesses (including `git fetch --no-tags --quiet --depth=2` under `GITHUB_ACTIONS` when `HEAD^1` is missing), and print lint reports/summaries to stdout
 - [affinity_corpus.rs:fetch] Reads `xtask/affinity-corpus.sha256`, creates `corpus/affinity/`, downloads files via `curl` from `raw.githubusercontent.com`, deletes unverified downloads, and writes `corpus/affinity/SOURCES.md`
 - [assets.rs:run] Invokes `repo_files`, reads `ASSETS.md`, and prints summary to stdout
 - [brands.rs:run] Invokes `repo_files`, reads matching files from disk in `scan`, and prints status to stdout

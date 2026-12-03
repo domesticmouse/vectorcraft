@@ -1,55 +1,174 @@
 # crates/ui-egui/src/panels/actions
 
 ## Overview
-`crates/ui-egui/src/panels/actions/files.rs` implements serialization, deserialization, validation, and command handlers for saving, loading, and replacing action sets in the Actions panel (`ui.actionSet.save`, `ui.actionSet.load`, and `ui.actionSet.replace`). It defines the native `.vcactions` JSON schema across versions 1 through 7, ensuring backward-compatibility rejections on older builds when newer step semantics (exclusions, stops, select-object, select-path, View-menu UI steps, or automatic alignment) are used, and enforces size/count budgets and parameter invariants on both read and write paths.
-
-In addition to native `.vcactions` files, the module supports importing legacy `.aia` action set text files by delegating parsing to the engine's `actionSet.read` command, safely mapping a restricted subset of unambiguous, value-free menu commands and `adobe_setSelection` note-selection steps while preserving excluded state and reporting skipped steps or unknown commands to callers and the status bar.
+`crates/ui-egui/src/panels/actions` implements the data model, recording, playback, editing, keyboard binding, menu, and file persistence subsystems for the egui Actions panel in `vectorcraft-ui-egui`.
+- `model.rs`: Provides `ActionList` indexing helpers (`set_name`, `members`, `stored_actions`, `flat`, `place`, `free_set_name`), action option accessors (`function_key`, `automatic_align_to`), serialized preference adapters (`prefs`, `prefs::button_mode`), default action sets (`default_sets`, `default_list`), and 8 MiB / 10,000-step / 1,000-action loadability and recording-budget validators (`edit_keeps_set_loadable`, `recording_room`, `steps_that_fit`).
+- `edits.rs`: Implements command endpoints for editing actions, sets, and steps (`include_steps`, `rename_action`, `new_action`, `action_options`, `button_mode`, `insert_stop`, `insert_menu_item`, `insert_select_path`, `insert_select_object`, `delete_step`, `move_step`, `new_set`, `rename_set`, `delete_sets`, `duplicate`, `reset`, `clear`), plus confirmation prompts (`ActionsQuestion`, `ask_delete`, `ask_clear`, `ask_reset`, `take_answers`) and open-dialog retargeting (`follow_step_dialogs`).
+- `files.rs`: Implements serialization, deserialization, validation, and command handlers for saving, loading, and replacing action sets (`ui.actionSet.save`, `ui.actionSet.load`, `ui.actionSet.replace`), defining the native `.vcactions` JSON schema across versions 1 through 7 and supporting legacy `.aia` imports via `actionSet.read`.
+- `keys.rs`: Defines `FunctionKey` (F1..=F15 with Cmd/Shift modifiers), platform shortcut/chord conversion, conflict validation (`key_error`), and active shortcut extraction (`function_keys`).
+- `menu.rs`: Defines the Actions panel menu rows (`menu_rows`), dynamic enablement/checked/title state (`menu_states`), cache key (`key`), and menu command dispatcher (`run`).
+- `playback.rs`: Implements action playback (`play`, `play_action`, `play_at`, `continue_playback`), step flattening/rewriting (`included_commands`, `unknown_commands`, `KnownCommands`), script-action serialization (`add_script_actions`), stop-step handling (`STOP_STEP`, `stop_params`, `waiting_at_stop`), and paced/step-by-step execution (`PlaybackSpeed`, `PlaybackOptions`, `Playing`, `tick_playback`, `playback_drawn`, `playback_shown`).
+- `recording.rs`: Implements action recording commands (`record`, `stop`), journal hooks (`before_recorded_command`, `after_recorded_command`, `after_journaled_edit`), and step insertion on stop (`start_recording`, `put_recorded`, `stop_recording`).
 
 ## Interface
-- [files.rs:SAVE_SET] pub const SAVE_SET: &str = "ui.actionSet.save" — command ID for saving an action set to a file
-- [files.rs:LOAD_SET] pub const LOAD_SET: &str = "ui.actionSet.load" — command ID for loading an action set from a file or data
-- [files.rs:REPLACE_SET] pub const REPLACE_SET: &str = "ui.actionSet.replace" — command ID for replacing all action sets with one from a file or data
-- [files.rs:ACTIONS_EXT] pub const ACTIONS_EXT: &str = "vcactions" — file extension and format header string for native action set files
-- [files.rs:MAX_SET_FILE] pub(super) const MAX_SET_FILE: usize = 8 << 20 — 8 MiB maximum action set file size
-- [files.rs:MAX_SET_ACTIONS] pub(super) const MAX_SET_ACTIONS: usize = 1000 — maximum number of actions in one file
-- [files.rs:MAX_ACTION_STEPS] pub(super) const MAX_ACTION_STEPS: usize = 10_000 — maximum number of steps in one action
-- [files.rs:EXCLUDED_BYTES] pub(super) const EXCLUDED_BYTES: usize = 28 — serialized byte overhead of an excluded step
-- [files.rs:FIRST_STEP_BYTES] pub(super) const FIRST_STEP_BYTES: usize = 6 — extra serialized byte overhead for an action's first step
-- [files.rs:is_false] pub(super) fn is_false(value: &bool) -> bool — serde skip predicate
-- [files.rs:step_bytes] pub(super) fn step_bytes(command: &str, params: &Value) -> usize — computes serialized byte size contribution of a step
-- [files.rs:write_set] pub fn write_set(set: &ActionSet) -> String — serializes an ActionSet to pretty-printed .vcactions JSON with version 1..=7
-- [files.rs:read_set] pub fn read_set(text: &str, name: &str) -> Result<ActionSet, String> — parses and validates .vcactions JSON text into an ActionSet
-- [files.rs:free_set_name] pub(super) fn free_set_name(sets: &[ActionSet], name: &str) -> String — returns name or numbered suffix (name 2, name 3, ...) not present in sets
-- [files.rs:set_file_stem] pub(super) fn set_file_stem(name: &str) -> String — sanitizes a set name into a cross-platform file stem
-- [files.rs:save_set] pub fn save_set(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> — ui.actionSet.save handler
-- [files.rs:can_load] pub(crate) fn can_load(app: &VectorcraftApp) -> bool — checks whether open file picking is supported on the current host
-- [files.rs:step_command] #[cfg(test)] pub(super) fn step_command(label: &str) -> Option<&'static str> — test-only lookup of mapped command IDs for .aia step labels
-- [files.rs:load_set] pub fn load_set(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> — ui.actionSet.load handler
-- [files.rs:replace_set] pub fn replace_set(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> — ui.actionSet.replace handler
+- [edits.rs:ActionsQuestion] `pub(crate) struct ActionsQuestion(pub(crate) StandardPrompt)`
+- [edits.rs:INCLUDE_STEPS] `pub const INCLUDE_STEPS: &str = "ui.action.stepsIncluded"`
+- [edits.rs:RENAME_ACTION] `pub const RENAME_ACTION: &str = "ui.action.rename"`
+- [edits.rs:NEW_ACTION] `pub const NEW_ACTION: &str = "ui.action.new"`
+- [edits.rs:ACTION_OPTIONS] `pub const ACTION_OPTIONS: &str = "ui.action.options"`
+- [edits.rs:BUTTON_MODE] `pub const BUTTON_MODE: &str = "ui.action.buttonMode"`
+- [edits.rs:INSERT_STOP] `pub const INSERT_STOP: &str = "ui.action.insertStop"`
+- [edits.rs:INSERT_MENU_ITEM] `pub const INSERT_MENU_ITEM: &str = "ui.action.insertMenuItem"`
+- [edits.rs:INSERT_SELECT_PATH] `pub const INSERT_SELECT_PATH: &str = "ui.action.insertSelectPath"`
+- [edits.rs:SELECT_PATH_STEP] `pub const SELECT_PATH_STEP: &str = "select.storedPath"`
+- [edits.rs:SELECT_OBJECT_STEP] `pub const SELECT_OBJECT_STEP: &str = "select.byNote"`
+- [edits.rs:INSERT_SELECT_OBJECT] `pub const INSERT_SELECT_OBJECT: &str = "ui.action.insertSelectObject"`
+- [edits.rs:DELETE_STEP] `pub const DELETE_STEP: &str = "ui.action.deleteStep"`
+- [edits.rs:MOVE_STEP] `pub const MOVE_STEP: &str = "ui.action.moveStep"`
+- [edits.rs:DELETE_SETS] `pub const DELETE_SETS: &str = "ui.actionSet.delete"`
+- [edits.rs:DUPLICATE] `pub const DUPLICATE: &str = "ui.actionSet.duplicate"`
+- [edits.rs:RESET] `pub const RESET: &str = "ui.actionSet.reset"`
+- [edits.rs:CLEAR] `pub const CLEAR: &str = "ui.actionSet.clear"`
+- [edits.rs:follow_step_dialogs] `pub(super) fn follow_step_dialogs(app: &VectorcraftApp, set: usize, action: usize, step: usize, delta: isize)`
+- [edits.rs:include_steps] `pub fn include_steps(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:rename_action] `pub fn rename_action(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:new_action] `pub fn new_action(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:action_options] `pub fn action_options(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:button_mode] `pub fn button_mode(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:insert_stop] `pub fn insert_stop(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:insert_menu_item] `pub fn insert_menu_item(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:insert_select_path] `pub fn insert_select_path(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:select_object_params] `pub(crate) fn select_object_params(p: &Value) -> Result<(String, bool, bool), String>`
+- [edits.rs:insert_select_object] `pub fn insert_select_object(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:delete_step] `pub fn delete_step(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:move_step] `pub fn move_step(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:new_set] `pub(crate) fn new_set(app: &mut VectorcraftApp, name: &str) -> Result<(), String>`
+- [edits.rs:rename_set] `pub(crate) fn rename_set(app: &mut VectorcraftApp, set: &str, name: &str) -> Result<(), String>`
+- [edits.rs:delete_sets] `pub fn delete_sets(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:duplicate] `pub fn duplicate(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:replace_sets] `pub(super) fn replace_sets(app: &mut VectorcraftApp)`
+- [edits.rs:reset] `pub fn reset(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:clear] `pub fn clear(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [edits.rs:ask_delete] `pub(crate) fn ask_delete(app: &mut VectorcraftApp, names: Vec<String>)`
+- [edits.rs:ask_clear] `pub(crate) fn ask_clear(app: &mut VectorcraftApp)`
+- [edits.rs:ask_reset] `pub(crate) fn ask_reset(app: &mut VectorcraftApp)`
+- [edits.rs:take_answers] `pub(crate) fn take_answers(app: &mut VectorcraftApp)`
+- [files.rs:SAVE_SET] `pub const SAVE_SET: &str = "ui.actionSet.save"` — command ID for saving an action set to a file
+- [files.rs:LOAD_SET] `pub const LOAD_SET: &str = "ui.actionSet.load"` — command ID for loading an action set from a file or data
+- [files.rs:REPLACE_SET] `pub const REPLACE_SET: &str = "ui.actionSet.replace"` — command ID for replacing all action sets with one from a file or data
+- [files.rs:ACTIONS_EXT] `pub const ACTIONS_EXT: &str = "vcactions"` — file extension and format header string for native action set files
+- [files.rs:MAX_SET_FILE] `pub(super) const MAX_SET_FILE: usize = 8 << 20` — 8 MiB maximum action set file size
+- [files.rs:MAX_SET_ACTIONS] `pub(super) const MAX_SET_ACTIONS: usize = 1000` — maximum number of actions in one file
+- [files.rs:MAX_ACTION_STEPS] `pub(super) const MAX_ACTION_STEPS: usize = 10_000` — maximum number of steps in one action
+- [files.rs:EXCLUDED_BYTES] `pub(super) const EXCLUDED_BYTES: usize = 28` — serialized byte overhead of an excluded step
+- [files.rs:FIRST_STEP_BYTES] `pub(super) const FIRST_STEP_BYTES: usize = 6` — extra serialized byte overhead for an action's first step
+- [files.rs:is_false] `pub(super) fn is_false(value: &bool) -> bool` — serde skip predicate
+- [files.rs:step_bytes] `pub(super) fn step_bytes(command: &str, params: &Value) -> usize` — serialized byte size contribution of a step
+- [files.rs:write_set] `pub fn write_set(name: &str, actions: &[Action]) -> String` — serializes an action set to pretty-printed `.vcactions` JSON with version `1..=7`
+- [files.rs:read_set] `pub fn read_set(text: &str, name: &str) -> Result<(String, Vec<Action>), String>` — parses and validates `.vcactions` JSON text
+- [files.rs:set_file_stem] `pub(super) fn set_file_stem(name: &str) -> String` — sanitizes a set name into a cross-platform file stem
+- [files.rs:save_set] `pub fn save_set(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>` — `ui.actionSet.save` handler
+- [files.rs:can_load] `pub(crate) fn can_load(app: &VectorcraftApp) -> bool` — checks whether open file picking is supported on the current host
+- [files.rs:step_command] `#[cfg(test)] pub(super) fn step_command(label: &str) -> Option<&'static str>` — test-only `.aia` step label mapping lookup
+- [files.rs:load_set] `pub fn load_set(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>` — `ui.actionSet.load` handler
+- [files.rs:replace_set] `pub fn replace_set(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>` — `ui.actionSet.replace` handler
+- [keys.rs:FUNCTION_KEYS] `pub const FUNCTION_KEYS: u8 = 15`
+- [keys.rs:FunctionKey] `pub struct FunctionKey { pub key: u8, pub cmd: bool, pub shift: bool }` with `shortcut`, `chord`, `text`, `from_params`
+- [keys.rs:key_error] `pub fn key_error(key: FunctionKey) -> Option<String>`
+- [keys.rs:playable_chord] `pub(super) fn playable_chord(key: FunctionKey) -> Option<Chord>`
+- [keys.rs:function_keys] `pub fn function_keys(list: &ActionList) -> Vec<(String, Chord)>`
+- [menu.rs:menu_rows] `pub(crate) fn menu_rows(_: &VectorcraftApp) -> Vec<PanelRow>`
+- [menu.rs:menu_states] `pub(crate) fn menu_states(app: &VectorcraftApp, states: &mut CommandStates)`
+- [menu.rs:key] `pub(crate) fn key(app: &VectorcraftApp) -> u64`
+- [menu.rs:run] `pub(crate) fn run(app: &mut VectorcraftApp, id: &str, _params: &Value) -> Option<Result<Value, String>>`
+- [model.rs:set_name] `pub fn set_name(list: &ActionList, set: usize) -> Option<&str>`
+- [model.rs:members] `pub fn members(list: &ActionList, set: &str) -> Vec<usize>`
+- [model.rs:stored_actions] `pub fn stored_actions(list: &ActionList, set: &str) -> Vec<Action>`
+- [model.rs:flat] `pub fn flat(list: &ActionList, set: usize, action: usize) -> Option<usize>`
+- [model.rs:place] `pub fn place(list: &ActionList, index: usize) -> Option<(usize, usize)>`
+- [model.rs:free_set_name] `pub fn free_set_name(list: &ActionList, name: &str) -> String`
+- [model.rs:function_key_from] `pub fn function_key_from(value: &Value) -> Option<FunctionKey>`
+- [model.rs:function_key] `pub fn function_key(action: &Action) -> Option<FunctionKey>`
+- [model.rs:set_function_key] `pub fn set_function_key(action: &mut Action, key: Option<FunctionKey>)`
+- [model.rs:automatic_align_to] `pub fn automatic_align_to(action: &Action) -> bool`
+- [model.rs:set_automatic_align_to] `pub fn set_automatic_align_to(action: &mut Action, on: bool)`
+- [model.rs:steps_from] `pub fn steps_from(entries: Vec<(String, Value)>) -> Vec<ActionStep>`
+- [model.rs:deserialize_current_set] `pub fn deserialize_current_set<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error>`
+- [model.rs:default_sets] `pub fn default_sets() -> ActionsFile`
+- [model.rs:default_list] `pub fn default_list() -> ActionList`
+- [model.rs:set_sizes] `pub(super) fn set_sizes(app: &VectorcraftApp, set: &str, actions: &[Action]) -> [usize; 3]`
+- [model.rs:name_keeps_set_loadable] `pub(crate) fn name_keeps_set_loadable(app: &VectorcraftApp, set: Option<&str>, name: &str) -> Result<(), String>`
+- [model.rs:edit_keeps_set_loadable] `pub(crate) fn edit_keeps_set_loadable(app: &VectorcraftApp, set: &str, before: &[Action], after: &[Action]) -> Result<(), String>`
+- [model.rs:recording_room] `pub(super) fn recording_room(app: &mut VectorcraftApp, command: &str, params: &Value) -> Result<(), String>`
+- [model.rs:recorded_steps_fit] `pub(super) fn recorded_steps_fit(app: &mut VectorcraftApp) -> Result<(), String>`
+- [model.rs:prefs] `pub mod prefs` (`serialize`, `deserialize`, `pub mod button_mode`)
+- [model.rs:steps_that_fit] `pub(super) fn steps_that_fit(app: &VectorcraftApp, steps: &[(String, Value)]) -> (usize, Option<&'static str>)`
+- [playback.rs:included_commands] `pub(crate) fn included_commands(action: &Action) -> Vec<Value>`
+- [playback.rs:add_script_actions] `pub(crate) fn add_script_actions(app: &VectorcraftApp, id: &str, params: &mut Value)`
+- [playback.rs:unknown_commands] `pub(crate) fn unknown_commands<'a>(action: &'a Action, known: &'a KnownCommands, included_only: bool) -> impl Iterator<Item = (usize, Option<usize>, &'a str)> + 'a`
+- [playback.rs:KnownCommands] `pub(crate) struct KnownCommands` with `now`, `has`
+- [playback.rs:step_place] `pub(crate) fn step_place(step: usize, in_batch: Option<usize>) -> String`
+- [playback.rs:shown_text] `pub(crate) fn shown_text(text: &str) -> String`
+- [playback.rs:PlayStep] `pub(super) struct PlayStep { pub(super) row: usize, pub(super) command: Value }`
+- [playback.rs:play] `pub fn play(app: &mut VectorcraftApp, set: usize, idx: usize) -> Result<Value, String>`
+- [playback.rs:is_ui_step] `pub(crate) fn is_ui_step(step: &Value) -> bool`
+- [playback.rs:STOP_STEP] `pub const STOP_STEP: &str = "action.stop"`
+- [playback.rs:has_stop] `pub(crate) fn has_stop(commands: &[Value]) -> bool`
+- [playback.rs:stop_params] `pub(crate) fn stop_params(p: &Value) -> Result<(String, bool), String>`
+- [playback.rs:AtStop] `pub(super) struct AtStop { pub(super) message: String, pub(super) allow_continue: bool, pub(super) shown: bool }`
+- [playback.rs:close_stop_message] `pub(super) fn close_stop_message(app: &mut VectorcraftApp)`
+- [playback.rs:waiting_at_stop] `pub fn waiting_at_stop(app: &VectorcraftApp) -> bool`
+- [playback.rs:CONTINUE_PLAYBACK] `pub const CONTINUE_PLAYBACK: &str = "ui.action.continue"`
+- [playback.rs:continue_playback] `pub fn continue_playback(app: &mut VectorcraftApp, _: &Value) -> Result<Value, String>`
+- [playback.rs:PlaybackSpeed] `pub enum PlaybackSpeed { Accelerated, Step, Pause }`
+- [playback.rs:PAUSE_SECONDS] `pub const PAUSE_SECONDS: std::ops::RangeInclusive<u32> = 1..=60`
+- [playback.rs:PlaybackOptions] `pub struct PlaybackOptions { pub speed: PlaybackSpeed, pub seconds: u32 }`
+- [playback.rs:deserialize_playback] `pub fn deserialize_playback<'de, D: serde::Deserializer<'de>>(d: D) -> Result<PlaybackOptions, D::Error>`
+- [playback.rs:Playing] `pub struct Playing`
+- [playback.rs:tick_playback] `pub fn tick_playback(app: &mut VectorcraftApp, now: f64) -> Option<f64>`
+- [playback.rs:playback_held] `pub fn playback_held(app: &VectorcraftApp) -> bool`
+- [playback.rs:playback_drawn] `pub fn playback_drawn(app: &mut VectorcraftApp)`
+- [playback.rs:playback_shown] `pub fn playback_shown(app: &mut VectorcraftApp, frame: u64)`
+- [playback.rs:PLAYBACK_OPTIONS] `pub const PLAYBACK_OPTIONS: &str = "ui.action.playbackOptions"`
+- [playback.rs:playback_options] `pub fn playback_options(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [playback.rs:PLAY_ACTION] `pub const PLAY_ACTION: &str = "ui.action.play"`
+- [playback.rs:play_action] `pub fn play_action(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [playback.rs:PLAY_AT] `pub const PLAY_AT: &str = "ui.action.playAt"`
+- [playback.rs:play_at] `pub fn play_at(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [recording.rs:START_RECORDING] `pub const START_RECORDING: &str = "ui.action.record"`
+- [recording.rs:STOP_RECORDING] `pub const STOP_RECORDING: &str = "ui.action.stop"`
+- [recording.rs:record] `pub fn record(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>`
+- [recording.rs:stop] `pub fn stop(app: &mut VectorcraftApp, _: &Value) -> Result<Value, String>`
+- [recording.rs:recording_start] `pub(super) fn recording_start(app: &VectorcraftApp) -> Option<usize>`
+- [recording.rs:recording_target] `pub(super) fn recording_target(app: &VectorcraftApp) -> Option<(String, Option<usize>)>`
+- [recording.rs:before_recorded_command] `pub(crate) fn before_recorded_command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Result<(), String>`
+- [recording.rs:after_recorded_command] `pub(crate) fn after_recorded_command(app: &mut VectorcraftApp, r: Result<Value, String>) -> Result<Value, String>`
+- [recording.rs:after_journaled_edit] `pub(crate) fn after_journaled_edit(app: &mut VectorcraftApp) -> bool`
+- [recording.rs:Recorded] `pub(super) struct Recorded { pub(super) into: Option<usize>, pub(super) steps: Vec<(String, Value)> }`
+- [recording.rs:recorded_into] `pub(super) fn recorded_into(app: &VectorcraftApp, set: usize) -> Option<Recorded>`
+- [recording.rs:start_recording] `pub(super) fn start_recording(app: &mut VectorcraftApp, set: usize, name: String, into: Option<String>)`
+- [recording.rs:put_recorded] `pub(super) fn put_recorded(action: &mut Action, steps: Vec<ActionStep>, at: Option<usize>)`
+- [recording.rs:stop_recording] `pub(super) fn stop_recording(app: &mut VectorcraftApp)`
 
 ## Invariants
-- [files.rs:MAX_SET_FILE] [files.rs:read_set] [files.rs:read_file] Action set text or byte payloads exceeding MAX_SET_FILE (8 MiB) are rejected; read_file uses app.services.read_head(..., MAX_SET_FILE + 1) when available to detect oversized files without reading them in full.
-- [files.rs:MAX_SET_ACTIONS] [files.rs:MAX_ACTION_STEPS] [files.rs:read_set] Files with more than MAX_SET_ACTIONS (1,000) actions or any action with more than MAX_ACTION_STEPS (10,000) steps are rejected.
-- [files.rs:MAX_SKIPPED] [files.rs:aia_set] [files.rs:unknown_commands] At most MAX_SKIPPED (1,000) skipped .aia step entries or unknown-command entries are returned in result arrays, while full counts are tracked in leftOut and unknownCount.
-- [files.rs:step_bytes] Returns MAX_SET_FILE + 1 if JSON serialization fails so size-budget checks reject unserializable steps.
-- [files.rs:read_set] Strips an optional leading UTF-8 BOM (\u{feff}), requires format == ACTIONS_EXT ("vcactions"), requires version in 1..=7, and falls back to the caller-supplied name if f.name is blank.
-- [files.rs:write_set] Computes the minimum schema version required for features present (7 for automaticAlignTo or object.align to:"auto" including in excluded/command.batch/action.batch steps; 6 for crate::menus::plays_in_app steps; 5 for SELECT_PATH_STEP; 4 for SELECT_OBJECT_STEP; 3 for STOP_STEP; 2 for excluded steps; 1 otherwise).
-- [files.rs:read_set] Validates all stop steps (super::stop_params), select-path steps (vectorcraft_engine::stored_path_params), select-object steps (super::select_object_params), and View-menu UI steps (params.is_object()), including those nested inside command.batch.
-- [files.rs:save_set] Rejects saving any set containing a prefs.set step (directly or inside command.batch) that names a folder per vectorcraft_engine::cmd::prefscmds::names_a_folder, and validates serialized output by round-tripping through read_set(&text, "") before writing.
-- [files.rs:set_file_stem] Replaces control characters and /\:*?"<>| with '-', trims leading/trailing '.' and spaces (defaulting empty to "Actions"), and appends '-' after Windows device names (CON, PRN, AUX, NUL, COM1..COM9, LPT1..LPT9, including superscripts ¹/²/³) before the first '.'.
-- [files.rs:load_set] [files.rs:replace_set] Verifies the loaded set remains within loadable limits via super::edit_keeps_set_loadable(app, None, &set) before mutating app.ui.action_sets.
-- [files.rs:replace_set] Rejects params that are not null or an object with only optional string keys path/data, refuses to run while app.ui.recording.is_some() or app.ui.action_playing.is_some(), and leaves app state unchanged on any error or cancelled pick.
-- [files.rs:is_aia] [files.rs:read_aia] Detects .aia text files by a leading /version (after optional UTF-8 BOM and ASCII whitespace) and rejects results where actionSet.read sets truncated: true.
-- [files.rs:may_stand_for] [files.rs:step_commands] [files.rs:step_name] Maps .aia steps only when they have a label, params == 0, and uniquely match a top-level (menu.len() == 1) journaled menu command without '…' that takes no values (runs_with_no_values) and is not file.*, document.*, addon.*, edit.paste*, edit.undo, or edit.redo.
-- [files.rs:select_object_step] Maps adobe_setSelection steps to SELECT_OBJECT_STEP only when params == 3, values has length 3 with unique NOTE_KEY (ustring), WHOLE_WORD_KEY (boolean 0/1), and CASE_SENSITIVE_KEY (boolean 0/1), and super::select_object_params succeeds.
+- [edits.rs:include_steps] [edits.rs:insert] [edits.rs:move_step] [edits.rs:duplicate] [edits.rs:rename_action] [edits.rs:new_action] [edits.rs:action_options] Validate loadability budgets (`files::MAX_ACTION_STEPS` = 10,000, `files::MAX_SET_ACTIONS` = 1,000, `files::MAX_SET_FILE` = 8 MiB including `files::EXCLUDED_BYTES` and pending recorded steps) before mutating `app.ui.actions`; `duplicate` strips function keys via `drop_function_keys`.
+- [edits.rs:button_mode] [edits.rs:reset] [edits.rs:clear] [menu.rs:menu_states] Refuse enabling Button Mode during recording and refuse `reset`/`clear` while `app.ui.recording.is_some()` or `app.ui.action_playing.is_some()`; `clear` requires `names` to match `app.ui.actions.sets()` in exact panel order; `reset` returns `changed: false` when state already matches `model::default_list()`.
+- [edits.rs:insert_menu_item] [edits.rs:insert_select_path] [edits.rs:select_object_params] Require exact matches in `crate::menus::insertable_items` for menu items, an active document and valid `stored_path_step` for select-path, and non-empty trimmed `note <= MAX_SELECT_NOTE` (1024 bytes) with boolean flags for select-object.
+- [files.rs:MAX_SET_FILE] [files.rs:read_set] [files.rs:read_path] [files.rs:read_data] [files.rs:read_bytes] Reject payloads exceeding `MAX_SET_FILE` (8 MiB, using `read_head` up to `MAX_SET_FILE + 1`), > `MAX_SET_ACTIONS` (1,000) actions, or > `MAX_ACTION_STEPS` (10,000) steps; strip optional UTF-8 BOM, require `format == ACTIONS_EXT` (`"vcactions"`) and `version in 1..=7`, and validate all stops, select-path, select-object, and View-menu UI steps (including nested `command.batch`).
+- [files.rs:write_set] [files.rs:save_set] [files.rs:set_file_stem] Compute the minimum schema version (`1..=7` for automatic align, UI steps, select-path, select-object, stops, or exclusions); reject `prefs.set` folder preferences (`names_a_folder`); round-trip `write_set` through `read_set` before writing; sanitize stems (mapping `/\:*?"<>|` and control chars to `-`, defaulting empty to `"Actions"`, guarding Windows device names).
+- [files.rs:load_set] [files.rs:replace_set] [files.rs:is_aia] [files.rs:step_commands] [files.rs:select_object_step] Route leading `/version` files through `actionSet.read` (rejecting `truncated: true`), map only unambiguous value-free top-level menu commands excluding `file.*`/`document.*`/`addon.*`/`edit.paste*`/`edit.undo`/`edit.redo`, cap skipped/unknown lists at `MAX_SKIPPED` (1,000), validate `edit_keeps_set_loadable`, and refuse `replace_set` while recording or playing.
+- [keys.rs:FunctionKey::chord] [keys.rs:key_error] [keys.rs:function_keys] Restrict function keys to `1..=FUNCTION_KEYS` (15), reject Windows `F1` and unmodified `Cmd+F4`/`Cmd+F6` plus `craft::keymap::reserved::system(platform)`, and omit invalid keys from `function_keys`.
+- [model.rs:place] [model.rs:free_set_name] [model.rs:SET_LIMITS] [model.rs:recording_room] [model.rs:prefs::deserialize] Maintain `place` as the inverse of `flat`, ensure unique trimmed set/action names on preference load, and enforce `MAX_ACTION_STEPS`/`MAX_SET_FILE` during recording.
+- [playback.rs:play] [playback.rs:Playing] [playback.rs:tick_playback] [playback.rs:PAUSE_SECONDS] [playback.rs:continue_playback] Snapshot an isolated `ActionList` in `Playing`; reject concurrent playback, empty included steps, or commands absent from `KnownCommands::now()` before running; flatten `command.batch` one level and rewrite `object.align` to `to: "auto"` on playback copies when `automatic_align_to` is set; clamp `PAUSE_SECONDS` to `1..=60`; abort paced playback on `active_doc(app) != playing.doc` outside `STOP_STEP`; and gate `PlaybackSpeed::Step` advances on `playback_drawn` / `playback_shown`.
+- [recording.rs:record] [recording.rs:recording_start] [recording.rs:recording_target] [recording.rs:before_recorded_command] [recording.rs:put_recorded] [recording.rs:stop_recording] Hold journal start via `app.session.journal.hold`, ignore recording when target set/action was deleted, check `recording_room` only for journaled commands outside active document interactions, clamp insertion slots, shift disabled step indices, and truncate to `steps_that_fit` on stop.
 
 ## Side Effects
-- [files.rs:save_set] Invokes crate::io::write_named (native save dialog / file write / web download) and updates the application status bar via app.status.
-- [files.rs:read_file] May prompt a file-open dialog via crate::picks::open and reads file bytes via app.services.read_head or app.services.read.
-- [files.rs:read_aia] Invokes the engine command actionSet.read via app.run("actionSet.read", params).
-- [files.rs:loaded] Updates the application status bar via app.status when .aia steps are left out or .vcactions steps contain unknown commands.
-- [files.rs:load_set] Appends the loaded ActionSet to app.ui.action_sets and sets status via loaded.
-- [files.rs:replace_set] Replaces app.ui.action_sets and resets associated panel references via super::replace_sets(app, vec![set]), and sets status via loaded.
+- [edits.rs:include_steps] [edits.rs:delete_sets] [edits.rs:duplicate] [edits.rs:reset] [edits.rs:clear] [edits.rs:take_answers] Mutate `app.ui.actions`, `app.ui.action_set`, `app.ui.actions_panel`, and recording state; retarget/cancel step/set dialogs via `app.dialogs()`; open/consume `ActionsQuestion` confirmation dialogs; and run `CLEAR`/`RESET`/`DELETE_SETS` via `app.run`.
+- [files.rs:save_set] [files.rs:read_file] [files.rs:read_aia] [files.rs:load_set] [files.rs:replace_set] Write `.vcactions` via `crate::io::write_named`, open async file pickers via `file_asks::ask`, read files via `app.services`, execute `actionSet.read` via `app.run`, mutate `app.ui.actions`, and report status via `app.status`.
+- [menu.rs:menu_states] [menu.rs:run] Mutate `CommandStates`, run action commands via `app.run`, open action/stop/playback dialogs, and report non-`"cancelled"` errors via `app.status`.
+- [model.rs:recorded_bytes] [model.rs:recording_base] Cache recording byte-size state in `app.ui.recording_tail` and `app.ui.recording_base`.
+- [playback.rs:play] [playback.rs:tick_playback] [playback.rs:continue_playback] [playback.rs:playback_options] Execute `app.replay`, append UI/`STOP_STEP` entries to `app.session.journal` while recording, mutate `app.ui.action_playing` and `app.ui.action_playback`, open/close stop dialogs via `crate::dialogs::action_stop`, call `ctx.request_repaint()`, and report status via `app.status`.
+- [recording.rs:record] [recording.rs:stop] [recording.rs:after_recorded_command] [recording.rs:stop_recording] Hold/release `app.session.journal.hold`, mutate `app.ui` recording fields and `app.ui.actions`, update selection/dialogs via `follow_recorded`, and report errors via `app.status`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-ui-egui`

@@ -29,7 +29,9 @@ Specifically, `Builder` performs a pre-pass (`learn_spots`) and naming pass (`na
 - [shapes.rs:chord] Treats direction components with abs() < 1e-12 as parallel to an axis and returns Some((lo, hi)) only when both bounds are finite and hi - lo > 1e-9.
 
 ## Side Effects
-- None
+- [shapes.rs:Builder::finish_swatches] Drains `self.spots`, clears `self.spot_index`, and appends global spot `Swatch` entries into `doc.swatches`.
+- [shapes.rs:Builder::objects_at], [shapes.rs:Builder::shape], & [shapes.rs:Builder::angled_guide] Allocate node IDs on `self.doc` (`alloc_id()`), record deduplicated warnings in `self.notes`, and append guide paths to `self.guide_paths` / `self.hidden_paths`.
+- [shapes.rs:with_flags] Mutates the passed `Arc<Node>` in place via `Arc::make_mut` when `flags.hidden` or `flags.locked` is set (no disk, network, or global state side effects).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

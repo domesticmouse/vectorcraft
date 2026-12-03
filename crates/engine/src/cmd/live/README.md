@@ -22,6 +22,8 @@
 - [blend.rs:spine_reshape_segment] pub(super) fn spine_reshape_segment(s: &mut Session, p: &Value) -> Result<Value>
 - [blend.rs:spine_add_anchor] pub(super) fn spine_add_anchor(s: &mut Session, p: &Value) -> Result<Value>
 - [blend.rs:spine_remove_anchor] pub(super) fn spine_remove_anchor(s: &mut Session, p: &Value) -> Result<Value>
+- [blend.rs:Session::has_selected_blend] pub fn has_selected_blend(&self) -> bool
+- [blend.rs:Session::selected_blend_ids] pub fn selected_blend_ids(&self) -> Vec<NodeId>
 - [common.rs:DEFAULT_STEPS] pub(super) const DEFAULT_STEPS: u32 = 5
 - [common.rs:DEFAULT_DISTANCE] pub(super) const DEFAULT_DISTANCE: f64 = 10.0
 - [common.rs:fix_ids] pub(in super::super) fn fix_ids(d: &mut Document, n: &mut Node)
@@ -52,7 +54,7 @@
 - [envelope.rs:env_info] Command handler returning metadata and options for the selected envelope or session envelope defaults.
 - [envelope.rs:env_release] Command handler releasing selected envelopes into their content nodes (preserving transparency) and shape meshes/paths.
 - [envelope.rs:env_options] Command handler (`object.envelope.options`) updating options/fidelity/warp parameters on selected envelopes or session defaults.
-- [envelope.rs:expand_envelopes_under] Crate-visible helper expanding all envelopes within a document subtree and returning the expanded count.
+- [envelope.rs:expand_envelopes_under] `pub(in super::super) fn expand_envelopes_under(d: &mut Document, root: NodeId) -> Result<usize>` (`crate::cmd`-visible helper, re-exported in `live.rs` as `pub(super)`) expanding all envelopes within a document subtree and returning the expanded count.
 - [envelope.rs:env_expand] Command handler expanding selected envelopes in place.
 - [envelope.rs:env_edit_contents] Command handler (`object.envelope.editContents`) toggling envelope content editing and updating selection.
 - [envelope.rs:env_set_mesh_point] Command handler (`object.envelope.setMeshPoint`) moving a point or handle on a mesh or warp envelope.
@@ -108,7 +110,11 @@
 - [mesh.rs:mesh_delete_point] Fails unless `m.remove_point_lines(index)` returns true (interior mesh lines only).
 
 ## Side Effects
-- None
+- [blend.rs:blend_options] & [blend.rs:blend_create_spine] Mutate `Session::prefs.blend_options` (when no blend is targeted or when toggling `create_spine`), or execute `Session::edit("Blend Options", ...)` on `Document` blends.
+- [blend.rs:blend_make], [blend.rs:blend_release], [blend.rs:spine_move_anchor], [blend.rs:spine_convert_anchor], [blend.rs:spine_reshape_segment], [blend.rs:spine_add_anchor], [blend.rs:spine_remove_anchor], [blend.rs:blend_set_easing], [blend.rs:blend_expand], [blend.rs:blend_replace_spine], [blend.rs:blend_reverse_spine], & [blend.rs:blend_reverse_stack] Mutate `Document` nodes/allocations and `Selection` via `Session::edit` (skipping `s.edit` on unchanged link/easing edits); `[blend.rs:expand_blends]` mutates `Document` in place.
+- [envelope.rs:env_options] Mutates `Session::envelope_defaults` when no envelopes are selected, or mutates selected envelopes via `Session::edit`.
+- [envelope.rs:env_make_warp], [envelope.rs:env_make_mesh], [envelope.rs:env_make_top], [envelope.rs:env_reset_warp], [envelope.rs:env_reset_mesh], [envelope.rs:env_release], [envelope.rs:env_expand], [envelope.rs:env_edit_contents], & [envelope.rs:env_set_mesh_point] Mutate `Document` envelope nodes, `Selection`, and `d.adopt_pixels` via `Session::edit` (`[envelope.rs:expand_envelopes_under]` mutates `Document` in place).
+- [mesh.rs:mesh_create], [mesh.rs:mesh_set_color], [mesh.rs:mesh_move_point], [mesh.rs:mesh_move_points], [mesh.rs:mesh_add_line], [mesh.rs:mesh_delete_point], & [mesh.rs:mesh_expand] Mutate `Document` mesh/envelope nodes and `Selection` via `Session::edit` (no disk, network, or global state side effects).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

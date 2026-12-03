@@ -4,34 +4,34 @@
 The `crates/trace/src/logo` module implements VectorCraft's flat-colour logo vectorization pipeline (`pipeline.rs:trace_logo`). It handles palette extraction, validation, and flatness classification (`palette.rs`), decomposes premultiplied RGBA pixels into per-class soft coverage planes via regularized least-squares unmixing and edge-neighborhood disambiguation (`unmix.rs`), blurs and cubic B-spline upsamples scalar coverage fields (`field.rs`), extracts deterministic closed contour loops via marching squares (`march.rs`), restores sharp corners on smoothed contours (`restore.rs`), resamples/smooths polylines and fits lines/circles/arcs (`geom.rs`), performs Schneider least-squares cubic Bézier fitting (`bezier.rs`), and fits open/closed outlines with primitive snapping and deviation-checked fallbacks (`outline.rs`) emitted in painter's order.
 
 ## Interface
-- [bezier.rs:fit_cubics]
-- [bezier.rs:tangent]
-- [field.rs:blur_plane]
-- [field.rs:upsample]
-- [geom.rs:Cubic]
-- [geom.rs:MAX_POINTS]
-- [geom.rs:finite]
-- [geom.rs:bez]
-- [geom.rs:resample_closed]
-- [geom.rs:resample_open]
-- [geom.rs:smooth_closed]
-- [geom.rs:smooth_open]
-- [geom.rs:smooth_pinned]
-- [geom.rs:turning]
-- [geom.rs:find_corners]
-- [geom.rs:Line]
-- [geom.rs:line_fit]
-- [geom.rs:Circle]
-- [geom.rs:circle_fit]
-- [geom.rs:arc_cubics]
-- [geom.rs:sample_cubics]
-- [geom.rs:all_within]
-- [march.rs:contours]
-- [march.rs:area2]
-- [outline.rs:Style]
-- [outline.rs:Stats]
-- [outline.rs:fit_open]
-- [outline.rs:fit_outline]
+- [bezier.rs:fit_cubics] pub(crate) fn fit_cubics(p: &[Point], t1: Vec2, t2: Vec2, tol: f64) -> Vec<Cubic>
+- [bezier.rs:tangent] pub(crate) fn tangent(p: &[Point], i: usize, k: usize, sign: i32) -> Vec2
+- [field.rs:blur_plane] pub(crate) fn blur_plane(plane: &mut [f32], w: usize, h: usize, sigma: f64)
+- [field.rs:upsample] pub(crate) fn upsample(plane: &[f32], w: usize, h: usize, u: usize) -> Vec<f32>
+- [geom.rs:Cubic] pub(crate) type Cubic = [Point; 4]
+- [geom.rs:MAX_POINTS] pub(crate) const MAX_POINTS: usize = 400_000
+- [geom.rs:finite] pub(crate) fn finite(p: Point) -> bool
+- [geom.rs:bez] pub(crate) fn bez(c: &Cubic, t: f64) -> Point
+- [geom.rs:resample_closed] pub(crate) fn resample_closed(p: &[Point], step: f64) -> Option<(Vec<Point>, f64)>
+- [geom.rs:resample_open] pub(crate) fn resample_open(p: &[Point], step: f64) -> Option<(Vec<Point>, f64)>
+- [geom.rs:smooth_closed] pub(crate) fn smooth_closed(p: &[Point], sigma: f64) -> Vec<Point>
+- [geom.rs:smooth_open] pub(crate) fn smooth_open(p: &[Point], sigma: f64) -> Vec<Point>
+- [geom.rs:smooth_pinned] pub(crate) fn smooth_pinned(p: &[Point], sigma: f64) -> Vec<Point>
+- [geom.rs:turning] pub(crate) fn turning(p: &[Point], w: usize) -> Vec<f64>
+- [geom.rs:find_corners] pub(crate) fn find_corners(p: &[Point], w: usize, thr: f64) -> Vec<usize>
+- [geom.rs:Line] pub(crate) struct Line { pub c: Point, pub d: Vec2, pub resid: f64 }
+- [geom.rs:line_fit] pub(crate) fn line_fit(pts: &[Point]) -> Option<Line>
+- [geom.rs:Circle] pub(crate) struct Circle { pub c: Point, pub r: f64, pub resid: f64 }
+- [geom.rs:circle_fit] pub(crate) fn circle_fit(pts: &[Point]) -> Option<Circle>
+- [geom.rs:arc_cubics] pub(crate) fn arc_cubics(c: Point, r: f64, a0: f64, a1: f64) -> Vec<Cubic>
+- [geom.rs:sample_cubics] pub(crate) fn sample_cubics(cs: &[Cubic], spacing: f64) -> Vec<Point>
+- [geom.rs:all_within] pub(crate) fn all_within(a: &[Point], b: &[Point], lim: f64) -> bool
+- [march.rs:contours] pub(crate) fn contours(f: &[f32], w: usize, h: usize) -> Vec<Vec<Point>>
+- [march.rs:area2] pub(crate) fn area2(p: &[Point]) -> f64
+- [outline.rs:Style] pub(crate) struct Style configuring resampling, smoothing, corner detection, primitive snapping, restoration, and deviation checking
+- [outline.rs:Stats] pub(crate) struct Stats { pub restored: usize, pub lines: usize, pub arcs: usize, pub circles: usize, pub reverted: usize }
+- [outline.rs:fit_open] pub(crate) fn fit_open(p: &[Point], st: &Style, stats: &mut Stats) -> Vec<Cubic>
+- [outline.rs:fit_outline] pub(crate) fn fit_outline(p: &[Point], st: &Style, stats: &mut Stats) -> Option<Vec<Cubic>>
 - [palette.rs:WHITE_MIN] pub(crate) const WHITE_MIN: u8 = 245
 - [palette.rs:parse_hex] pub(crate) fn parse_hex(s: &str) -> Option<[u8; 3]>
 - [palette.rs:auto_palette] pub(crate) fn auto_palette(pix: &[Px], w: usize, h: usize, max_colors: usize) -> Vec<[u8; 3]>
@@ -39,6 +39,7 @@ The `crates/trace/src/logo` module implements VectorCraft's flat-colour logo vec
 - [palette.rs:unexplained_colours] pub(crate) fn unexplained_colours(pix: &[Px], w: usize, h: usize, residual: &[f32], known: &[[u8; 3]]) -> Vec<[u8; 3]>
 - [palette.rs:flat_fraction] pub(crate) fn flat_fraction(pix: &[Px], w: usize, h: usize, palette: &[[u8; 3]]) -> f64
 - [pipeline.rs:trace_logo] pub(crate) fn trace_logo(img: &Raster, params: &TraceParams, max_anchors: usize) -> Result<TraceResult, TraceError>
+- [pipeline.rs:NAMED_COMPARISONS] #[cfg(test)] pub(crate) thread_local static NAMED_COMPARISONS: std::cell::Cell<usize>
 - [restore.rs:RestoreParams] pub(crate) struct RestoreParams { turn: f64, l1: f64, l2: f64, line_res: f64, min_turn: f64, corner_dist: f64 } (implements Clone, Copy, Debug, Default)
 - [restore.rs:restore_corners] pub(crate) fn restore_corners(r: &[Point], s0: &[Point], step: f64, p: &RestoreParams) -> (Vec<Point>, Vec<usize>)
 - [unmix.rs:Px] pub(crate) type Px = [f32; 4] (premultiplied RGBA pixel in 0..=1)
@@ -89,7 +90,7 @@ The `crates/trace/src/logo` module implements VectorCraft's flat-colour logo vec
 - [unmix.rs:unmix], [unmix.rs:count_ambiguous], [unmix.rs:across_edge], [unmix.rs:RowDistances] Slice accesses and dimension arithmetic use saturating_mul, .get/.get_mut, and width.max(1) to avoid out-of-bounds panics or division by zero on mismatched slice lengths or zero dimensions.
 
 ## Side Effects
-- None
+- [pipeline.rs:NAMED_COMPARISONS] Under `#[cfg(test)]`, increments thread-local `Cell<usize>` during named palette deduplication in `[pipeline.rs:choose_palette]`; `[field.rs:blur_plane]` mutates caller-owned `&mut [f32]` planes in place. No production I/O or global state mutations exist.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-trace`

@@ -207,11 +207,15 @@
 - [subpixel.rs:outline] Clamps finite crack shifts to -0.5..=0.5 quantized to 1/1024 px (0.0 if non-finite), restricts stair simplification to junction-free runs of >= 3 edges of length 1..=STAIR_MAX (8) passing gentle and low_contrast, and returns a single closed hard fallback Piece if l.pts.len() < 4, cracks == 0, or a single closed piece has < 3 points.
 
 ## Side Effects
+- [gradient.rs:settle_edges] Mutates caller-owned `of: &mut [u32]` and `labels: &mut [u16]` slices in place across two edge-settling passes.
 - [group.rs:BOX_TESTS] #[cfg(test)] thread_local! Cell<usize> counter incremented during parents box-comparison checks in test builds.
 - [layers.rs:parallel_map_at_most] Spawns scoped OS worker threads via `std::thread::scope` on non-`wasm32` targets when `threads > 1`.
 - [layers.rs:Layers::fit_layer] Mutates `self.anchors` (`AtomicUsize`) across concurrent layer/component fitting tasks to track total emitted anchors.
-- [layers.rs:Layers::stacked] Invokes the caller-supplied `steps(done, total)` progress callback via `Progress::add`; under `#[cfg(test)]`, reads and mutates the `PROBE` `thread_local!` (`Probe`).
+- [layers.rs:Layers::mark_filled] Atomically updates `round.marks` via `AtomicU16::fetch_max` (and increments `round.live_reads` under `#[cfg(test)]`).
+- [layers.rs:Layers::stacked] Invokes the caller-supplied `steps(done, total)` progress callback via `Progress::add`, updates synchronization atomics/mutex (`published`, `kept`, `refused`), and under `#[cfg(test)]` reads/mutates the `PROBE` `thread_local!` (`Probe`).
 - [layers.rs:PROBE] Declares a `#[cfg(test)]` `thread_local!` (`std::cell::RefCell<Probe>`) storing per-thread test instrumentation state.
+- [logo/pipeline.rs:NAMED_COMPARISONS] Under `#[cfg(test)]`, increments thread-local `Cell<usize>` during named palette deduplication.
+- [quantize/palette.rs:LIBRARY_COMPARISONS] / [quantize/palette.rs:SWATCH_LOOKUPS] Under `#[cfg(test)]`, thread-local `Cell<usize>` counters incremented in `nearest_library` and `library_colors`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-trace`

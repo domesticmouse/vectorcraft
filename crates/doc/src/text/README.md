@@ -1,7 +1,7 @@
 # crates/doc/src/text
 
 ## Overview
-The `crates/doc/src/text` component implements the pure-data text document model and invariant enforcement for `vectorcraft-doc`. It covers area-type and type-on-a-path layout options (`area.rs`), character styling, OpenType/East Asian/Middle Eastern attributes, and script/dimension clamping (`char_style.rs`), composite font classification and validation (`composite.rs`), custom Kinsoku Shori line-breaking sets with bounded deserialization (`kinsoku_set.rs`), `TextObject` and `Document` operations for transform scaling, path/area reshaping, ruby/paragraph maintenance, and range clamping (`object.rs`), paragraph styling and justification/composition models (`para_style.rs`), styled text runs, inline art, path/area kinds, anti-aliasing, and ruby spans (`runs.rs`), tab stops and multi-level list numbering/bullet definitions (`tabs_lists.rs`), and per-layer document-to-local text-wrap outline resolution with work/copy-unit estimators (`wrap.rs`).
+The `crates/doc/src/text` component implements the pure-data text document model and invariant enforcement for `vectorcraft-doc`. It covers area-type and type-on-a-path layout options (`area.rs`), explicit style range validation (`attr_ranges.rs`), character styling, OpenType/East Asian/Middle Eastern attributes, and script/dimension clamping (`char_style.rs`), composite font classification and validation (`composite.rs`), document-embedded file-font bindings (`file_fonts.rs`), custom Kinsoku Shori line-breaking sets with bounded deserialization (`kinsoku_set.rs`), `TextObject` and `Document` operations for transform scaling, path/area reshaping, ruby/paragraph maintenance, and range clamping (`object.rs`), paragraph styling and justification/composition models (`para_style.rs`), styled text runs, inline art, path/area kinds, anti-aliasing, and ruby spans (`runs.rs`), tab stops and multi-level list numbering/bullet definitions (`tabs_lists.rs`), and per-layer document-to-local text-wrap outline resolution with work/copy-unit estimators (`wrap.rs`).
 
 ## Interface
 - [area.rs:VerticalAlign] Public enum (`Top`, `Center`, `Bottom`, `Justify`) with `ALL` and `id` for vertical alignment in area text cells.
@@ -12,6 +12,17 @@ The `crates/doc/src/text` component implements the pure-data text document model
 - [area.rs:PathAlign] Public enum (`Ascender`, `Descender`, `Center`, `Baseline`) with `ALL`, `id`, and `parse` for type-on-a-path height alignment.
 - [area.rs:AreaOptions] Public struct configuring area text grid (`rows`, `columns`, `gutter`, `row_gutter`, `inset`, `first_baseline`, `first_baseline_min`, `vertical_align`, `flow`, `fit`, `word_gap`, `line_gap`), constants `MAX_ROWS_COLUMNS`, `WORD_GAP`, `DEFAULT_WORD_GAP`, `LINE_GAP`, and `block_gaps`.
 - [area.rs:AreaFit] Public enum (`None`, `AutoHeight`, `ShrinkText { min_percent: f64 }`) with `MIN_PERCENT`, `DEFAULT_MIN_PERCENT`, `id`, `parse`, `clamp_percent`, and `min_scale`.
+- [attr_ranges.rs:FONT_SIZE] Public `RangeInclusive<f64>` constant (`0.1..=1296.0`).
+- [attr_ranges.rs:LEADING] Public `RangeInclusive<f64>` constant (`0.1..=5000.0`).
+- [attr_ranges.rs:CHAR_SCALE] Public `RangeInclusive<f64>` constant (`1.0..=10000.0`).
+- [attr_ranges.rs:CHAR_SPACING] Public `RangeInclusive<f64>` constant (`-1000.0..=10000.0`).
+- [attr_ranges.rs:MAX_BASELINE_SHIFT] Public `f64` constant (`1296.0`).
+- [attr_ranges.rs:CHAR_ROTATION] Public `RangeInclusive<f64>` constant (`-360.0..=360.0`).
+- [attr_ranges.rs:CHAR_MITER_LIMIT] Public `RangeInclusive<f64>` constant (`1.0..=500.0`).
+- [attr_ranges.rs:MAX_PARA_DISTANCE] Public `f64` constant (`1296.0`).
+- [attr_ranges.rs:AttrRangeError] Public error struct (`key: String`, `message: String`) implementing `Display` and `std::error::Error`.
+- [attr_ranges.rs:CharStyle::check_ranges] Validates `CharStyle` numeric dimensions, dash arrays, small caps, font axes, and style references against range bounds.
+- [attr_ranges.rs:ParaStyle::check_ranges] Validates `ParaStyle` indents, hyphenation, justification, tab stops, and references against range bounds.
 - [char_style.rs:CharStyle] Public struct holding character formatting attributes, stroke/fill layers, OpenType features, East Asian/Middle Eastern options, and methods `effective_leading`, `keep_dimensions_in_range`, `has_stroke`, `stroke_layer`, `set_stroke_layer`, `stroke_outset`, `appearance`, `basic_appearance`, `keep_scripts_in_range`, and `set_glyph_form`.
 - [char_style.rs:GlyphForm] Public enum (`Default`, `Traditional`, `Expert`, `Jis04`, `Jis90`, `Jis78`, `Jis83`, `FullWidth`, `HalfWidth`, `ThirdWidth`, `QuarterWidth`) with `ALL`, `id`, `from_id`, `feature`, and `is_width`.
 - [char_style.rs:GlyphChoice] Public struct (`ch: char`, `gid: u32`, `font: String`, `version: String`) identifying an alternate glyph choice tied to a font face and version.
@@ -43,6 +54,12 @@ The `crates/doc/src/text` component implements the pure-data text document model
 - [composite.rs:COMPOSITE_FONTS_MAX] Constant `256`.
 - [composite.rs:CUSTOM_SETS_MAX] Constant `64`.
 - [composite.rs:CUSTOM_CHARS_MAX] Constant `8192`.
+- [file_fonts.rs:FILE_FONT_MIME] Public `&str` constant `"font/ttf"`.
+- [file_fonts.rs:MAX_FILE_FONTS] Public `usize` constant `64`.
+- [file_fonts.rs:FileFonts] Public struct (`fonts: Vec<FileFont>`, `text: u64`) with `new`, `face`, `bind`, `map_keys`, and `PartialEq`.
+- [file_fonts.rs:FileFontFace] Public `Send + Sync` trait (`id`, `bytes`) for bound document font payloads.
+- [file_fonts.rs:FileFont] Public struct (`family`, `style`, `key`).
+- [file_fonts.rs:text_hash] Public function computing a 64-bit FNV-1a hash over text run slices.
 - [kinsoku_set.rs:KINSOKU_NAME_MAX] Constant `128`.
 - [kinsoku_set.rs:KINSOKU_SETS_MAX] Constant `256`.
 - [kinsoku_set.rs:KINSOKU_CATEGORY_MAX] Constant `4096`.
@@ -57,6 +74,7 @@ The `crates/doc/src/text` component implements the pure-data text document model
 - [object.rs:TextObject::list_counts] Method on `TextObject`.
 - [object.rs:TextObject::set_list_counts] Method on `TextObject`.
 - [object.rs:TextObject::plain_text] Method on `TextObject`.
+- [object.rs:TextObject::file_fonts_in_use] Method on `TextObject`.
 - [object.rs:TextObject::stacks_warichu] Method on `TextObject`.
 - [object.rs:TextObject::normalize_ruby] Method on `TextObject`.
 - [object.rs:TextObject::ruby_at] Method on `TextObject`.
@@ -140,13 +158,15 @@ The `crates/doc/src/text` component implements the pure-data text document model
 - [wrap.rs:wrap_work] `pub fn wrap_work(doc: &Document) -> usize`
 - [wrap.rs:wrap_copy_units] `pub fn wrap_copy_units(doc: &Document) -> usize`
 - [wrap.rs:wrap_sources] `pub fn wrap_sources<'a>(doc: &'a Document, mut f: impl FnMut(&'a Node, Vec<&'a Node>, Vec<WrapShape>))`
+- [wrap.rs:wrap_source_objects] `pub fn wrap_source_objects<'a>(doc: &'a Document, f: impl FnMut(&'a Node, Vec<&'a Node>))`
 - [wrap.rs:resolve_wrap] `pub fn resolve_wrap(before: Option<&Document>, doc: &mut Document) -> Vec<NodeId>`
-- [wrap.rs:OUTLINES_MADE] `#[cfg(test)] pub(super) thread_local static OUTLINES_MADE: std::cell::Cell<usize>`
 
 ## Invariants
 - [area.rs:de_rows_or_columns] Deserializing `AreaOptions::rows` or `AreaOptions::columns` clamps the `u64` value to `1..=AreaOptions::MAX_ROWS_COLUMNS` (`1..=100`).
 - [area.rs:AreaOptions::block_gaps] Clamps `word_gap` to `0.0..=1000.0` (non-finite -> `100.0`) and `line_gap` to `-1296.0..=1296.0` (non-finite -> `0.0`).
 - [area.rs:AreaFit::clamp_percent] Clamps Shrink Text minimum percentage to `10.0..=100.0` (non-finite -> `50.0`), enforced by `AreaFit::parse` and `AreaFit::min_scale`.
+- [attr_ranges.rs:CharStyle::check_ranges] / [attr_ranges.rs:ParaStyle::check_ranges] Enforce inclusive finite bounds on character/paragraph dimensions, hyphenation/justification triples (`Minimum <= Desired <= Maximum`), and tab stops (`<= TabStop::MAX_STOPS.max(kept_tabs.len())`).
+- [file_fonts.rs:FileFonts] Runtime face bindings are `#[serde(skip)]` and stored as `Weak<dyn FileFontFace>` keyed by `(key, id)` so serialized keys never authorize lookups unless bound; [object.rs:TextObject::file_fonts_in_use] returns up to `MAX_FILE_FONTS` entries only when `file_fonts.text == text_hash(...)`.
 - [char_style.rs:CharStyle::keep_dimensions_in_range] Clamps `size`/`h_scale`/`v_scale` to `(0, crate::MAX_COORD]` (non-positive -> defaults `12.0`/`100.0`), `leading` to `[0, crate::MAX_COORD]` (negative -> `None`), `baseline_shift`/`tcy_up_down`/`tcy_left_right` to `[-crate::MAX_COORD, crate::MAX_COORD]` (NaN -> `0.0`), `aki_left`/`aki_right` to `0.0..=1000.0`, `tsume` to `0.0..=100.0`, `diacritic_horizontal`/`diacritic_vertical` to `-1000.0..=1000.0`, `warichu_lines` to `1..=6`, `warichu_gap` to `0.0..=crate::MAX_COORD`, and `warichu_scale` to `10.0..=100.0` (NaN -> `50.0`).
 - [char_style.rs:ScriptMetrics::in_range] Clamps superscript/subscript `size` to `1.0..=500.0` and `position` to `-500.0..=500.0`; `[char_style.rs:small_caps_in_range]` clamps `small_caps` to `1.0..=200.0`.
 - [char_style.rs:CharStyle::set_glyph_form] Clears `glyph_alternate` to `None` whenever `glyph_form` is set to anything other than `GlyphForm::Default`.

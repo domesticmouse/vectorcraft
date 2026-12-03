@@ -15,13 +15,13 @@
 - [lib.rs:Calligraphic] struct (angle, roundness, size, variation, modes); consts RANGES, MAX_VARIATION; methods modes, uses_pressure, uses_pen, moved
 - [lib.rs:Variation] enum (Fixed, Random, Pressure, Tilt, Bearing, Rotation, StylusWheel); consts ALL, OTHER; methods offered, id, label, parse, follows_pen
 - [lib.rs:PenAt] pub(crate) struct; methods uniform, of, control
-- [lib.rs:Scatter] struct (art, size, spacing, scatter, rotation, rotation_relative_to_path, colorization, hue_jitter, modes); consts RANGES, HUE_JITTER_RANGE; methods values, modes
+- [lib.rs:Scatter] struct (art, size, spacing, scatter, rotation, rotation_relative_to_path, colorization, hue_jitter, saturation_jitter, brightness_jitter, modes); consts RANGES, HUE_JITTER_RANGE, SATURATION_JITTER_RANGE, BRIGHTNESS_JITTER_RANGE; methods values, modes
 - [lib.rs:Direction] enum (LeftToRight, RightToLeft, TopToBottom, BottomToTop)
 - [lib.rs:ArtScale] tagged enum (Proportional, Stretch, BetweenGuides { start, end })
 - [lib.rs:ArtBrush] struct (art, direction, scale, width, width_mode, width_max, flip_along, flip_across, overlap, colorization); const WIDTH_RANGE; method width_range
 - [lib.rs:PatternFit] enum (Stretch, AddSpace, Approximate)
 - [lib.rs:CornerSource] enum (None, AutoCentered, AutoBetween, AutoSliced, AutoOverlap); const ALL; methods id, parse
-- [lib.rs:PatternBrush] struct (side, outer_corner, inner_corner, start, end, frames/swatches/sources, scale, spacing, fit, flip_along, flip_across, colorization); consts SCALE_RANGE, SPACING_RANGE
+- [lib.rs:PatternBrush] struct (side, outer_corner, inner_corner, start, end, frames/swatches/sources, scale, scale_mode: Option<Variation>, scale_max: Option<f64>, spacing, fit, flip_along, flip_across, colorization); consts SCALE_RANGE, SPACING_RANGE; method scale_range(&self) -> (f64, f64)
 - [lib.rs:BristleShape] enum (RoundPoint, FlatPoint, RoundBlunt, FlatBlunt, RoundCurve, FlatCurve, RoundAngle, FlatAngle, RoundFan, FlatFan)
 - [lib.rs:Bristle] struct (shape, size, length, density, thickness, opacity, stiffness); consts SIZE_RANGE, LENGTH_RANGE, PERCENT_RANGE, MAX_NAME_CHARS
 - [lib.rs:keep_items] pub fn merging null array slots from current options into new options
@@ -34,6 +34,8 @@
 - [calli.rs:bristle] pub(crate) fn bristle(b: &Bristle, bp: &BezPath, weight: f64, stroke: &StrokeLayer, name: &str) -> Vec<Node>
 - [colorize.rs:colorize] pub fn colorize(n: &mut Node, mode: Colorization, stroke: &Paint)
 - [colorize.rs:jitter_hues] pub(crate) fn jitter_hues(copies: &mut [Node], amount: f64, seed: u64)
+- [colorize.rs:jitter_saturations] pub(crate) fn jitter_saturations(copies: &mut [Node], amount: f64, seed: u64)
+- [colorize.rs:jitter_brightnesses] pub(crate) fn jitter_brightnesses(copies: &mut [Node], amount: f64, seed: u64)
 - [colorize.rs:instance_art] pub use vectorcraft_doc::symbol_overrides::instance_art
 - [colorize.rs:stain] pub use vectorcraft_doc::symbol_overrides::stain
 - [colorize.rs:tint_node] pub use vectorcraft_doc::symbol_overrides::tint_node
@@ -50,15 +52,15 @@
 - [track.rs:tracks] pub fn tracks(bp: &BezPath, tol: f64) -> Vec<Track>
 - [track.rs:Rng] pub struct Rng with new, next_u64, unit, and range methods
 - [track.rs:seed_of] pub fn seed_of(bp: &BezPath, salt: &str) -> u64
-- [warp.rs:warp_node] pub(crate) fn warp_node(n: &Node, f: &dyn Fn(Point) -> Point, flat_tol: f64, max_du: f64, doc_tol: f64, width_scale: f64) -> Option<Node>
+- [warp.rs:warp_node] pub(crate) fn warp_node(n: &Node, f: &dyn Fn(Point) -> Point, flat_tol: f64, max_du: f64, doc_tol: f64, width_scale: f64, breaks: &[f64]) -> Option<Node>
 - [warp.rs:AlongMap] pub(crate) struct AlongMap (with pub fn at(&self, x: f64) -> f64)
 - [warp.rs:art] pub(crate) fn art(a: &ArtBrush, bp: &BezPath, weight: f64, stroke: &StrokeLayer) -> Vec<Node>
 - [warp.rs:scatter] pub(crate) fn scatter(sc: &Scatter, bp: &BezPath, weight: f64, stroke: &StrokeLayer, name: &str) -> Vec<Node>
-- [warp.rs:pattern] pub(crate) fn pattern(pb: &PatternBrush, bp: &BezPath, weight: f64) -> Vec<Node>
+- [warp.rs:pattern] pub(crate) fn pattern(pb: &PatternBrush, bp: &BezPath, weight: f64, stroke: &StrokeLayer) -> Vec<Node>
 
 ## Invariants
 - [lib.rs:unsafe_code] Crate forbids unsafe code via #![forbid(unsafe_code)].
-- [lib.rs:Brush::sanitize] Untrusted brush parameters are clamped to finite ranges (Calligraphic::RANGES, Calligraphic::MAX_VARIATION, Scatter::RANGES, Scatter::HUE_JITTER_RANGE, ArtBrush::WIDTH_RANGE, BetweenGuides [0.0, 1.0], PatternBrush::SCALE_RANGE, PatternBrush::SPACING_RANGE, Bristle::SIZE_RANGE/LENGTH_RANGE/PERCENT_RANGE), non-finite values fall back to defaults, non-pen ArtBrush::width_mode becomes None, invalid PatternBrush tile frames (non-finite or width/height <= 1e-9 via valid_tile_frame) become None, and non-finite HueShift keys become Color::BLACK.
+- [lib.rs:Brush::sanitize] Untrusted brush parameters are clamped to finite ranges (Calligraphic::RANGES, Calligraphic::MAX_VARIATION, Scatter::RANGES, Scatter::HUE_JITTER_RANGE, Scatter::SATURATION_JITTER_RANGE, Scatter::BRIGHTNESS_JITTER_RANGE, ArtBrush::WIDTH_RANGE, BetweenGuides [0.0, 1.0], PatternBrush::SCALE_RANGE, PatternBrush::SPACING_RANGE, Bristle::SIZE_RANGE/LENGTH_RANGE/PERCENT_RANGE), non-finite values fall back to defaults, non-pen ArtBrush::width_mode becomes None, invalid PatternBrush tile frames (non-finite or width/height <= 1e-9 via valid_tile_frame) become None, and non-finite HueShift keys become Color::BLACK.
 - [lib.rs:Brush::from_json] Applies Brush::sanitize and populates a missing/null HueShift key from art_colors or Color::BLACK.
 - [lib.rs:Calligraphic::moved] Wraps angle via vectorcraft_geom::normalize_deg, clamps roundness/size to Calligraphic::RANGES, and falls back to clamped value if non-finite.
 - [lib.rs:PenAt::control] Clamps finite pen readings to [0.0, 1.0] and maps non-finite values to 0.5.
@@ -74,7 +76,7 @@
 - [colorize.rs:colorize] Recursively strips brushes (s.brush = None) from all strokes including mask art via [colorize.rs:strip_brushes] so brush output never recurses, and leaves mask art colors and non-solid paints unmodified.
 - [colorize.rs:map_paint] Preserves CMYK/Gray color models for tints/shades via [colorize.rs:map_color] and clamps linked-swatch tint factors to [0.0, 1.0].
 - [colorize.rs:turned] Returns None for non-finite degrees, neutral colors (Neutral::of), Color::Gray, or zero-saturation colors.
-- [colorize.rs:jitter_hues] Mixes HUE_JITTER_SALT into the stroke seed so hue jitter is independent of scatter copy placement RNG draws.
+- [colorize.rs:jitter_hues] / [colorize.rs:jitter_saturations] / [colorize.rs:jitter_brightnesses] Mix distinct axis salts (HUE_JITTER_SALT, SATURATION_JITTER_SALT, BRIGHTNESS_JITTER_SALT) into the stroke seed so each jitter axis's RNG stream is independent of copy placement and other axes.
 - [stored_art.rs:StoredArt::read] Ignores malformed brush JSON entries and only tracks brushes whose art contains NodeKind::Image or NodeKind::PlacedDocument (including opacity masks).
 - [stored_art.rs:StoredArt::persist_ids] Is a no-op when !doc.mounted_art.is_empty().
 - [stored_art.rs:StoredArt::write_back] Only writes back brushes whose mounted Arc<Node> pointers changed (skipping Arc::ptr_eq matches), preserves renamed library entries, and runs [stored_art.rs:StoredArt::persist_ids] if the stored brush array length changed.

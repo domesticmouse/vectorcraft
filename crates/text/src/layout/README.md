@@ -163,7 +163,7 @@
 - [shaped.rs:place] Advances to the next region cell (pen.ri += 1) if baseline + m.desc > pen.bottom() + 0.01, returns Ok(None) on non-finite baseline or span width, returns Err(Exhausted) when pen.place returns None with p.steps.get() == 0, and otherwise falls back to past_end using the previous finite span width.
 - [vertical.rs:whole_character_widths] Finite positive base advances `(adv - aki)` are rounded to whole points >= 1.0, while zero/non-finite advances remain unchanged and `aki`/`aki_shift` round to finite whole points (non-finite becomes 0.0).
 - [vertical.rs:tate_chu_yoko] Manual tate-chu-yoko excludes `'\\u{2028}'` and takes precedence over automatic digit runs; automatic tate-chu-yoko applies only to contiguous runs of 2 or 3 ASCII digits without `inline` or `warichu` set.
-- [vertical.rs:place_tcy_block] Block squeeze is `em / width` only when `width > em && width > 0.0` (otherwise 1.0); the first glyph carries `em` plus any `aki`, and subsequent glyphs have base advance 0.0.
+- [vertical.rs:place_tcy_block] Block squeeze is `em / width` only when `width > em && width > 0.0` (otherwise 1.0); base advance `em` is on the first glyph (`k == 0`) and `0.0` on subsequent glyphs, while `aki` is carried by the last glyph (`k == last`, so `gl.adv = base + gl.aki`).
 - [vertical.rs:punct_half] Returns `None` if `tcy`, `wari`, or `proportional` is set, or if font glyph advance differs from `units_per_em` by more than `0.1 * em`.
 - [vertical.rs:dot_quarter] Returns `None` unless `ch == '・'`, `tcy` is `None`, `proportional` is false, and font advance is within `0.1 * em` of `units_per_em`.
 - [vertical.rs:MojikumiRules::at_line_end] Forces `half_end = false` and `dot_end = false` on RTL lines.

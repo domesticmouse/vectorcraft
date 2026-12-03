@@ -15,7 +15,7 @@
 - [lib.rs:visibility] Re-exports VisibleFace and visible_faces.
 - [lib.rs:shading] Re-exports ClassicShading, ClassicSurface, LightGradient, RgbGradient, and ShadeGradient.
 - [lib.rs:lights] Re-exports Light, Lights, and MAX_LIGHTS.
-- [lib.rs:mesh] Re-exports Mesh, MeshedSolid, extrude_mesh, extrude_meshed, inflate_meshed, inflate_meshes, plane_mesh, revolve_mesh, and revolve_mesh_surface.
+- [lib.rs:mesh] Re-exports Mesh, MeshPart, MeshedSolid, extrude_mesh, extrude_meshed, inflate_meshed, inflate_meshes, plane_mesh, revolve_mesh, and revolve_mesh_surface.
 - [lib.rs:shadow] Re-exports MAX_SHADOW_FACES, Shadow, ShadowCaster, ShadowPlane, ShadowPosition, SolidFaces, TOO_COMPLEX_SHADOW, extrude_shadowed, inflate_shadowed, plane_shadowed, revolve_facets_shadowed, and revolve_shadowed.
 - [lib.rs:MAX_OBJECT_FACES] Public usize constant (163_840, equal to MAX_SOLID_FACES / MAX_REVOLVE_FACES) bounding total faces per 3D effect object.
 - [lib.rs:Edge] Public enum (Left [default], Right) selecting which side of profile bounds the vertical revolve axis offsets from.
@@ -45,20 +45,22 @@
 - [fold.rs:MAX_PANELS] Public constant (256) capping the maximum panels per blank.
 - [fold.rs:MAX_SEGMENTS] Public constant (SHAPE_BUILDER_MAX_SEGMENTS) capping total usable fold-line segments.
 - [fold.rs:LineKind] Public enum (Cut, Crease, PartialCut, Perforation) with fold_angle(self) -> Option<f64> returning None for Cut, Some(90.0) for Crease/Perforation, and Some(-90.0) for PartialCut.
-- [fold.rs:FoldLine] Public struct holding path: PathData, kind: LineKind, and key: u64.
+- [fold.rs:FoldLine] Public struct holding path: PathData, kind: LineKind, key: u64, and angle: Option<f64> with fold_angle(&self) -> Option<f64>.
+- [fold.rs:kept_angle] Public fn(f64) -> f64 quantizing fold angles to millionths of a degree.
 - [fold.rs:Blank] Public struct holding panels: Vec<Panel>, hinges: Vec<Hinge>, and holes: Vec<PathData>.
 - [fold.rs:Panel] Public struct holding outline: PathData and area: f64, with point_inside(&self) -> Option<Point>.
-- [fold.rs:Hinge] Public struct holding a: usize, b: usize, from: Point, to: Point, keys: Vec<u64>, straight: bool, and angle: f64.
+- [fold.rs:Hinge] Public struct holding a: usize, b: usize, from: Point, to: Point, on: Point, keys: Vec<u64>, straight: bool, and angle: f64.
 - [fold.rs:IssueCode] Public enum (NoCut, Open, LooseEnd, Gap, TooComplex, CutOverCrease, Duplicate, DanglingCrease, NoSplit, Outside, NotStraight, Sliver, Ambiguous, LoosePanel, NonPrinting) with ALL: [IssueCode; 15], id(self) -> &'static str, and is_error(self) -> bool.
 - [fold.rs:Issue] Public struct holding code: IssueCode, keys: Vec<u64>, and at: Option<Point>.
 - [fold.rs:blanks] Public fn(&[FoldLine], f64) -> (Vec<Blank>, Vec<Issue>) building packaging blanks and sorted validation issues from fold lines.
 - [fold.rs:base_panel] Public fn(&[Panel]) -> Option<usize> selecting a blank's largest-area base panel with deterministic tie-breaking.
 - [fold.rs:raster] Public submodule re-exporting crates/three-d/src/fold/raster.rs.
-- [fold.rs:pose] Public re-exports from fold::pose: Folded, FoldedHinge, FoldedPanel, MAX_POLYGON_POINTS, Pose, fold, panel_at, pick, and polygon.
+- [fold.rs:pose] Public re-exports from fold::pose: Folded, FoldedHinge, FoldedPanel, MAX_POLYGON_POINTS, Pose, Stack, fold, panel_at, pick, and polygon.
 - [lights.rs:MAX_LIGHTS] Public constant (10) bounding the maximum number of directional lights.
 - [lights.rs:Light] Public struct (rotation, height, behind, color, intensity, softness) with Default, direction(), and crate-internal sanitized() and direct().
 - [lights.rs:Lights] Public fixed-capacity collection of sanitized Light entries with new(&[Light]) -> Result<Self, String> and iter().
-- [mesh.rs:Mesh] Public triangle mesh struct (positions, normals, triangles) with is_empty(), bounds(), and join().
+- [mesh.rs:MeshPart] Public enum (Front, Back, Side, FrontBevel, BackBevel, Cap, Cut) classifying triangle surface parts.
+- [mesh.rs:Mesh] Public triangle mesh struct (positions, normals, uvs, triangles, parts) with is_empty(), is_consistent(), check(), bounds(), and join().
 - [mesh.rs:MeshedSolid] Public struct pairing Vec<Facet> with unprojected faces and mesh() -> Result<Mesh, String>.
 - [mesh.rs:SurfaceMesh] Public type alias (Mesh, Vec<Option<[Point; 3]>>) pairing a mesh with per-triangle surface UVs.
 - [mesh.rs:extrude_mesh] Public fn(&PathData, FillRule, Rect, Extrude, View) -> Result<Mesh, String>.
@@ -108,8 +110,8 @@
 - [visibility_parts.rs:pieces] pub(super) fn(&Face, f64, &mut usize) -> Result<Vec<Vec<Point>>, String> decomposing a Face into convex polygon pieces for visibility clipping.
 
 ### Subdirectories
-- [fold](./fold/README.md) — Pure-CPU 3D folding solver (`pose.rs`) and projective scanline rasterizer (`raster.rs`) for `Blank` panels, hinges, and mipmapped prints.
-- [solid](./solid/README.md) — Implements 3D solid geometry generation, inflation, projective/mesh face mapping, adaptive Bezier outline fitting, profile ring preparation, and side-wall UV unrolling under strict complexity budgets for `crates/three-d/src/solid`.
+- [fold](./fold/README.md) — Pure-CPU 3D folding solver (`pose.rs`, including `Stack` plane-stacking trees and local poses) and projective scanline rasterizer (`raster.rs`, including coplanar plane grouping and `tie_ranks`) for `Blank` panels, hinges, and mipmapped prints.
+- [solid](./solid/README.md) — Implements 3D solid geometry generation, inflation, projective/mesh face mapping, adaptive Bezier outline fitting (`EdgeCurve`, `edges`), profile ring preparation (`collapse_width`), and side-wall UV unrolling under strict complexity budgets for `crates/three-d/src/solid`.
 
 ## Invariants
 - [lib.rs:#![forbid(unsafe_code)]] Forbids all unsafe code across the crate.

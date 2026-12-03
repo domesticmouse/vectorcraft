@@ -5,13 +5,19 @@
 
 ## Interface
 - [images.rs:image_tint] pub(super) fn image_tint(doc: &Document, n: &Node, ink: Ink) -> Option<[u8; 3]>
+- [images.rs:Renderer::shows_outline_images] pub(crate) fn shows_outline_images(&self, f: &Frame) -> bool
+- [images.rs:Renderer::cross_linked_image] pub(crate) fn cross_linked_image(&mut self, ctx: &mut RenderContext, f: &Frame, n: &Node)
+- [images.rs:Renderer::draw_crossed_box] pub(crate) fn draw_crossed_box(&mut self, ctx: &mut RenderContext, f: &Frame, q: [Point; 4])
 - [images.rs:Renderer::draw_image] pub(crate) fn draw_image(&mut self, ctx: &mut RenderContext, f: &Frame, im: &vectorcraft_doc::ImageObject, tint: Option<[u8; 3]>)
 - [images.rs:Renderer::draw_distorted_frame] pub(crate) fn draw_distorted_frame(&mut self, ctx: &mut RenderContext, f: &Frame, n: &Arc<Node>, cache: bool)
 - [images.rs:Renderer::draw_image_in] pub(super) fn draw_image_in(&mut self, ctx: &mut RenderContext, f: &Frame, im: &vectorcraft_doc::ImageObject, area: Option<&(BezPath, FillRule)>, tint: Option<[u8; 3]>, pixelated: bool)
 - [images.rs:Renderer::adjusted_image] pub(crate) fn adjusted_image(&mut self, key: &str, derived: String, hash: u64, map: &vectorcraft_effects::ColorMap)
 - [images.rs:Renderer::image_pixmap] pub(crate) fn image_pixmap(&mut self, doc: &Document, key: &str, own: Option<&vectorcraft_doc::ImageBlob>, grey: bool, touch: bool) -> Option<(images::ImageKey, Arc<Pixmap>)>
 - [nodes.rs:Renderer::bounds_of] pub(crate) fn bounds_of(&mut self, symbols: &SymbolBoxes, a: &Arc<Node>) -> Option<Rect>
+- [nodes.rs:Renderer::frame_bounds_of] pub(crate) fn frame_bounds_of(&mut self, f: &Frame, a: &Arc<Node>) -> Option<Rect>
 - [nodes.rs:Renderer::check_symbols] pub(crate) fn check_symbols(&mut self, doc: &Document)
+- [nodes.rs:Renderer::layer_mode] pub(crate) fn layer_mode(&self, f: &Frame) -> LayerMode
+- [nodes.rs:Renderer::cross_placed] pub(crate) fn cross_placed(&self, f: &Frame) -> InMode
 - [nodes.rs:Renderer::check_plugins] pub(crate) fn check_plugins(&mut self, doc: &Document)
 - [nodes.rs:Renderer::clip_of] pub(crate) fn clip_of(&mut self, a: &Arc<Node>) -> Option<Arc<(BezPath, FillRule)>>
 - [nodes.rs:Renderer::draw_arc] pub(crate) fn draw_arc(&mut self, ctx: &mut RenderContext, f: &Frame, a: &Arc<Node>)
@@ -51,8 +57,8 @@
 - [images.rs:Renderer::adjusted_image] Clears `self.adjusts` and `self.fx_arts` once `self.adjusts.len() >= 1024`.
 - [images.rs:Renderer::draw_image_in] Disables mips for `pixelated` images, suppresses tinting and `dim_images` overlays in `outline` mode, and never decodes or touches LRU entries when `f.opts.kept_images_only` is set (`nearest_kept` and `noted_undecodable` only peek).
 - [images.rs:in_view] Only selects per-tile window rendering when pixels are re-made (`!grey && (tint.is_some() || ink_key differs || f.plates.is_some())`), the pixmap exceeds `images::TILE`, `!ink::shows_own_inks(key)`, projected bounds are finite, and not all tiles are in view.
-- [nodes.rs:Renderer::draw_node] Returns immediately when `vectorcraft_doc::cancel::is_cancelled()` is true; culls leaf nodes outside `f.visible.inflate(f.px * 2.0, f.px * 2.0)` or smaller than `f.px * 0.25` in both width and height (`[nodes.rs:Renderer::skipped]`).
-- [nodes.rs:Renderer::mask_values] Preserves and restores `self.knockout`, `self.nested`, `self.backdrop`, `self.clip_paths`, `self.picture`, and `self.image_left_out` around offscreen mask rendering, and returns `None` when any image or pattern image is left out or fails to decode (unless `f.opts.mark_undecoded_images`).
+- [nodes.rs:Renderer::draw_node] Returns immediately when `f.patch_rejected()`, `f.patch.is_some() && measures_three_d(n) && f.reject_patch()`, or `vectorcraft_doc::cancel::is_cancelled()` is true; culls leaf nodes outside `f.visible.inflate(f.px * 2.0, f.px * 2.0)` or smaller than `f.px * 0.25` in both width and height (`[nodes.rs:Renderer::skipped]`).
+- [nodes.rs:Renderer::mask_values] Preserves and restores `self.knockout`, `self.nested`, `self.backdrop`, `self.clip_paths`, `self.picture`, and `self.image_left_out` around offscreen mask rendering, and returns `None` when `f.reject_patch()` is true or when any image or pattern image is left out or fails to decode (unless `f.opts.mark_undecoded_images`).
 - [nodes.rs:Renderer::draw_arc_body] Restores `self.cur`, `self.alpha`, `ctx` blend mode (`Normal`), `self.isolation_settled`, and `self.fx_owner` after drawing.
 - [nodes.rs:Renderer::check_symbols] Drops `holds_instance` bounds from `self.geom` when `doc.symbols` names or `Arc` pointers change, and drops `holds_measured_three_d` bounds when `self.brushes.library_key_now` changes.
 - [nodes.rs:Renderer::check_plugins] Retains only non-plugin-affected entries in `fx_geom`, `fx_stages`, `geom`, `fx_arts`, and `clips` when `effects::plugin_revision()` changes or (with `painting_plugins`) `fx::paint_names(doc)` changes.
@@ -71,7 +77,7 @@
 - [text.rs:Renderer::sliced_art] Enforces the per-frame symbol node budget via `vectorcraft_doc::charge_symbol_art(used, ...)` before placing 9-slice symbol art, and caches 9-sliced art only when `e.slice.as_ref() == Some(map)` under the same eligibility rules as `placed_art`.
 - [text.rs:Renderer::keep_placed] Nodes where `depends_on_document(art)` is true store `placed: None` so they are re-placed on every frame rather than retained.
 - [text.rs:Renderer::text_geom_of] Clears `self.texts`, `self.text_ids`, and `self.char_strokes` whenever `vectorcraft_text::layout_inputs() != self.text_fonts`; only caches geometry when `t` matches the node's own `TextObject` pointer, and only reuses prior node-ID entries when linear transform coefficients `..4` and non-translation fields match.
-- [text.rs:Renderer::draw_type_edges] Falls back to Sharp rendering (returns `false`) for overprinting text/runs under Overprint Preview (`proof::overprints`), inline graphics, visible non-`Normal` appearance blend modes or brush strokes, bitmap/COLR color glyphs, active substitution highlights, non-finite bounds, `u16::MAX` dimension overflow, or raster dimensions exceeding `MAX_RASTER_SIDE` per side or `fx::PIXEL_BUDGET` total pixels; reuses `self.type_edges` pixmaps only for own `TextObject` nodes when `linear`, `settings`, `inputs`, and `node` match, translation delta is within `1e-6` of whole pixels, and the cached pixmap fully covers the required target rect.
+- [text.rs:Renderer::draw_type_edges] Returns `true` immediately without drawing on `f.reject_patch()` or zero-area visible clip; falls back to Sharp rendering (returns `false`) for overprinting text/runs under Overprint Preview (`proof::overprints`), inline graphics, visible non-`Normal` appearance blend modes or brush strokes, bitmap/COLR color glyphs, active substitution highlights, non-finite bounds, `u16::MAX` dimension overflow, or raster dimensions exceeding `MAX_RASTER_SIDE` per side or `fx::PIXEL_BUDGET` total pixels; reuses `self.type_edges` pixmaps only for own `TextObject` nodes when `linear`, `settings`, `inputs`, and `node` match, translation delta is within `1e-6` of whole pixels, and the cached pixmap fully covers the required target rect.
 - [text.rs:edge_grid] Returns `Affine::IDENTITY` instead of `grid` if transforming `on` exceeds `area(on).max(fx::PIXEL_BUDGET)` or `MAX_RASTER_SIDE` on either axis.
 - [text.rs:edge_coverage] Output coverage is clamped to `0..=255`; `[text.rs:edge_pixel]` keeps `c == 0` and `c == 255` pixels unchanged and enforces premultiplied RGBA bounds by clamping scaled `r`, `g`, and `b` to `<= a`.
 - [text.rs:type_paints] Returns `None` when grouping yields more than `MAX_TYPE_PAINTS` (8) paint groups, and never merges a run's stroke into its own fill group (`!own_fill`).

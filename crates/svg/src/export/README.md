@@ -17,7 +17,7 @@ Node, paint, output, and variable operations mutate in-memory `Writer<'_>` buffe
 - [nodes.rs:Reuse::allows] pub(crate) fn returning whether an instance transform Affine is compatible with this Reuse policy.
 - [nodes.rs:UNDECODED] pub(super) const &str warning message for undecodable missing images.
 - [nodes.rs:MASK] pub(super) const &str ("maskUnits=\"userSpaceOnUse\" color-interpolation=\"sRGB\"") emitted on exported <mask> elements.
-- [nodes.rs:MASK_FLAGS] pub(super) const &str ("data-vectorcraft-mask") storing non-default opacity mask flags (noclip, invert).
+- [nodes.rs:MASK_FLAGS] pub(crate) const &str ("data-vectorcraft-mask") storing non-default opacity mask flags (noclip, invert).
 - [nodes.rs:Writer::shape] pub(super) fn writing a node's appearance stack (fills, strokes, raster effects, sliced stroke gradients, brushes) as SVG elements.
 - [nodes.rs:Writer::children] pub(super) fn writing group/layer children, converting knockout groups into masked elements or plain groups when Tiny/opaque/oversized.
 - [nodes.rs:Writer::node] pub(super) fn writing a Node (skipping ruler guides and wrapping visible linked nodes in <a xlink:href="...">).
@@ -25,7 +25,6 @@ Node, paint, output, and variable operations mutate in-memory `Writer<'_>` buffe
 - [nodes.rs:doc_path] pub(super) fn concatenating &[&PathData] into a single document-space BezPath.
 - [output.rs:xml_attr_escape] pub(super) fn xml_attr_escape(s: &str) -> String
 - [output.rs:xml_text] pub(super) fn xml_text(s: &str) -> String
-- [output.rs:xml_attr_valid] pub(super) fn xml_attr_valid(s: &str) -> String
 - [output.rs:valid_xml_value] pub(super) fn valid_xml_value(s: &str) -> bool
 - [output.rs:xml_ncname] pub(super) fn xml_ncname(s: &str) -> bool
 - [output.rs:latin1_refs] pub(super) fn latin1_refs(s: &mut String)
@@ -83,7 +82,7 @@ Node, paint, output, and variable operations mutate in-memory `Writer<'_>` buffe
 - [nodes.rs:MAX_REACH_DEPTH] Writer::paint_reach recursion stops at depth >= MAX_REACH_DEPTH (64) and returns None on NodeKind::Text; when any box cannot be determined or is non-finite, Writer::region_of falls back to BIG (x="-100000" y="-100000" width="200000" height="200000"), otherwise inflating painted bounds by 2.0 on each side.
 - [nodes.rs:Writer::node_body] 9-slice placed symbol art and <use> instances referencing symbols with nested 9-slice art are budgeted via vectorcraft_doc::charge_symbol_art against self.symbol_nodes; over-budget instances are omitted or fall back out of <use>.
 - [nodes.rs:Writer::node_body] Ruler guides, guide paths, template layers, empty paths/compounds, and hidden nodes (unless self.opts.hidden_layers is set) are omitted from output; symbol instance inverse transforms in pin_to_page are only applied when moved.determinant().abs() > 1e-12.
-- [nodes.rs:Writer::node] Link URLs and symbol data-name attributes are checked with valid_xml_value; invalid XML characters are stripped via xml_attr_valid for URLs or omitted for symbol data-name with a warning logged on Writer.
+- [nodes.rs:Writer::node] Link URLs and symbol data-name attributes are checked with [output.rs:valid_xml_value] and escaped with [output.rs:xml_attr_escape]; invalid XML characters in a link URL emit a warning on Writer, and invalid symbol data-name strings are omitted.
 - [output.rs:valid_xml_value] Rejects characters outside XML 1.0 valid ranges (\t, \n, \r, U+0020..=U+D7FF, U+E000..=U+FFFD, U+10000..=U+10FFFF).
 - [output.rs:xml_text] Converts U+000B and U+000C to spaces and drops characters failing valid_xml_value before XML escaping.
 - [output.rs:entity_value] Doubly escapes '&' (&#38;#38;) and '<' (&#38;#60;) along with '"' and '%' for <!ENTITY> declaration blocks.

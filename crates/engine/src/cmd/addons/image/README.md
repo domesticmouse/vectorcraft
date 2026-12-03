@@ -23,7 +23,10 @@ Because the original image pixels remain intact, masks can be inspected without 
 - [mask.rs:mask_changes], [mask.rs:Refresh::made] Mask pixel computation is deduplicated per source image key in mask_changes and per (im.key, settings, colorized_with_process) in Refresh::made; during previewing, decoded images are retained in s.decoded_images across preview steps.
 
 ## Side Effects
-- None
+- [mask.rs:color_mask] Takes and restores `s.decoded_images` (retaining newly decoded images only when `s.previewing` is true); when `changes` is non-empty, executes `s.edit("Color Mask", ...)` to insert new `ImageBlob` entries into `d.images` and set `n.extras_mut().color_mask = Some(Box::new(mask))`.
+- [mask.rs:remove_color_mask] When `ids` is non-empty, executes `s.edit("Remove Color Mask", ...)` to set `n.extras_mut().color_mask = None` on each target node.
+- [mask.rs:apply_color_mask] When `made` is non-empty, executes `s.edit("Apply Color Mask", ...)` to clear `n.extras_mut().color_mask` and, for masks that hide pixels, insert any new `ImageBlob` into `d.images`, scale `im.xf` / update `(im.width, im.height)` if dimensions changed, update `im.key = mask.key`, and clear `im.link = None`.
+- [mask.rs:refresh] Mutates `doc` in place outside `Session::edit`, inserting regenerated masked `ImageBlob`s into `doc.images` and replacing modified `Arc<Node>` art roots (including opacity-mask art and child nodes) via `doc.art_roots_mut()`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

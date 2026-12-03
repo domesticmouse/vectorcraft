@@ -68,10 +68,10 @@ The `crates/engine/src/cmd/fileio/affinity` module translates parsed Affinity do
 - [text.rs:Builder::table] returns an empty Vec when ncols == 0, nrows == 0, or placement fails; skips merged-left cells, empty-run cells, non-positive rect dimensions, and vertical border strokes inside merged cells; calls vectorcraft_text::fit_first_line on each emitted cell
 
 ## Side Effects
-- [layout.rs:place_cell], [layout.rs:fit_lines], [layout.rs:align_lines], and [layout.rs:line_gap] read the process-global font database vectorcraft_text::FontDb::global()
-- [text.rs:Builder::text] accesses the process-global font database via vectorcraft_text::FontDb::global() and records warnings on self.warn(...)
-- [text.rs:Builder::char_style] accesses vectorcraft_text::FontDb::global() to resolve PostScript font names and records warnings on self.warn(...)
-- [text.rs:Builder::table] accesses vectorcraft_text::FontDb::global(), records warnings on self.warn(...), and mutates document ID state via self.doc.alloc_id()
+- [layout.rs:place_cell], [layout.rs:fit_lines], [layout.rs:align_lines], and [layout.rs:line_gap] read the process-global font database `vectorcraft_text::FontDb::global()`.
+- [text.rs:Builder::text], [text.rs:Builder::char_style], and [text.rs:Builder::table] read `vectorcraft_text::FontDb::global()`, record deduplicated warnings via `self.warn(...)`, and mutate document node IDs via `self.doc.alloc_id()`.
+- [paint.rs:Builder::image] inserts decoded raster/CMYK image blobs into `self.doc.images` and records warnings on decode failure; [paint.rs:Builder::document_cmyk] consumes `self.cmyk_profile` and caches the validated LUT in `self.cmyk_lut`.
+- [document.rs:Builder::master_pages] & [document.rs:Builder::master_parts] decrement `self.copy_left`, cache master parts in `self.master_parts`, and allocate node IDs via `self.doc.alloc_id()`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

@@ -1,5 +1,7 @@
 # macOS DMG window
 
+## Overview
+
 What Finder shows when the DMG opens: a 660 × 400 pt background with the app icon and the
 `Applications` link side by side. `package.sh` copies these files into the image; nothing here is
 generated at build time, so the DMG builds with a plain `hdiutil create -srcfolder` (no Finder

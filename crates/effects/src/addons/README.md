@@ -29,7 +29,7 @@ The colour add-ons provide both per-colour adjustments and vector halftone gener
 - [halftone.rs:MAX_SAMPLE_PIXELS] pub const MAX_SAMPLE_PIXELS: f64 = 16.0e6
 - [halftone.rs:catalog] pub(crate) fn catalog() -> Vec<EffectInfo>
 - [halftone.rs:has_halftone] pub fn has_halftone(n: &Node) -> bool
-- [halftone.rs:DotShape] pub enum DotShape { Circle, Ellipse, Square, Diamond, Line } with DotShape::parse
+- [halftone.rs:DotShape] pub enum DotShape { Circle, Ellipse, Square, Diamond, Line, Euclidean, Elliptical } with DotShape::parse
 - [halftone.rs:Samples] pub struct Samples with Samples::new
 - [halftone.rs:Halftone] pub struct Halftone with of, cell, plan, layers
 - [halftone.rs:art_outline] pub fn art_outline(nodes: &[Node]) -> Option<(BezPath, FillRule)>
@@ -72,6 +72,7 @@ The colour add-ons provide both per-colour adjustments and vector halftone gener
 
 ## Side Effects
 - [halftone.rs:ART] / [halftone.rs:set_art] Writes once to a process-global static OnceLock<ArtHook> (ART) to register the renderer callback used by [halftone.rs:halftone_art].
+- [halftone.rs:EUCLIDEAN] / [halftone.rs:ELLIPTICAL] / [halftone.rs:CELL_CIRCLE] / [halftone.rs:CELL_ELLIPSE] / [halftone.rs:CELL_DIAMOND] Lazily initializes process-global static OnceLock<Vec<f64>> dot-size lookup tables on first use of each halftone dot shape.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-effects`

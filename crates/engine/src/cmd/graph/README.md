@@ -103,6 +103,7 @@ The `crates/engine/src/cmd/graph` module implements graph authoring, data manage
 - [series.rs:series_group_marks] pub(crate) fn(doc: &Document, ids: &[NodeId]) -> Vec<NodeId>
 - [series.rs:graph_part_members] pub(crate) fn(doc: &Document, n: &Node) -> Option<Vec<NodeId>>
 - [series.rs:series_group_marks_where] pub(crate) fn(doc: &Document, ids: &[NodeId], stands: impl Fn(&Node) -> bool) -> Vec<NodeId>
+- [series.rs:is_series_group] pub(crate) fn is_series_group(doc: &Document, n: &Node) -> bool
 - [series.rs:is_design_art] pub(crate) fn(doc: &Document, id: NodeId) -> bool
 - [series.rs:shown_paint] pub(crate) fn(node: &Node, fill: bool) -> (Paint, f64)
 - [series.rs:capture_series_top_paints] pub(crate) fn(doc: &mut Document, edited: &[(NodeId, bool)]) -> bool
@@ -209,12 +210,15 @@ The `crates/engine/src/cmd/graph` module implements graph authoring, data manage
 - [series.rs:picked_series] requires `seriesIndexes`, when present, to be a non-empty JSON array of `u64` values convertible to `usize` and `< count` (returning `Err` otherwise); when absent alongside `id`, returns sorted deduplicated series indexes only if all selected objects belong to `graph == id`.
 
 ## Side Effects
-- [columns.rs:column_art] and [columns.rs:ColumnArt::fit] allocate fresh node IDs on Document (d.reid, d.alloc_id).
-- [columns.rs:set_column] mutates the Session document and selection inside an undoable "Graph Column" transaction (importing library designs, regenerating the graph node, and optionally reselecting series).
-- [data.rs:apply_csv] mutates Document by regenerating graph node art when CSV data changes.
-- [data.rs:set_data] mutates Session document inside an undoable "Graph Data" transaction when data, transpose, or switchXY are applied.
-- [designs.rs:bring_in], [designs.rs:refresh_graphs], [designs.rs:redraw_with_designs], and [designs.rs:redraw_symbols_with_designs] mutate Document nodes, opacity-mask art, and symbol art (and propagate symbol art changes to instances via symboledit::follow_art_change).
-- [designs.rs:design] mutates Session document and selection inside undoable transactions ("New Design", "Rename Design", "Paste Design", "Delete Design").
+- [columns.rs:column_art] and [columns.rs:ColumnArt::fit] allocate fresh node IDs on `Document` (`d.reid`, `d.alloc_id`).
+- [columns.rs:set_column] mutates the `Session` document and selection inside an undoable `"Graph Column"` transaction (importing library designs, regenerating the graph node, and optionally reselecting series).
+- [data.rs:apply_csv] mutates `Document` by regenerating graph node art when CSV data changes.
+- [data.rs:set_data] mutates `Session` document inside an undoable `"Graph Data"` transaction when data, transpose, or `switchXY` are applied.
+- [designs.rs:bring_in], [designs.rs:refresh_graphs], [designs.rs:redraw_with_designs], and [designs.rs:redraw_symbols_with_designs] mutate `Document` nodes, opacity-mask art, and symbol art (and propagate symbol art changes to instances via `symboledit::follow_art_change`).
+- [designs.rs:design] mutates `Session` document and selection inside undoable transactions (`"New Design"`, `"Rename Design"`, `"Paste Design"`, `"Delete Design"`).
+- [edit.rs:create], [edit.rs:set_type], [edit.rs:regenerate], [edit.rs:regenerate_detached], [edit.rs:keep_placed], & [edit.rs:edit_graph_art] allocate node IDs, mutate graph nodes, `GraphSpec::{rect, placed, placed_art}`, and `Selection` (`"Graph"`, `"Graph Type"`).
+- [markers.rs:fit_design] & [markers.rs:set_marker] allocate node IDs (`d.reid`) and mutate `Session` document and selection inside `"Graph Marker"`.
+- [series.rs:capture_series_top_paints], [series.rs:capture_series_opacity], [series.rs:capture_series_object_opacity], [series.rs:capture_label_anti_alias], [series.rs:capture_label_styles], [series.rs:capture_label_styles_given], [series.rs:capture_label_paragraphs], [series.rs:capture_line_rows], [series.rs:capture_line_fill_stroke_rows], [series.rs:capture_line_changes], [series.rs:capture_line_paint_writes], [series.rs:capture_line_row_writes], [series.rs:capture_label_rows], [series.rs:capture_label_object_opacity], [series.rs:capture_label_kind_rows], [series.rs:capture_line_kind_rows], [series.rs:capture_label_text], [series.rs:capture_label_changes], [series.rs:follow_wedge_shades], & [series.rs:reselect_series] mutate `GraphSpec::{series_paints, label_styles}`, label text runs, and `Selection` in `Document`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

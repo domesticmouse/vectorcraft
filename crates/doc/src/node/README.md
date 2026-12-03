@@ -4,13 +4,20 @@
 The `crates/doc/src/node` directory defines the `Node` document-object model for `vectorcraft-doc`:
 - Identity & Layer Styling (`ids.rs`): `NodeId` and preset/custom `LayerColor` definitions (`LAYER_COLORS`).
 - Node Variants & Budgeted Kind Deserialization (`kind.rs`): The 14-variant internally tagged `NodeKind` enum, `ImageObject`, and thread-local `VALUES_LEFT`-budgeted pre-`type` JSON buffering (`with_buffered_value_budget`, `MAX_BUFFERED_VALUES`).
-- Metadata & Out-of-line Extras (`attributes.rs`, `extras.rs`): Non-printing `ObjectAttributes` (links, image maps, SVG events/scripts, foreign XML attributes) and lazily allocated `Extras` / `ExtrasMut` / `NodeExtras` falling back to `NO_EXTRAS`.
+- Metadata & Out-of-line Extras (`attributes.rs`, `extras.rs`): Non-printing `ObjectAttributes` (links, image maps, SVG events/scripts, foreign XML attributes, `ObjectTag` tags) and lazily allocated `Extras` / `ExtrasMut` / `NodeExtras` falling back to `NO_EXTRAS`.
+- Diffing (`changed.rs`): `Arc::ptr_eq`-based slice diffing (`changed_nodes`) for fast change detection across node lists.
 - Live Shapes & Opacity (`live_shape.rs`, `opacity.rs`): Parametric `LiveShape` geometry and `Scaling` transform rules, `OpacityMask`, recursive mask-art `whiten`, and three-state `Knockout` groups.
 - Clipping & Node Operations (`clip.rs`, `ops.rs`): Document-space clip region and paint extraction (`clip_shapes`, `clip_outline`, `clip_paint`), plus `Node` constructors, tree traversal, bounds, transforms, guide positioning, knockout, and transparency helpers.
 - Wire Serialization (`wire.rs`): Serde serialization (`Serialize`) and `NodeWire` deserialization with thread-local node-count budgeting (`with_node_budget`, `MAX_READ_NODES`, `counted_list`).
 
 ## Interface
-- [attributes.rs:ObjectAttributes] Struct for non-printing object metadata (show_center, image_map, url, note, data, events, classes, foreign).
+- [attributes.rs:ObjectAttributes] Struct for non-printing object metadata (show_center, image_map, url, note, data, events, classes, foreign, tags).
+- [attributes.rs:MAX_TAGS] Constant `usize = 64` bounding custom object tags per object.
+- [attributes.rs:MAX_TAG_TEXT] Constant `usize = 64 * 1024` bounding object tag name/value byte length.
+- [attributes.rs:ObjectTag] Struct storing a custom object tag (`id`, `name`, `value`).
+- [attributes.rs:ObjectAttributes::tidy_tags] Filters oversized tags and truncates to `MAX_TAGS`.
+- [attributes.rs:Document::tidy_tags] Deduplicates and normalizes `ObjectTag::id` values across document art trees.
+- [attributes.rs:Document::alloc_tag_id] Allocates a unique `ObjectTag` ID for a node within `MAX_NEXT_ID`.
 - [attributes.rs:ForeignAttribute] Struct storing preserved foreign XML namespace attributes (`ns`, `prefix`, `name`, `value`).
 - [attributes.rs:SVG_EVENTS] Constant array of 19 SVG event attribute names.
 - [attributes.rs:MAX_SVG_SCRIPTS] Constant `usize = 64` bounding linked SVG scripts per document.
@@ -19,6 +26,7 @@ The `crates/doc/src/node` directory defines the `Node` document-object model for
 - [attributes.rs:Node::shows_center] Returns whether the object's center point is displayed.
 - [attributes.rs:Node::shows_center_by_default] Default center visibility for live shapes excluding `Line` and `Path`.
 - [attributes.rs:Node::edit_attrs] Mutates `ObjectAttributes` via closure, dropping default-valued attributes.
+- [changed.rs:changed_nodes] Iterator over `(usize, &Arc<Node>, Option<&Arc<Node>>)` entries in `after` whose `Arc` pointer changed relative to `before`.
 - [clip.rs:Uniter] Type alias `&'a dyn Fn(&[(BezPath, FillRule)]) -> BezPath` for uniting multiple clip shapes.
 - [clip.rs:ClipPaint] Struct holding optional fill and stroke `Node`s painted by a clipping path.
 - [clip.rs:Node::clip_shapes] Collects document-space `(BezPath, FillRule)` clip regions for a node.
@@ -61,7 +69,9 @@ The `crates/doc/src/node` directory defines the `Node` document-object model for
 - [ops.rs:Node::is_guide]
 - [ops.rs:Node::without_guides]
 - [ops.rs:Node::is_template]
+- [ops.rs:Node::hidden_by_view]
 - [ops.rs:Node::layer_art]
+- [ops.rs:Node::drawn_children]
 - [ops.rs:Node::is_container]
 - [ops.rs:Node::has_default_transparency]
 - [ops.rs:Node::kind_label]
@@ -80,6 +90,8 @@ The `crates/doc/src/node` directory defines the `Node` document-object model for
 - [ops.rs:Node::visual_bounds]
 - [ops.rs:Node::visual_bounds_with]
 - [ops.rs:Node::visual_of_members]
+- [ops.rs:Node::visual_of_measured_members]
+- [ops.rs:Node::painted_by_container]
 - [ops.rs:Node::visual]
 - [ops.rs:Node::transform]
 - [ops.rs:Node::pin_gradients]
@@ -123,8 +135,11 @@ The `crates/doc/src/node` directory defines the `Node` document-object model for
 - [wire.rs:NodeWire]
 
 ## Invariants
+- [attributes.rs:ObjectAttributes::tidy_tags] Retains only tags with `name.len() <= MAX_TAG_TEXT` and `value.len() <= MAX_TAG_TEXT`, truncated to `MAX_TAGS` (`64`).
+- [attributes.rs:Document::tidy_tags] and [attributes.rs:Document::alloc_tag_id] Keep tag IDs in `1..MAX_NEXT_ID` and unique per object, returning `None` when `peek_next_id() >= MAX_NEXT_ID`.
 - [attributes.rs:Node::edit_attrs] Drops `extras.attrs` back to `None` whenever the edited `ObjectAttributes` equals `ObjectAttributes::default()`.
 - [attributes.rs:Node::url] Returns `None` when the stored URL string is empty.
+- [changed.rs:changed_nodes] Skips entries at index `i` that are `Arc::ptr_eq` to `before.get(i)` or to their matching `NodeId` counterpart in `before`.
 - [clip.rs:Node::clip_outline] Returns `None` when `clip_shapes` yields zero paths, preserves the original `FillRule` for a single path, and unites multiple paths with `FillRule::NonZero`.
 - [clip.rs:Node::push_clip_shapes] Guides (`Path { guide: true, .. }`, `RulerGuide`), `SymbolInstance`, and invisible children of non-clip groups/layers contribute no clip shapes; `Group { clip: true, .. }` clips only by its first child.
 - [clip.rs:Node::clip_paint] Only non-guide `Path`, `Compound`, `Text`, and `Group { clip: false, .. }` with `extras().clip_pieces` produce `ClipPaint`; fills/strokes are retained only if visible, non-none, and (for strokes) width > 0.0, returning `None` if nothing paints.
@@ -156,6 +171,7 @@ The `crates/doc/src/node` directory defines the `Node` document-object model for
 - [wire.rs:NodeWire]: `From<NodeWire>` only allocates `Box<NodeExtras>` inside `Extras` when `extras != NO_EXTRAS`.
 
 ## Side Effects
+- [attributes.rs:Document::tidy_tags] and [attributes.rs:Document::alloc_tag_id] Mutate document art trees via `Arc::make_mut` (for `tidy_tags`) and advance `Document` ID allocation (`raise_next_id` / `alloc_id`).
 - [kind.rs:kind_de::VALUES_LEFT] Thread-local `Cell<Option<(usize, usize)>>` mutated by `with_buffered_value_budget` and `count` during `NodeKind` deserialization.
 - [kind.rs:kind_de::REPLAYING] Thread-local `Cell<u32>` incremented/decremented via `Replaying` while replaying buffered pre-`type` fields.
 - [wire.rs:NODES_LEFT], [wire.rs:with_node_budget], and [wire.rs:count_one]: reads and mutates the thread-local `Cell` `NODES_LEFT` during scoped deserialization and restores it via `Drop`.

@@ -49,11 +49,14 @@
 - [lib.rs:sniff]
 - [atomic.rs:read_only_location]
 - [atomic.rs:write_atomic]
+- [atomic.rs:write_atomic_checked]
 - [atomic.rs:write_atomic_with]
 - [atomic.rs:write_new_with]
+- [atomic.rs:sync_parent]
 - [atomic.rs:sync_file]
+- [atomic.rs:keep_permissions]
 - [legacy.rs:anchors_to_v1]
-- [stream.rs:Out]
+- [stream.rs:Out] pub(crate) enum Out<W: Write> (Plain, Gz) with pub(crate) methods packed, written, finish and std::io::Write impl (write, write_all, flush)
 - [unpack.rs:Entry] pub(crate) type Entry = Option<Arc<Vec<u8>>> — shared optional byte buffer for a decoded tail entry
 - [unpack.rs:Unpacked] pub(crate) struct Unpacked<'a> — opened file handle separating JSON bytes from tail entry data with decompression bounds
 - [unpack.rs:Unpacked::new] pub(crate) fn new(bytes: &'a [u8]) -> Result<Self, FormatError> — opens compressed or uncompressed bytes with default MAX_JSON/MAX_UNPACKED/MAX_BLOBS limits
@@ -69,8 +72,9 @@
 - [lib.rs:body] Strips edit-mode working copies, migrates guides, converts placed documents to groups (or drops placed resources) and legacy profiles/halftone radii/twist angles/v1 anchors ([legacy.rs:anchors_to_v1]) when targeting older versions, and caps geometry rounding at MAX_PRECISION (9).
 - [lib.rs:load_unpacked] Enforces anchor, node, and buffered-value read budgets; clamps untrusted setup, view, selection, ruler guide, ruby, raster effect, and type parameters; rejects files whose artboards all exceed MAX_COORD (FormatError::NotVectorcraft); and tracks spare bytes across shared tail entries so duplicated profile copies cannot exceed the unpacked blob budget (FormatError::TooBig).
 - [lib.rs:load_file_capped] Caps compressed JSON at max.min(MAX_JSON), un-markered payloads at max.min(MAX_UNPACKED), and tail blobs at max.min(MAX_BLOBS).
-- [atomic.rs:write_atomic_stepping] Stages writes in a temporary file, flushes via sync_file, aborts and unlinks the temp file if cancelled ([atomic.rs:not_cancelled]) or if filling/syncing fails, and falls back to [atomic.rs:write_over] (backing up non-empty targets to .old and wrapping failures in RecoveryError) when temp creation or rename is refused.
-- [atomic.rs:keep_permissions] On Unix, drops group/other mode bits (mode &= !0o077) when the replaced file's group or Linux POSIX ACL ([atomic.rs:keep_acl]) cannot be preserved on the temp file.
+- [atomic.rs:write_atomic_stepping] Stages writes in a temporary file, flushes via sync_file, aborts and unlinks the temp file if cancelled ([atomic.rs:not_cancelled]) or if filling/syncing fails, and falls back to [atomic.rs:write_over_in] (backing up non-empty targets to .old and wrapping failures in RecoveryError) when temp creation or rename is refused.
+- [atomic.rs:write_atomic_checked] On Unix, rejects trailing '/', '/.', or '.', resolves at most one initial symlink, opens and pins the parent directory fd by (st_dev, st_ino) with O_NOFOLLOW/AtFlags::SYMLINK_NOFOLLOW, and re-runs allowed/still_allowed checks before permission preservation, renameat, and overwrite fallback.
+- [atomic.rs:keep_permissions] / [atomic.rs:keep_permissions_at] On Unix, drop group/other mode bits (mode &= !0o077 / Mode::RWXG | Mode::RWXO) when the replaced file's group or Linux POSIX ACL ([atomic.rs:keep_acl], [atomic.rs:keep_acl_at]) cannot be preserved on the temp file.
 - [atomic.rs:write_new_linking] Atomically links a flushed temp file to path without overwriting existing files/links, falling back to create_new + [atomic.rs:copy_new] on non-AlreadyExists link errors and deleting the temp file in all outcomes.
 - [atomic.rs:read_only_location] Treats RecoveryError-wrapped PermissionDenied errors as false so recovery file paths are not suppressed.
 - [legacy.rs:anchor_to_v1] Leaves non-v2 anchor objects unchanged and converts v2 [x, y] points to {x, y} objects with missing in/out handles defaulting to p and missing kind defaulting to "Corner".

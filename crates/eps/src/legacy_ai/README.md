@@ -60,7 +60,7 @@
 - [writer.rs:Writer::gradient] Radial highlight fraction is clamped to at most `1.0` (`off` scaled by `fraction.max(1.0)`, defaulting to `0 0 0 0 Bh` at center); non-classic and spread gradients are fitted/padded/unrolled within `crate::import::MAX_GRADIENT_STOPS`.
 - [writer.rs:Writer::define] Deduplicates gradient definitions via `gradient_key` and `same_gradient`, assigning unique names via `Numbered::take`.
 - [writer.rs:Writer::spot] Maps each swatch name deterministically to one Windows-1252-safe unique written name in `spot_names` and records each written spot color at most once in `spots`/`spot_set`.
-- [writer.rs:Numbered::take] Guarantees unique returned names by appending sequential suffixes (`"{base} {i}"`) using cached next-index tracking over `0..taken.len()` tries.
+- [writer.rs:Numbered::take] Guarantees unique returned names by appending sequential suffixes (`"{base} {i}"`) searching `(from..tries)` where `from = next.get(&base).copied().unwrap_or(2)` and `tries = from.saturating_add(self.taken.len())`.
 - [writer.rs:Writer::text] Skips text objects with non-invertible `t.xf`; [writer.rs:Writer::text_object] closes any open kumi block with `"0 TY"` before emitting `"TO"`; [writer.rs:Writer::char_style] sanitizes non-finite numeric fields via `finite(...)`.
 - [writer.rs:Writer::warn] Deduplicates entries in `warnings` (and [writer.rs:Writer::note_setting] in `setting_notes`).
 

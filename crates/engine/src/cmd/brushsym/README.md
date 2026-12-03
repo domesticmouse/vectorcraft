@@ -92,7 +92,7 @@
 - [brushes.rs:brush_new]: Art-based brushes (`scatter`, `art`, `pattern`) require art whose geometric width exceeds `1e-6` ([brushes.rs:has_width]); `bristle` brush names must not exceed `Bristle::MAX_NAME_CHARS` characters ([brushes.rs:bristle_name_fits]); brush JSON is validated/clamped via `Brush::from_json` ([brushes.rs:parse_brush]).
 - [brushes.rs:brush_move]: Brushes only move within their `kind.type_id()`; mixed types or a mismatched `type` parameter fail with `Err`, and no-op moves record no undo step.
 - [brushes.rs:brush_options]: Pattern brushes reject a non-swatch `"none"` choice for `side_tile`; `newName` cannot collide with an existing brush and for `Bristle` brushes (beyond whitespace trimming) must fit `Bristle::MAX_NAME_CHARS`.
-- [brushes.rs:brush_object_options]: Rejects combining `reset` with `params`, mixed brush types across selected strokes, and brushes with empty `stroke_option_keys()` (bristle brushes); preserves unmodified drawn modes ([brushes.rs:keep_drawn_modes]) and pen-following `width_max` ([brushes.rs:keep_largest_width]).
+- [brushes.rs:brush_object_options]: Rejects combining `reset` with `params`, mixed brush types across selected strokes, and brushes with empty `stroke_option_keys()` (bristle brushes); preserves unmodified drawn modes ([brushes.rs:keep_drawn_modes]) and pen-following `width_max` ([brushes.rs:keep_second_value]).
 - [brushes.rs:frame_marker]: A repeat frame marker must be a non-guide, non-clipping path with no effects or painted fills/strokes, one closed 4-anchor linear subpath on its bounds' corners, and width/height `> 1e-9`.
 - [brushes.rs:brush_replace_art]: Refuses brushes with no art (calligraphic/bristle) and art with width `<= 1e-6`; when `applyToStrokes` is false and the brush is used, leaves the original brush and strokes untouched and inserts a uniquely named copy.
 - [brushes.rs:brush_freehand]: Validates `brush` existence in the document, `style` (`"pencil"` or `"brush"`), and `path.freehand` schema before invoking `freehand_brushed`.
@@ -126,7 +126,10 @@
 - [symbols.rs:symbol_sort] [symbols.rs:symbol_options] [symbols.rs:symbol_adjust] Commands avoid empty undo steps by returning early without s.edit when symbols are already sorted, only unchanged alignToPixelGrid is requested, or edit_if_changed detects no modified instances.
 
 ## Side Effects
-- None
+- [brushes.rs:brush_apply], [brushes.rs:brush_remove], [brushes.rs:brush_set_current], [brushes.rs:brush_object_options], [brushes.rs:brush_place_art], [brushes.rs:expand_brush], & [brushes.rs:save_library] Mutate `Document` strokes, `d.unknown[brush::CURRENT_KEY]`, stored brush libraries (`vectorcraft_brush::store`), and `Selection` inside `Session::edit` transactions (skipping `s.edit` on no-op changes); `[brushes.rs:brush_freehand]` delegates to `crate::cmd::draw2::freehand_brushed`.
+- [dynamic.rs:fit_overrides], [dynamic.rs:edit_part], [dynamic.rs:symbol_instance_select_part], [dynamic.rs:symbol_instance_set_appearance], & [dynamic.rs:symbol_instance_reset] Mutate `n.extras_mut().symbol_overrides` and `Selection::symbol_part` (`sel.set_symbol_part`).
+- [symbolism.rs:record_set_density] & [symbolism.rs:symbol_set_density] Mutate `d.unknown[Document::SYMBOL_SET_DENSITY_KEY]` and instance transforms via `Session::edit`.
+- [symbols.rs:set_natural_size], [symbols.rs:store_symbol], [symbols.rs:symbol_sort], [symbols.rs:symbol_new], [symbols.rs:symbol_options], [symbols.rs:symbol_place], [symbols.rs:symbol_break_link], [symbols.rs:symbol_update], [symbols.rs:symbol_delete], [symbols.rs:symbol_duplicate], [symbols.rs:symbol_replace], [symbols.rs:symbol_instance_reset_transform], [symbols.rs:symbol_set_current], [symbols.rs:symbol_select_instances], [symbols.rs:symbol_spray], & [symbols.rs:symbol_adjust] Mutate `d.symbols`, `d.unknown` symbol metadata (`SIZES_KEY`, `CURRENT_SYMBOL`, registration/export/9-slice/pixel-grid), `Document` nodes, and `Selection` (plus `crate::cmd::paint::new_color` on spray/adjust and settling active interaction/text edits on redefine/delete; no disk, network, or external I/O side effects).
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

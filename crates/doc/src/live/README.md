@@ -18,6 +18,7 @@
 - [envelope.rs:EnvelopeOptions] (struct with NEW, gradients(), patterns())
 - [envelope.rs:TypeInk] (type alias)
 - [envelope.rs:set_type_ink] (fn)
+- [envelope.rs:envelope_margin_lengths] (fn)
 - [envelope.rs:envelope_content_boxes] (fn)
 - [envelope.rs:envelope_content_boxes_with] (fn)
 - [envelope.rs:envelope_content_bounds] (fn)
@@ -26,12 +27,14 @@
 - [envelope.rs:envelope_mapper] (fn)
 - [envelope.rs:smooth_handles] (fn)
 - [envelope.rs:envelope_grid] (fn)
+- [envelope.rs:mesh_at] (pub(super) fn)
 - [envelope.rs:envelope_of] (fn)
 - [envelope.rs:envelope_overlay] (fn)
 - [envelope.rs:warp_grid] (fn)
 - [envelope.rs:envelope_frame] (fn)
 - [envelope.rs:EnvelopeMap] (struct with new(), of(), src(), at(), map(), grid(), surface_mesh())
 - [envelope.rs:envelope_expand] (fn)
+- [envelope.rs:expand_envelope] (pub(super) fn)
 - [envelope.rs:envelope_bounds] (fn)
 - [expand.rs:Outliner] Type alias `Option<&'a dyn Fn(&Node) -> Option<Node>>` for outlining unmappable nodes such as text or symbol instances.
 - [expand.rs:PatternTiles] Type alias `&'a dyn Fn(&str, Affine, Rect) -> Option<Vec<Node>>` for resolving pattern swatch tiles over a region.
@@ -120,10 +123,11 @@
 - [blend_spec.rs:lenient_bool], [blend_spec.rs:spine_mode], [blend_spec.rs:blend_ramp], and [blend_spec.rs:blend_color_shift] never return serde deserialization errors on malformed/non-finite/out-of-range JSON values, clamping numbers or falling back to defaults.
 - [envelope.rs:set_type_ink] uses a OnceLock so only the first TypeInk registration takes effect.
 - [envelope.rs:envelope_content_boxes_with] and [envelope.rs:EnvelopeMap::new] fall back to Affine::IDENTITY when frame is non-finite or has |determinant| <= 1e-12.
-- [envelope.rs:EnvelopeOptions::source_box] ignores bounds_margin unless distort_appearance is true, all margins are finite and >= 0.0, and the outset rect is finite.
-- [envelope.rs:envelope_stroke_margin] returns None if plain width or height < 1e-6 or any computed f32 margin is non-finite.
+- [envelope.rs:EnvelopeOptions::source_box] ignores bounds_margin unless distort_appearance is true, all margins are finite and >= 0.0, envelope_margin_lengths(r) is Some, and the outset rect is finite.
+- [envelope.rs:envelope_margin_lengths] substitutes the other axis length when a side is < 1e-6 or non-finite, returning None if neither side is finite and >= 1e-6.
+- [envelope.rs:envelope_stroke_margin] returns None if envelope_margin_lengths(plain) is None or any computed f32 margin is non-finite.
 - [envelope.rs:envelope_grid] requires rows > 0, cols > 0, and checked grid_len(rows, cols) == Some(points.len()).
-- [envelope.rs:warp_grid] accepts the first grid in WARP_GRIDS ([4, 8, 16]) whose points/handles are finite and within WARP_GRID_TOLERANCE (1e-3 of bounds diagonal); [envelope.rs:TypeInks] and [envelope.rs:WARP_GRIDS_KEPT] bound per-thread caches to 1024 entries using Weak<Node> keys.
+- [envelope.rs:warp_grid] accepts the first grid in WARP_GRIDS ([4, 8, 16]) whose points/handles are finite and within WARP_GRID_TOLERANCE (1e-3 of bounds diagonal); [envelope.rs:TypeInks] and [envelope.rs:WARP_GRIDS_KEPT] bound per-thread caches to `TYPE_INK_KEPT` (`1024`) and `WARP_GRID_KEPT` (`1024`) entries respectively, where `TypeInks` stores `Weak<Node>` in `nodes` map values (`HashMap<NodeKey, (Weak<Node>, Option<Rect>)>`) and no `Weak<Node>` in `content`, and `WARP_GRIDS_KEPT` is keyed by `Vec<usize>` pointer addresses with `Weak<Node>` inside `KeptGrid.content`.
 - [expand.rs:MAX_HOOK_DEPTH] and [expand.rs:Warper::deeper] cap recursive hook evaluation and nested-live recursion in map_node (appearance, pattern, outline, nested live objects) at depth 16, leaving deeper nodes unexpanded.
 - [expand.rs:MAX_GENERATED] and [expand.rs:Generating] (Generating::charge) enforce a per-thread object budget of 4,000,000 across live evaluation (warp_image, expand_deep_hooks), returning an empty NodeKind::Group when exhausted and saturating remaining count to 0.
 - [expand.rs:mesh_warp_cost] clamps cells to cells.max(1) with saturating multiplication, and mesh_warp_image_with returns an empty knockout group if mesh_warp_cost(k) > MAX_GENERATED.

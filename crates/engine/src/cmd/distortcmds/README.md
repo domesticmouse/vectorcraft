@@ -41,7 +41,9 @@ Architecturally, the module isolates perspective command logic from UI tool stat
 - [perspective.rs:finish_edit_text] Clears perspective editing flags across the live document (via change_unsaved), all undo/redo history entries (preserving saved_doc identity and dropping lookup caches), and any active interaction doc without adding an undo step.
 
 ## Side Effects
-- None
+- [perspective.rs:silent], [perspective.rs:grid_show], & [perspective.rs:plane_set] Mutate `st.doc`, `st.interaction`, and `st.revision` in place without creating an undo entry.
+- [perspective.rs:grid_set], [perspective.rs:attach], [perspective.rs:release], [perspective.rs:persp_move], [perspective.rs:persp_transform], [perspective.rs:plane_move], [perspective.rs:plane_match], & [perspective.rs:persp_draw] Execute `Session::edit` transactions updating document geometry, perspective attachments, `Document.unknown["perspectiveGrid"]`, and selection; `attach`, `persp_edit`, and `persp_draw` also notify `crate::cmd::perspgrid::plane_positioning_used`, and `persp_move`/`persp_transform` update `last_perspective`/`perspective_again` via `record_again`.
+- [perspective.rs:edit_text] & [perspective.rs:finish_edit_text] Mutate `st.isolation`, `st.selection`, `st.revision`, `st.history.rewrites`, undo/redo snapshots, `st.saved_doc`, and `st.interaction`.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-engine`

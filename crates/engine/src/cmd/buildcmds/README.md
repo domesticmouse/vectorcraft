@@ -24,12 +24,16 @@
 - [shape_builder.rs:sb_merge] pub(super) fn sb_merge(s: &mut Session, p: &Value) -> Result<Value>
 - [shape_builder.rs:sb_copy_region] pub(super) fn sb_copy_region(s: &mut Session, p: &Value) -> Result<Value>
 - [shape_builder.rs:sb_regions] pub(super) fn sb_regions(s: &mut Session, p: &Value) -> Result<Value>
+- [trace.rs:is_trace_group] pub(crate) fn is_trace_group(n: &Node) -> bool — returns `true` for non-clip groups named `"Image Trace"` whose first child is a `NodeKind::Image`.
+- [trace.rs:is_trace_source] pub(crate) fn is_trace_source(d: &Document, id: NodeId) -> bool — returns `true` when `id` is the first child of a parent passing `is_trace_group`.
+- [trace.rs:is_seam_fills] pub(crate) fn is_seam_fills(n: &Node) -> bool — detects Image Trace seam-fill helper groups.
 - [trace.rs:TracePreset] Public serde-serializable struct holding a saved Image Trace preset `name` and `params: tr::TraceParams`.
 - [trace.rs:TracePresetChange] Public struct recording a preset mutation (`revision`, `name`, `renamed_from`, `deleted`).
 - [trace.rs:TracePresetChanges] Crate-internal tracker with `replaced(&mut self)` for preset revision counters and change history.
 - [trace.rs:Session::trace_presets_revision] Public method returning the current `u64` revision of saved tracing presets.
 - [trace.rs:Session::trace_preset_changes_since] Public method returning an iterator of `&TracePresetChange` after a given `revision`.
 - [trace.rs:Session::trace_preset] Public method looking up a saved `TracePreset` case-insensitively by name.
+- [trace.rs:Session::trace_preset_taken] Public method checking whether a preset name is taken case-insensitively (excluding an optional index).
 - [trace.rs:Session::new_trace_preset_name] Public method generating the first unused `"Tracing Preset N"` name.
 - [trace.rs:TRACE_PRESET_FORMAT] Public constant `"vctracepresets"`.
 - [trace.rs:TRACE_PRESET_EXTS] Public constant `&[TRACE_PRESET_FORMAT]`.
@@ -43,7 +47,7 @@
 - [trace.rs:keep_warnings] Crate-internal function generating warnings for `keepColors` mismatches or empty outputs.
 - [trace.rs:trace_presets_save] Command handler (`pub(super)`) for `imageTrace.presets.save`.
 - [trace.rs:trace_presets_delete] Command handler (`pub(super)`) for `imageTrace.presets.delete`.
-- [trace.rs:trace_presets_export] Command handler (`pub(super))` for `imageTrace.presets.export`.
+- [trace.rs:trace_presets_export] Command handler (`pub(super)`) for `imageTrace.presets.export`.
 - [trace.rs:trace_presets_import] Command handler (`pub(super)`) for `imageTrace.presets.import`.
 - [trace.rs:trace_make] Command handler (`pub(super)`) for `imageTrace.make` and `imageTrace.makeAndExpand`.
 - [trace.rs:trace_set_view] Command handler (`pub(super)`) for `imageTrace.setView`.

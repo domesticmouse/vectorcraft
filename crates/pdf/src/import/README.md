@@ -78,6 +78,9 @@
 - [entry.rs:read] pub(crate) fn(&[u8], &ImportOptions) -> Result<ImportReport, PdfError>
 - [entry.rs:import_with_reader_options] pub(crate) fn(&[u8], &ImportOptions, &craft_pdf::OpenOptions) -> Result<ImportReport, PdfError> (#[cfg(test)])
 - [entry.rs:imports_of] pub fn(&[u8]) -> usize (#[cfg(any(test, feature = "read-count"))])
+- [entry.rs:function_evaluations_of] pub fn(&[u8]) -> usize (#[cfg(any(test, feature = "read-count"))])
+- [entry.rs:form_content_of] pub fn(&[u8]) -> usize (#[cfg(any(test, feature = "read-count"))])
+- [builder.rs:Builder::with_embedded_fonts] pub(super) fn(mut self, on: bool) -> Self
 - [reshaped.rs:reshapes] pub(super) fn(&str) -> bool
 - [reshaped.rs:draws_as] pub(super) fn(&TextObject, &[Rect]) -> bool
 - [state.rs:Decoded] pub(super) type Decoded = (Vec<u8>, u32, u32, (f32, f32))
@@ -148,7 +151,7 @@
 ## Side Effects
 - [builder.rs:Builder::font_name], [builder.rs:Builder::type3_font_name], [builder.rs:Builder::type_glyph], [cid.rs:matching_face], [cid.rs:glyph_deviation], [cid.rs:identify_glyph], and [reshaped.rs:draws_as] Query the process-global font database singleton vectorcraft_text::FontDb::global() (and Families::available() in builder.rs) to resolve font faces, missing font families, glyph outlines, and text layout
 - [entry.rs:TEST_MAX_OBJECTS] Creates a thread-local Cell<usize> in test builds
-- [entry.rs:IMPORTS] and [entry.rs:read_opened] Mutate a global Mutex<BTreeMap<usize, usize>> keyed by input slice address under #[cfg(any(test, feature = "read-count"))]
+- [entry.rs:IMPORTS] and [entry.rs:read_opened] Mutate global `IMPORTS` and `WORK` mutexes keyed by input slice address and read/reset thread-local `FORM_CONTENT_WALKED` under `#[cfg(any(test, feature = "read-count"))]`
 - [entry.rs:read_opened] and [entry.rs:interpreter_settings] Mutate shared Arc<Mutex<Vec<String>>> warning sinks and an Arc<AtomicBool> truncation flag during PDF interpretation
 
 ## Verification

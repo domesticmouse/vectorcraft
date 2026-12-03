@@ -1,12 +1,13 @@
 # crates/pathops/src/addons/pathtools
 
 ## Overview
-`crates/pathops/src/addons/pathtools` (in package `vectorcraft-pathops`) provides pure geometric path manipulation and solver utilities organized across ten modules and one child module (`tangent_circle/on_segments.rs`):
+`crates/pathops/src/addons/pathtools` (in package `vectorcraft-pathops`) provides pure geometric path manipulation and solver utilities organized across eleven modules and one child module (`tangent_circle/on_segments.rs`):
 
 - **Circle bridging (`bridge.rs`)**: Recognizes circle-like closed subpaths (`circle_of`), builds concave smooth bridges between circle pairs (`smooth_bridge`), and clusters/unites multiple circles (`bridge_many`, `bridges_any`).
 - **Crossings & splitting (`crossings.rs`, `trim.rs`, `dashes.rs`)**: Finds bounded Bézier intersections across paths (`crossings`, `crossings_on`, `crossings_on_within`) and inserts anchors (`insert_at`); splits subpaths into stretches (`spans`, `span_at`), extracts slices (`slice`), and removes marked stretches (`without_spans`); subdivides subpaths into dash/gap/rest pieces (`divide_dashes`).
 - **Path editing (`extend.rs`, `slide.rs`, `shared_edge.rs`)**: Extends or trims open subpaths via straight, Bézier, or arc modes (`extend_open`, `extend_length_to`); slides anchors along adjacent segments while preserving shape (`slide_anchor`, `slide_t_at`, `slide_stops`); plans, previews, and applies shared-edge or endpoint merges between two paths (`stretches_at`, `ends_at`, `merge_preview`, `apply_merge`).
-- **Parametric shapes (`shapes.rs`)**: Generates, validates, recovers, fingerprints, and recognizes parametric shapes (`ParametricShape`, `ShapeKind`, `fingerprint`, `recognise`).
+- **Inscribed circle solver (`inscribed.rs`)**: Finds the largest inscribed circle (`inscribed_circle`, `inscribed_circle_within` -> `Inscribed`) inside closed/normalized paths via quadtree branch-and-bound search under segment, cell, and measurement work budgets (`InscribedError`).
+- **Parametric shapes (`shapes.rs`)**: Generates, validates, slices, recovers, fingerprints, and recognizes parametric shapes (`ParametricShape`, `ShapeKind`, `fingerprint`, `recognise`).
 - **Tangent circles & common tangents (`tangent_circle.rs`, `tangent_circle/on_segments.rs`, `tangents.rs`)**: Solves circles tangent to two paths at a fixed radius or three paths via Apollonius and grid-subdivision+Newton refinement (`tangent_circles`), re-exporting cubic-segment tangent circle solvers (`circles_through`, `circles_of_radius`); computes external and internal common tangents between ellipses, convex closed Bézier outlines, and points (`common_tangents`).
 
 ## Interface
@@ -37,14 +38,22 @@
 - [extend.rs:finite] Crate-boundary (`pub(super)`) function `(sp: &SubPath) -> bool` checking all anchors and handles are finite.
 - [extend.rs:extend_open] Public function `(sp: &SubPath, at_start: bool, length: f64, mode: ExtendMode) -> Option<SubPath>` lengthening or trimming an open subpath.
 - [extend.rs:extend_length_to] Public function `(sp: &SubPath, at_start: bool, to: Point, mode: ExtendMode) -> Option<f64>` finding the extension/trim length nearest to `to`.
+- [inscribed.rs:INSCRIBED_PRECISION] Public constant `f64 = 0.01`, default inscribed-circle search precision in points.
+- [inscribed.rs:MAX_INSCRIBED_EDGES] Public constant `usize = 1 << 18`, maximum anchor/segment count for inscribed-circle solving.
+- [inscribed.rs:MAX_INSCRIBED_WORK] Public constant `usize = 1 << 27`, default measurement work budget for `inscribed_circle`.
+- [inscribed.rs:MAX_INSCRIBED_CELLS] Public constant `usize = 1 << 20`, maximum quadtree cells retained during search.
+- [inscribed.rs:Inscribed] Public `Copy` struct `{ pub center: Point, pub radius: f64 }` representing the largest inscribed circle.
+- [inscribed.rs:InscribedError] Public enum (`NoArea`, `TooComplex`) describing inscribed-circle failures.
+- [inscribed.rs:inscribed_circle] Public function `(path: &PathData, rule: FillRule) -> Result<Inscribed, InscribedError>` solving with `MAX_INSCRIBED_WORK`.
+- [inscribed.rs:inscribed_circle_within] Public function `(path: &PathData, rule: FillRule, work: &mut usize) -> Result<Inscribed, InscribedError>` solving while deducting measurement work from `work`.
 - [shapes.rs:MIN_COUNT] Public constant `u32 = 3`, minimum sides, points, or teeth for parametric shapes.
 - [shapes.rs:MAX_COUNT] Public constant `u32 = 1000`, maximum sides, points, or teeth for parametric shapes.
 - [shapes.rs:MIN_SIZE] Public constant `f64 = 0.01`, minimum width or height in points.
 - [shapes.rs:MAX_SIZE] Public constant `f64 = 16384.0`, maximum width, height, or corner radius in points.
 - [shapes.rs:MAX_CENTER] Public constant `f64 = 1e7`, maximum center coordinate magnitude in points.
-- [shapes.rs:ShapeKind] Public enum (`Rectangle`, `Ellipse`, `Polygon`, `Star`, `Ring`, `Arrow`, `Cross`, `Heart`, `Gear`, `Bubble`) with `ALL`, `id`, `parse`, `counted`, `default_count`, `rounds`, and `values`.
+- [shapes.rs:ShapeKind] Public enum (`Rectangle`, `Ellipse`, `Polygon`, `Star`, `Ring`, `Arrow`, `Cross`, `Heart`, `Gear`, `Bubble`) with `ALL`, `id`, `parse`, `counted`, `default_count`, `rounds`, `slices`, and `values`.
 - [shapes.rs:ValueRange] Public struct `{ pub min: f64, pub max: f64, pub default: f64 }` describing bounds and default for a shape-specific parameter.
-- [shapes.rs:ParametricShape] Public struct `{ pub kind: ShapeKind, pub center: Point, pub width: f64, pub height: f64, pub rotation: f64, pub count: u32, pub a: f64, pub b: f64, pub radius: f64 }` with `new`, `with_kind`, `check`, `frame`, `path`, and `recover`.
+- [shapes.rs:ParametricShape] Public struct `{ pub kind: ShapeKind, pub center: Point, pub width: f64, pub height: f64, pub rotation: f64, pub count: u32, pub a: f64, pub b: f64, pub radius: f64, pub slice_start: f64, pub slice_end: f64 }` with `new`, `with_kind`, `sliced`, `check`, `frame`, `path`, and `recover`.
 - [shapes.rs:OutOfRange] Public type alias `(&'static str, f64, f64)` representing `(param, min, max)` validation failures.
 - [shapes.rs:fingerprint] Public function `(path: &PathData) -> u64` computing a deterministic FNV-1a geometry hash of subpaths, anchors, and handles.
 - [shapes.rs:recognise] Public function `(path: &PathData) -> Option<ParametricShape>` recognizing a single closed path as a `Rectangle`, `Ellipse`, or `Polygon`.
@@ -111,8 +120,10 @@
 - [extend.rs:extend_length_to] Returns `None` if `to` has non-finite coordinates or `extend_open` fails; clamps returned length to `>= MIN_LEFT - total`.
 - [extend.rs:bezier_end] Caps parameter search upper bound at `MAX_STRETCH` (1024.0) and runs 60 bisection steps.
 - [extend.rs:arc_end] Falls back to `straight_end` when `signed_radius` is `None` or exceeds `MAX_RADIUS` (1e6), and clamps arc sweep `(len / radius).min(PI)` to half a circle.
-- [shapes.rs:ParametricShape::check] Requires finite numbers with `width`/`height` in `MIN_SIZE..=MAX_SIZE` (`0.01..=16384.0`), `radius` in `0.0..=MAX_SIZE`, `center` x/y in `-MAX_CENTER..=MAX_CENTER` (`-1e7..=1e7`), finite `rotation`, `count` in `MIN_COUNT..=MAX_COUNT` (`3..=1000`), and `a`/`b` within `ShapeKind::values()` ranges when present.
-- [shapes.rs:ParametricShape::path] Returns `None` if `check()` fails; applies `cut_corners` only when `self.radius > 0.0 && self.kind.rounds()`; transforms the resulting `PathData` by `self.frame()`.
+- [inscribed.rs:inscribed_circle_within] Rejects anchor totals `> MAX_INSCRIBED_EDGES` (`1 << 18`) or non-positive/non-finite bounds (`InscribedError::NoArea` / `TooComplex`), normalizes via `normalize_bez` and `Tidy::keeping`, retries flattening up to `FINER_FLATTENINGS` (`4`) levels (`precision / 2.0`, dividing by `16.0`), deducts spent point-to-edge work from `work` (capped at `MAX_INSCRIBED_WORK`), and verifies the final `center` via `fill_contains` and exact curve `nearest(..., 1e-9)`.
+- [inscribed.rs:search_measuring] Bounds initial grid to `MAX_FIRST_CELLS` (`4096.0`), caps heap size at `MAX_INSCRIBED_CELLS` (`1 << 20`), stops early once `best.inside >= ceiling - precision` or `cell.best - best.inside <= precision`, and returns `Err(InscribedError::NoArea)` if `best.inside <= 0.0`.
+- [shapes.rs:ParametricShape::check] Requires finite numbers with `width`/`height` in `MIN_SIZE..=MAX_SIZE` (`0.01..=16384.0`), `radius` in `0.0..=MAX_SIZE`, `center` x/y in `-MAX_CENTER..=MAX_CENTER` (`-1e7..=1e7`), finite `rotation`, `slice_start`/`slice_end` in `0.0..=360.0`, `count` in `MIN_COUNT..=MAX_COUNT` (`3..=1000`), and `a`/`b` within `ShapeKind::values()` ranges when present.
+- [shapes.rs:ParametricShape::path] Returns `None` if `check()` or `slice()` fails; applies `cut_corners` only when `self.radius > 0.0 && self.kind.rounds()`, slices after corner rounding only when `sliced()` (`kind.slices()` and sweep strictly in `(1e-9, 360.0 - 1e-9)`), and transforms the resulting `PathData` by `self.frame()`.
 - [shapes.rs:ParametricShape::recover] Returns `None` unless anchor and subpath counts match, `fit_affine` finds a non-degenerate triangle (`det.abs() > 1e-9 * (p1 - p0).hypot2().max(1e-12)`), axes are orthogonal and unmirrored (`sx > 1e-12`, `sy > 1e-12`, `x.dot(y).abs() <= 1e-6 * sx * sy`, `x.cross(y) > 0.0`), `out.check()` passes, and `same(&out.path()?, path)` holds within `1e-3_f64.max(scale * 1e-9)`.
 - [shapes.rs:fingerprint] Uses a fixed FNV-1a 64-bit hash (`0xcbf2_9ce4_8422_2325`, `0x0100_0000_01b3`) over subpath counts, `closed` flags, and coordinates rounded to thousandths of a point via `(coord * 1000.0).round() as i64`.
 - [shapes.rs:recognise] Returns `None` unless `path` has a single closed `SubPath` with `3..=MAX_COUNT` anchors matching `Rectangle`/`Polygon` (4 corner anchors), `Ellipse` (4 anchors with handles), or `Polygon` (n corner anchors) in some rotation and winding direction.
@@ -151,6 +162,7 @@
 - [trim.rs:without_spans] Returns `None` if no stretch is marked `true` in `remove` (out-of-bounds indices default to `false`), merges contiguous kept stretches (wrapping across the seam on closed subpaths from `first_gone`), and drops any resulting `SubPath` with `< 2` anchors.
 
 ## Side Effects
+- [inscribed.rs:inscribed_circle_within] Mutates caller-supplied `work: &mut usize` by subtracting spent distance evaluations; under `#[cfg(test)]`, `[inscribed.rs:MEASURED]` records cumulative work in a `thread_local!` `Cell<usize>`.
 - [tangents.rs:EXTREMES] Test-only (`#[cfg(test)]`) `thread_local!` `Cell<usize>` incremented in `each_extreme` to count segment evaluations during tests.
 
 ## Verification

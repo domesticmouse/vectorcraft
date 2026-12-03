@@ -166,6 +166,7 @@
 
 ## Side Effects
 - [source.rs:WORK] Under #[cfg(test)], [source.rs:resolve_for] updates the thread-local std::cell::Cell<usize> WORK with the Resolver's work count.
+- [classic.rs:surface] / [map_art.rs:MapArt::parts] Mutates caller-owned `&mut MapBudget` and `&mut usize` (`copies`) when mapped art parts are generated.
 
 ## Verification
 - Run: `cargo test -p vectorcraft-effects`
